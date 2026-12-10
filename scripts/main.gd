@@ -9,10 +9,11 @@ var score := 0
 var score_label: Label
 
 const BOT_COLORS := [
-	Color(0.92, 0.28, 0.24), # red
-	Color(0.20, 0.55, 0.95), # blue
-	Color(0.25, 0.78, 0.42)  # green
+	Color(0.92, 0.28, 0.24), # red: runner
+	Color(0.20, 0.55, 0.95), # blue: tank
+	Color(0.25, 0.78, 0.42)  # green: sniper
 ]
+const BOT_TYPES := ["runner", "tank", "sniper"]
 const BOT_SPAWN_POSITIONS := [
 	Vector3(-5, 1.0, -8),
 	Vector3(0, 1.0, -8),
@@ -134,6 +135,7 @@ func _spawn_bot(slot_index: int) -> void:
 	var bot = BotScript.new()
 	bot.name = "Bot_%d_Wave_%d" % [slot_index, current_wave]
 	bot.bot_color = BOT_COLORS[slot_index % BOT_COLORS.size()]
+	bot.bot_type = BOT_TYPES[slot_index % BOT_TYPES.size()]
 	bot.max_health = mini(3 + int((current_wave - 1) / 3), 6)
 	bot.move_speed = minf(2.5 + (current_wave - 1) * 0.12, 3.7)
 	bot.throw_interval = maxf(1.8 - (current_wave - 1) * 0.07, 1.1)
