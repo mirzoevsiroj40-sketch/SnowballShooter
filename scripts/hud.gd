@@ -7,12 +7,13 @@ var move_vector := Vector2.ZERO
 var status_label: Label
 var score_label: Label
 var ammo_label: Label
-var joystick_center := Vector2(115, 0)
 var active_touch := -1
 var joystick_radius := 72.0
 
+
 func _ready() -> void:
 	add_to_group("hud")
+
 	var root := Control.new()
 	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(root)
@@ -22,6 +23,7 @@ func _ready() -> void:
 	status_label.add_theme_font_size_override("font_size", 22)
 	status_label.text = "SNOWBALL SHOOTER"
 	root.add_child(status_label)
+
 	score_label = Label.new()
 	score_label.position = Vector2(20, 52)
 	score_label.add_theme_font_size_override("font_size", 20)
@@ -34,11 +36,19 @@ func _ready() -> void:
 	ammo_label.text = "Снежки: 8"
 	root.add_child(ammo_label)
 
-	var throw_button :Button = _make_button("БРОСОК", Vector2(-170, -115), Vector2(145, 78))
+	var throw_button: Button = _make_button(
+		"БРОСОК",
+		Vector2(-170, -115),
+		Vector2(145, 78)
+	)
 	throw_button.pressed.connect(func(): throw_requested.emit())
 	root.add_child(throw_button)
 
-	var jump_button :Button = _make_button("ПРЫЖОК", Vector2(-170, -205), Vector2(145, 70))
+	var jump_button: Button = _make_button(
+		"ПРЫЖОК",
+		Vector2(-170, -205),
+		Vector2(145, 70)
+	)
 	jump_button.pressed.connect(func(): jump_requested.emit())
 	root.add_child(jump_button)
 
@@ -49,7 +59,12 @@ func _ready() -> void:
 	hint.add_theme_font_size_override("font_size", 14)
 	root.add_child(hint)
 
-func _make_button(text_value: String, button_offset: Vector2, size_value: Vector2):
+
+func _make_button(
+	text_value: String,
+	button_offset: Vector2,
+	size_value: Vector2
+) -> Button:
 	var button := Button.new()
 	button.text = text_value
 	button.size = size_value
@@ -58,8 +73,10 @@ func _make_button(text_value: String, button_offset: Vector2, size_value: Vector
 	button.add_theme_font_size_override("font_size", 20)
 	return button
 
+
 func _input(event: InputEvent) -> void:
 	var viewport_size := get_viewport().get_visible_rect().size
+
 	if event is InputEventScreenTouch:
 		if event.pressed and event.position.x < viewport_size.x * 0.42 and active_touch == -1:
 			active_touch = event.index
@@ -67,22 +84,28 @@ func _input(event: InputEvent) -> void:
 		elif not event.pressed and event.index == active_touch:
 			active_touch = -1
 			move_vector = Vector2.ZERO
+
 	elif event is InputEventScreenDrag and event.index == active_touch:
 		_update_joystick(event.position, viewport_size)
 
+
 func _update_joystick(pos: Vector2, viewport_size: Vector2) -> void:
-	var center := Vector2(115, viewport_size.y - 125)
-	var delta := pos - center
-	move_vector = (delta / joystick_radius).limit_length(1.0)
-	move_vector.y = -move_vector.y
+	var center := Vector2(115.0, viewport_size.y - 125.0)
+	var offset := pos - center
+	# Оставляем экранную систему координат: вверх = отрицательный Y.
+	# Player.gd ожидает отрицательный Y для движения вперёд.
+	move_vector = (offset / joystick_radius).limit_length(1.0)
+
 
 func set_status(value: String) -> void:
 	if is_instance_valid(status_label):
 		status_label.text = value
 
+
 func set_score(value: int) -> void:
 	if is_instance_valid(score_label):
 		score_label.text = "Очки: %d" % value
+
 
 func set_ammo(value: int) -> void:
 	if is_instance_valid(ammo_label):
