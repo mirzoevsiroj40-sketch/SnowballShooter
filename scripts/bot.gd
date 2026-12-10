@@ -12,6 +12,7 @@ const MAX_ATTACK_DISTANCE := 11.0
 const THROW_SPEED := 13.0
 const THROW_INTERVAL := 1.8
 const ACCELERATION := 8.0
+const HIT_KNOCKBACK := 3.2
 
 var target: Node3D
 var health := MAX_HEALTH
@@ -21,6 +22,7 @@ var throw_timer := 1.0
 var strafe_sign := 1.0
 var strafe_timer := 0.0
 var visual: MeshInstance3D
+var action_tween: Tween
 
 
 func _ready() -> void:
@@ -164,6 +166,7 @@ func _try_throw_snowball() -> void:
 		return
 
 	throw_timer = THROW_INTERVAL
+	_play_throw_animation()
 
 	var ball = SnowballScript.new()
 	get_tree().current_scene.add_child(ball)
@@ -182,17 +185,46 @@ func _try_throw_snowball() -> void:
 	ball.owner_player = self
 
 
-func take_hit() -> void:
+func _play_throw_animation() -> void:
+	if not is_instance_valid(visual):
+		return
+	if action_tween != null and action_tween.is_running():
+		action_tween.kill()
+
+	visual.scale = Vector3.ONE
+	visual.rotation.x = 0.0
+	action_tween = create_tween()
+	action_tween.tween_property(visual, "rotation:x", -0.22, 0.08)
+	action_tween.tween_property(visual, "rotation:x", 0.0, 0.14)
+
+
+func take_hit(source_position: Vector3 = Vector3.ZERO) -> void:
 	if health <= 0:
 		return
 
 	health -= 1
+
+	if source_position != Vector3.ZERO:
+		var knockback := global_position - source_position
+		knockback.y = 0.0
+		if knockback.length_squared() > 0.01:
+			velocity += knockback.normalized() * HIT_KNOCKBACK
 
 	if is_instance_valid(visual):
 		var mat := StandardMaterial3D.new()
 		mat.albedo_color = bot_color.lerp(Color.WHITE, 0.3) if health > 0 else Color(0.35, 0.35, 0.35)
 		mat.roughness = 0.8
 		visual.material_override = mat
+
+		if action_tween != null and action_tween.is_running():
+			action_tween.kill()
+		visual.scale = Vector3.ONE
+		visual.rotation.z = 0.0
+		action_tween = create_tween()
+		action_tween.tween_property(visual, "scale", Vector3(1.16, 0.84, 1.16), 0.07)
+		action_tween.parallel().tween_property(visual, "rotation:z", 0.16, 0.07)
+		action_tween.tween_property(visual, "scale", Vector3.ONE, 0.13)
+		action_tween.parallel().tween_property(visual, "rotation:z", 0.0, 0.13)
 
 	if health <= 0:
 		defeated.emit()

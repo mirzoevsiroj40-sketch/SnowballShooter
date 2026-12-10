@@ -50,6 +50,6 @@ func _on_body_entered(body: Node3D) -> void:
 	set_deferred("monitoring", false)
 
 	if body.has_method("take_hit"):
-		body.take_hit()
+		body.take_hit(global_position)
 
 	queue_free()

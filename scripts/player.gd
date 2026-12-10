@@ -24,6 +24,7 @@ var health := MAX_HEALTH
 var target_camera_yaw := 0.0
 var target_camera_pitch := 0.0
 var damage_cooldown := 0.0
+var throw_tween: Tween
 
 
 func _ready() -> void:
@@ -158,7 +159,7 @@ func jump() -> void:
 		velocity.y = JUMP_VELOCITY
 
 
-func take_hit() -> void:
+func take_hit(_source_position: Vector3 = Vector3.ZERO) -> void:
 	if health <= 0 or damage_cooldown > 0.0:
 		return
 
@@ -176,6 +177,7 @@ func throw_snowball() -> void:
 
 	throw_timer = THROW_COOLDOWN
 	snowballs -= 1
+	_play_throw_animation()
 
 	var ball = SnowballScript.new()
 	get_tree().current_scene.add_child(ball)
@@ -193,3 +195,18 @@ func throw_snowball() -> void:
 		snowballs = mini(snowballs + 1, 8)
 		if is_instance_valid(hud):
 			hud.set_ammo(snowballs)
+
+
+func _play_throw_animation() -> void:
+	if not is_instance_valid(visual):
+		return
+	if throw_tween != null and throw_tween.is_running():
+		throw_tween.kill()
+
+	visual.scale = Vector3.ONE
+	visual.rotation.x = 0.0
+	throw_tween = create_tween()
+	throw_tween.tween_property(visual, "scale", Vector3(0.9, 1.12, 0.9), 0.07)
+	throw_tween.parallel().tween_property(visual, "rotation:x", -0.18, 0.07)
+	throw_tween.tween_property(visual, "scale", Vector3.ONE, 0.12)
+	throw_tween.parallel().tween_property(visual, "rotation:x", 0.0, 0.12)
