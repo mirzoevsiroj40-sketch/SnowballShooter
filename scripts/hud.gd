@@ -8,6 +8,7 @@ var status_label: Label
 var score_label: Label
 var ammo_label: Label
 var health_label: Label
+var wave_label: Label
 var active_touch := -1
 var joystick_radius := 72.0
 
@@ -42,6 +43,12 @@ func _ready() -> void:
 	ammo_label.add_theme_font_size_override("font_size", 18)
 	ammo_label.text = "Снежки: 8"
 	root.add_child(ammo_label)
+
+	wave_label = Label.new()
+	wave_label.position = Vector2(20, 142)
+	wave_label.add_theme_font_size_override("font_size", 18)
+	wave_label.text = "Волна: 1"
+	root.add_child(wave_label)
 
 	var throw_button: Button = _make_button(
 		"БРОСОК",
@@ -110,6 +117,11 @@ func set_status(value: String) -> void:
 func set_score(value: int) -> void:
 	if is_instance_valid(score_label):
 		score_label.text = "Очки: %d" % value
+
+
+func set_wave(value: int) -> void:
+	if is_instance_valid(wave_label):
+		wave_label.text = "Волна: %d" % value
 
 
 func set_ammo(value: int) -> void:

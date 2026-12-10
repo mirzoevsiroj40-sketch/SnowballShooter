@@ -4,18 +4,18 @@ signal defeated
 
 const SnowballScript = preload("res://scripts/snowball.gd")
 
-const MAX_HEALTH := 3
-const MOVE_SPEED := 2.5
+var max_health := 3
+var move_speed := 2.5
 const APPROACH_DISTANCE := 7.0
 const RETREAT_DISTANCE := 4.5
 const MAX_ATTACK_DISTANCE := 11.0
 const THROW_SPEED := 13.0
-const THROW_INTERVAL := 1.8
+var throw_interval := 1.8
 const ACCELERATION := 8.0
 const HIT_KNOCKBACK := 3.2
 
 var target: Node3D
-var health := MAX_HEALTH
+var health := 3
 var bot_color := Color(0.92, 0.28, 0.24)
 var gravity: float = ProjectSettings.get_setting("physics/3d/default_gravity")
 var throw_timer := 1.0
@@ -26,6 +26,7 @@ var action_tween: Tween
 
 
 func _ready() -> void:
+	health = max_health
 	add_to_group("damageable")
 	strafe_sign = -1.0 if get_instance_id() % 2 == 0 else 1.0
 	throw_timer = 0.8 + float(get_instance_id() % 10) * 0.12
@@ -94,7 +95,7 @@ func _physics_process(delta: float) -> void:
 	desired_direction = desired_direction.normalized()
 
 	var horizontal := Vector3(velocity.x, 0.0, velocity.z)
-	var wanted := desired_direction * MOVE_SPEED
+	var wanted := desired_direction * move_speed
 	horizontal = horizontal.move_toward(wanted, ACCELERATION * delta)
 	velocity.x = horizontal.x
 	velocity.z = horizontal.z
@@ -165,7 +166,7 @@ func _try_throw_snowball() -> void:
 	if throw_timer > 0.0 or not is_instance_valid(target):
 		return
 
-	throw_timer = THROW_INTERVAL
+	throw_timer = throw_interval
 	_play_throw_animation()
 
 	var ball = SnowballScript.new()
