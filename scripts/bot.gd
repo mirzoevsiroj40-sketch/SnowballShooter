@@ -6,10 +6,11 @@ const SnowballScript = preload("res://scripts/snowball.gd")
 
 var max_health := 3
 var move_speed := 2.5
-const APPROACH_DISTANCE := 7.0
-const RETREAT_DISTANCE := 4.5
-const MAX_ATTACK_DISTANCE := 11.0
-const THROW_SPEED := 13.0
+var approach_distance := 7.0
+var retreat_distance := 4.5
+var max_attack_distance := 11.0
+var throw_speed := 13.0
+var bot_type := "runner"
 var throw_interval := 1.8
 const ACCELERATION := 8.0
 const HIT_KNOCKBACK := 3.2
@@ -26,6 +27,7 @@ var action_tween: Tween
 
 
 func _ready() -> void:
+	_apply_archetype()
 	health = max_health
 	add_to_group("damageable")
 	strafe_sign = -1.0 if get_instance_id() % 2 == 0 else 1.0
@@ -33,10 +35,46 @@ func _ready() -> void:
 	_build_character()
 
 
+func _apply_archetype() -> void:
+	match bot_type:
+		"runner":
+			approach_distance = 5.0
+			retreat_distance = 2.5
+			max_attack_distance = 9.5
+			throw_speed = 12.5
+			move_speed *= 1.28
+			throw_interval *= 0.82
+		"tank":
+			approach_distance = 6.0
+			retreat_distance = 3.2
+			max_attack_distance = 10.0
+			throw_speed = 14.5
+			move_speed *= 0.72
+			throw_interval *= 1.22
+		"sniper":
+			approach_distance = 11.0
+			retreat_distance = 8.5
+			max_attack_distance = 16.0
+			throw_speed = 15.5
+			move_speed *= 0.78
+			throw_interval *= 1.45
+
+
 func _build_character() -> void:
 	var visual_mesh := CapsuleMesh.new()
-	visual_mesh.radius = 0.42
-	visual_mesh.height = 1.6
+	match bot_type:
+		"runner":
+			visual_mesh.radius = 0.34
+			visual_mesh.height = 1.45
+		"tank":
+			visual_mesh.radius = 0.52
+			visual_mesh.height = 1.8
+		"sniper":
+			visual_mesh.radius = 0.37
+			visual_mesh.height = 1.75
+		_:
+			visual_mesh.radius = 0.42
+			visual_mesh.height = 1.6
 
 	visual = MeshInstance3D.new()
 	visual.mesh = visual_mesh
@@ -79,9 +117,9 @@ func _physics_process(delta: float) -> void:
 	var toward_target := to_target / distance
 	var desired_direction := Vector3.ZERO
 
-	if distance > APPROACH_DISTANCE:
+	if distance > approach_distance:
 		desired_direction = toward_target
-	elif distance < RETREAT_DISTANCE:
+	elif distance < retreat_distance:
 		desired_direction = -toward_target
 	else:
 		# В боевой зоне бот перемещается боком, а не стоит на месте.
@@ -108,7 +146,7 @@ func _physics_process(delta: float) -> void:
 
 	move_and_slide()
 
-	if distance >= RETREAT_DISTANCE and distance <= MAX_ATTACK_DISTANCE:
+	if distance >= retreat_distance and distance <= max_attack_distance:
 		if _has_line_of_sight():
 			_try_throw_snowball()
 
@@ -182,7 +220,7 @@ func _try_throw_snowball() -> void:
 	var direction := aim.normalized()
 
 	ball.global_position = start + direction * 0.8
-	ball.velocity = direction * THROW_SPEED
+	ball.velocity = direction * throw_speed
 	ball.owner_player = self
 
 
