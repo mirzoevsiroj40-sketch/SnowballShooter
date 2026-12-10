@@ -5,34 +5,31 @@ const SnowballScript = preload("res://scripts/snowball.gd")
 const SPEED := 6.0
 const JUMP_VELOCITY := 5.2
 const THROW_COOLDOWN := 0.65
-
-# Плавность движения
 const ACCELERATION := 24.0
 const DECELERATION := 30.0
-
-# Чувствительность камеры
 const MOUSE_SENSITIVITY := 0.0025
 const TOUCH_SENSITIVITY := 0.0020
 const CAMERA_SMOOTHING := 8.0
 const CAMERA_MIN_PITCH := -0.65
 const CAMERA_MAX_PITCH := 0.35
+const MAX_HEALTH := 5
 
 var gravity: float = ProjectSettings.get_setting("physics/3d/default_gravity")
-
 var camera_pivot: Node3D
 var camera: Camera3D
 var visual: MeshInstance3D
-
 var throw_timer := 0.0
 var snowballs := 8
-
+var health := MAX_HEALTH
 var target_camera_yaw := 0.0
 var target_camera_pitch := 0.0
+var damage_cooldown := 0.0
 
 
 func _ready() -> void:
 	_build_character()
 	add_to_group("player")
+	get_tree().call_group("hud", "set_health", health, MAX_HEALTH)
 
 
 func _build_character() -> void:
@@ -58,9 +55,6 @@ func _build_character() -> void:
 	shape.position.y = 0.85
 	add_child(shape)
 
-	# Камера остаётся дочерней игроку, но корневой узел игрока
-	# больше не поворачивается при движении. Поэтому камера
-	# не вращается вслед за каждым изменением направления.
 	camera_pivot = Node3D.new()
 	camera_pivot.position = Vector3(0.0, 1.45, 0.0)
 	add_child(camera_pivot)
@@ -82,31 +76,26 @@ func _process(delta: float) -> void:
 
 	var weight := 1.0 - exp(-CAMERA_SMOOTHING * delta)
 	var current_rotation := camera_pivot.rotation
-
-	current_rotation.y = lerp_angle(
-		current_rotation.y,
-		target_camera_yaw,
-		weight
-	)
-	current_rotation.x = lerp_angle(
-		current_rotation.x,
-		target_camera_pitch,
-		weight
-	)
-
+	current_rotation.y = lerp_angle(current_rotation.y, target_camera_yaw, weight)
+	current_rotation.x = lerp_angle(current_rotation.x, target_camera_pitch, weight)
 	camera_pivot.rotation = current_rotation
 
 
 func _physics_process(delta: float) -> void:
 	throw_timer = maxf(0.0, throw_timer - delta)
+	damage_cooldown = maxf(0.0, damage_cooldown - delta)
 
-	# Прыжок и гравитация
+	if health <= 0:
+		velocity.x = move_toward(velocity.x, 0.0, DECELERATION * delta)
+		velocity.z = move_toward(velocity.z, 0.0, DECELERATION * delta)
+		move_and_slide()
+		return
+
 	if not is_on_floor():
 		velocity.y -= gravity * delta
 	elif Input.is_action_just_pressed("jump"):
 		jump()
 
-	# Input.get_vector возвращает отрицательный Y при движении вперёд.
 	var input_dir := Input.get_vector(
 		"move_left",
 		"move_right",
@@ -114,12 +103,10 @@ func _physics_process(delta: float) -> void:
 		"move_back"
 	)
 
-	# На телефоне используем виртуальный джойстик.
 	var hud = get_tree().get_first_node_in_group("hud")
 	if hud and hud.move_vector.length() > 0.12:
 		input_dir = hud.move_vector
 
-	# Направления камеры проецируем на горизонтальную плоскость.
 	var forward := -camera_pivot.global_basis.z
 	var right := camera_pivot.global_basis.x
 	forward.y = 0.0
@@ -127,12 +114,9 @@ func _physics_process(delta: float) -> void:
 	forward = forward.normalized()
 	right = right.normalized()
 
-	# Для Input.get_vector и джойстика: отрицательный Y = вперёд.
 	var direction := right * input_dir.x + forward * -input_dir.y
 	direction = direction.limit_length(1.0)
 
-	# Ускоряем и тормозим весь горизонтальный вектор целиком.
-	# Это сохраняет одинаковую максимальную скорость по диагонали.
 	var horizontal_velocity := Vector3(velocity.x, 0.0, velocity.z)
 	var target_velocity := direction * SPEED
 	var rate := ACCELERATION if direction.length() > 0.05 else DECELERATION
@@ -140,12 +124,9 @@ func _physics_process(delta: float) -> void:
 		target_velocity if direction.length() > 0.05 else Vector3.ZERO,
 		rate * delta
 	)
-
 	velocity.x = horizontal_velocity.x
 	velocity.z = horizontal_velocity.z
 
-	# Поворачиваем только визуальную модель, не корневой узел
-	# CharacterBody3D и не камеру.
 	if direction.length() > 0.05:
 		visual.rotation.y = atan2(-direction.x, -direction.z)
 
@@ -153,38 +134,44 @@ func _physics_process(delta: float) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if health <= 0:
+		return
+
 	if event is InputEventMouseMotion:
 		if Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT):
 			target_camera_yaw -= event.relative.x * MOUSE_SENSITIVITY
 			target_camera_pitch -= event.relative.y * MOUSE_SENSITIVITY
-			target_camera_pitch = clampf(
-				target_camera_pitch,
-				CAMERA_MIN_PITCH,
-				CAMERA_MAX_PITCH
-			)
+			target_camera_pitch = clampf(target_camera_pitch, CAMERA_MIN_PITCH, CAMERA_MAX_PITCH)
 
 	elif event is InputEventScreenDrag:
-		# Правая часть экрана отвечает за обзор.
 		if event.position.x > get_viewport().get_visible_rect().size.x * 0.42:
 			target_camera_yaw -= event.relative.x * TOUCH_SENSITIVITY
 			target_camera_pitch -= event.relative.y * TOUCH_SENSITIVITY
-			target_camera_pitch = clampf(
-				target_camera_pitch,
-				CAMERA_MIN_PITCH,
-				CAMERA_MAX_PITCH
-			)
+			target_camera_pitch = clampf(target_camera_pitch, CAMERA_MIN_PITCH, CAMERA_MAX_PITCH)
 
 	elif event.is_action_pressed("throw_snowball"):
 		throw_snowball()
 
 
 func jump() -> void:
-	if is_on_floor():
+	if health > 0 and is_on_floor():
 		velocity.y = JUMP_VELOCITY
 
 
+func take_hit() -> void:
+	if health <= 0 or damage_cooldown > 0.0:
+		return
+
+	health -= 1
+	damage_cooldown = 0.55
+	get_tree().call_group("hud", "set_health", health, MAX_HEALTH)
+
+	if health <= 0:
+		get_tree().call_group("hud", "set_status", "Ты выбыл! Перезапусти игру.")
+
+
 func throw_snowball() -> void:
-	if throw_timer > 0.0 or snowballs <= 0:
+	if health <= 0 or throw_timer > 0.0 or snowballs <= 0:
 		return
 
 	throw_timer = THROW_COOLDOWN
@@ -192,7 +179,6 @@ func throw_snowball() -> void:
 
 	var ball = SnowballScript.new()
 	get_tree().current_scene.add_child(ball)
-
 	var direction := -camera.global_basis.z
 	ball.global_position = camera.global_position + direction * 1.0
 	ball.velocity = direction * 17.0 + Vector3.UP * 2.2
@@ -203,7 +189,6 @@ func throw_snowball() -> void:
 		hud.set_ammo(snowballs)
 
 	await get_tree().create_timer(1.4).timeout
-
 	if is_instance_valid(self):
 		snowballs = mini(snowballs + 1, 8)
 		if is_instance_valid(hud):

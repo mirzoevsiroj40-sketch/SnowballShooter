@@ -7,6 +7,7 @@ var move_vector := Vector2.ZERO
 var status_label: Label
 var score_label: Label
 var ammo_label: Label
+var health_label: Label
 var active_touch := -1
 var joystick_radius := 72.0
 
@@ -30,8 +31,14 @@ func _ready() -> void:
 	score_label.text = "Очки: 0"
 	root.add_child(score_label)
 
+	health_label = Label.new()
+	health_label.position = Vector2(20, 82)
+	health_label.add_theme_font_size_override("font_size", 18)
+	health_label.text = "Здоровье: 5/5"
+	root.add_child(health_label)
+
 	ammo_label = Label.new()
-	ammo_label.position = Vector2(20, 82)
+	ammo_label.position = Vector2(20, 112)
 	ammo_label.add_theme_font_size_override("font_size", 18)
 	ammo_label.text = "Снежки: 8"
 	root.add_child(ammo_label)
@@ -92,8 +99,6 @@ func _input(event: InputEvent) -> void:
 func _update_joystick(pos: Vector2, viewport_size: Vector2) -> void:
 	var center := Vector2(115.0, viewport_size.y - 125.0)
 	var offset := pos - center
-	# Оставляем экранную систему координат: вверх = отрицательный Y.
-	# Player.gd ожидает отрицательный Y для движения вперёд.
 	move_vector = (offset / joystick_radius).limit_length(1.0)
 
 
@@ -110,3 +115,8 @@ func set_score(value: int) -> void:
 func set_ammo(value: int) -> void:
 	if is_instance_valid(ammo_label):
 		ammo_label.text = "Снежки: %d" % value
+
+
+func set_health(value: int, maximum: int = 5) -> void:
+	if is_instance_valid(health_label):
+		health_label.text = "Здоровье: %d/%d" % [value, maximum]
