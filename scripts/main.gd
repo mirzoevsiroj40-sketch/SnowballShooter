@@ -8,6 +8,18 @@ var player: CharacterBody3D
 var score := 0
 var score_label: Label
 
+const BOT_COLORS := [
+	Color(0.92, 0.28, 0.24), # red
+	Color(0.20, 0.55, 0.95), # blue
+	Color(0.25, 0.78, 0.42)  # green
+]
+const BOT_SPAWN_POSITIONS := [
+	Vector3(-5, 1.0, -8),
+	Vector3(0, 1.0, -8),
+	Vector3(5, 1.0, -8)
+]
+const BOT_RESPAWN_DELAY := 2.5
+
 func _ready() -> void:
 	_create_environment()
 	_create_arena()
@@ -104,14 +116,27 @@ func _create_tree(pos: Vector3) -> void:
 		add_child(cone_node)
 
 func _create_bots() -> void:
-	for i in range(3):
-		var bot = BotScript.new()
-		bot.name = "Bot_%d" % i
-		add_child(bot)
-		bot.position = Vector3(-5 + i * 5, 1.0, -8)
-		bot.target = player
-		bot.defeated.connect(_on_bot_defeated)
+	for i in range(BOT_SPAWN_POSITIONS.size()):
+		_spawn_bot(i)
 
-func _on_bot_defeated() -> void:
+
+func _spawn_bot(slot_index: int) -> void:
+	var bot = BotScript.new()
+	bot.name = "Bot_%d" % slot_index
+	bot.bot_color = BOT_COLORS[slot_index % BOT_COLORS.size()]
+	add_child(bot)
+	bot.global_position = BOT_SPAWN_POSITIONS[slot_index]
+	bot.target = player
+	bot.defeated.connect(_on_bot_defeated.bind(slot_index))
+
+
+func _on_bot_defeated(slot_index: int) -> void:
 	score += 1
 	get_tree().call_group("hud", "set_score", score)
+	_respawn_bot(slot_index)
+
+
+func _respawn_bot(slot_index: int) -> void:
+	await get_tree().create_timer(BOT_RESPAWN_DELAY).timeout
+	if is_inside_tree() and is_instance_valid(player):
+		_spawn_bot(slot_index)

@@ -15,6 +15,7 @@ const ACCELERATION := 8.0
 
 var target: Node3D
 var health := MAX_HEALTH
+var bot_color := Color(0.92, 0.28, 0.24)
 var gravity: float = ProjectSettings.get_setting("physics/3d/default_gravity")
 var throw_timer := 1.0
 var strafe_sign := 1.0
@@ -38,7 +39,7 @@ func _build_character() -> void:
 	visual.mesh = visual_mesh
 
 	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color(0.92, 0.35, 0.28)
+	mat.albedo_color = bot_color
 	mat.roughness = 0.8
 	visual.material_override = mat
 	visual.position.y = 0.8
@@ -182,11 +183,15 @@ func _try_throw_snowball() -> void:
 
 
 func take_hit() -> void:
+	if health <= 0:
+		return
+
 	health -= 1
 
 	if is_instance_valid(visual):
 		var mat := StandardMaterial3D.new()
-		mat.albedo_color = Color(1.0, 0.75, 0.55) if health > 0 else Color(0.35, 0.35, 0.35)
+		mat.albedo_color = bot_color.lerp(Color.WHITE, 0.3) if health > 0 else Color(0.35, 0.35, 0.35)
+		mat.roughness = 0.8
 		visual.material_override = mat
 
 	if health <= 0:
