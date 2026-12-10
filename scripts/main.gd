@@ -18,7 +18,11 @@ const BOT_SPAWN_POSITIONS := [
 	Vector3(0, 1.0, -8),
 	Vector3(5, 1.0, -8)
 ]
-const BOT_RESPAWN_DELAY := 2.5
+const WAVE_BREAK := 2.5
+
+var current_wave := 1
+var bots_remaining := 0
+var wave_transitioning := false
 
 func _ready() -> void:
 	_create_environment()
@@ -32,8 +36,9 @@ func _ready() -> void:
 	add_child(hud)
 	hud.throw_requested.connect(player.throw_snowball)
 	hud.jump_requested.connect(player.jump)
-	_create_bots()
-	hud.set_status("Цель: попади по ботам снежками")
+	_start_wave()
+	hud.set_wave(current_wave)
+	hud.set_status("Волна 1: уничтожь всех ботов")
 
 func _create_environment() -> void:
 	var world := WorldEnvironment.new()
@@ -115,28 +120,42 @@ func _create_tree(pos: Vector3) -> void:
 		cone_node.position = pos + Vector3(0, 1.8 + i * 0.8, 0)
 		add_child(cone_node)
 
-func _create_bots() -> void:
+func _start_wave() -> void:
+	bots_remaining = BOT_SPAWN_POSITIONS.size()
+	wave_transitioning = false
+	get_tree().call_group("hud", "set_wave", current_wave)
+	get_tree().call_group("hud", "set_status", "Волна %d: уничтожь всех ботов" % current_wave)
+
 	for i in range(BOT_SPAWN_POSITIONS.size()):
 		_spawn_bot(i)
 
 
 func _spawn_bot(slot_index: int) -> void:
 	var bot = BotScript.new()
-	bot.name = "Bot_%d" % slot_index
+	bot.name = "Bot_%d_Wave_%d" % [slot_index, current_wave]
 	bot.bot_color = BOT_COLORS[slot_index % BOT_COLORS.size()]
+	bot.max_health = mini(3 + int((current_wave - 1) / 3), 6)
+	bot.move_speed = minf(2.5 + (current_wave - 1) * 0.12, 3.7)
+	bot.throw_interval = maxf(1.8 - (current_wave - 1) * 0.07, 1.1)
 	add_child(bot)
 	bot.global_position = BOT_SPAWN_POSITIONS[slot_index]
 	bot.target = player
-	bot.defeated.connect(_on_bot_defeated.bind(slot_index))
+	bot.defeated.connect(_on_bot_defeated)
 
 
-func _on_bot_defeated(slot_index: int) -> void:
+func _on_bot_defeated() -> void:
 	score += 1
+	bots_remaining -= 1
 	get_tree().call_group("hud", "set_score", score)
-	_respawn_bot(slot_index)
+	if bots_remaining <= 0 and not wave_transitioning:
+		_advance_wave()
 
 
-func _respawn_bot(slot_index: int) -> void:
-	await get_tree().create_timer(BOT_RESPAWN_DELAY).timeout
-	if is_inside_tree() and is_instance_valid(player):
-		_spawn_bot(slot_index)
+func _advance_wave() -> void:
+	wave_transitioning = true
+	get_tree().call_group("hud", "set_status", "Волна пройдена! Следующая через 3...")
+	await get_tree().create_timer(WAVE_BREAK).timeout
+	if not is_inside_tree() or not is_instance_valid(player):
+		return
+	current_wave += 1
+	_start_wave()
