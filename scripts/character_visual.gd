@@ -13,6 +13,7 @@ var right_leg: Node3D
 var jacket_material: StandardMaterial3D
 var jacket_base_color := Color.WHITE
 var gait_time := 0.0
+var is_airborne := false
 var throw_tween: Tween
 
 
@@ -104,6 +105,8 @@ func configure(jacket_color: Color, pants_color: Color, character_role: String =
 
 
 func set_locomotion(speed_ratio: float, delta: float) -> void:
+	if is_airborne:
+		return
 	var amount := clampf(speed_ratio, 0.0, 1.0)
 	gait_time += delta * (4.5 + amount * 5.0)
 	var swing := sin(gait_time) * WALK_SWING * amount
@@ -115,6 +118,22 @@ func set_locomotion(speed_ratio: float, delta: float) -> void:
 		left_arm.rotation.x = -swing * 0.62
 	if is_instance_valid(right_arm) and (throw_tween == null or not throw_tween.is_running()):
 		right_arm.rotation.x = swing * 0.62
+
+
+func set_airborne(value: bool) -> void:
+	if value == is_airborne:
+		return
+	is_airborne = value
+	if is_airborne:
+		left_arm.rotation.x = -0.4
+		right_arm.rotation.x = 0.4
+		left_leg.rotation.x = -0.28
+		right_leg.rotation.x = -0.28
+	else:
+		left_arm.rotation.x = 0.0
+		right_arm.rotation.x = 0.0
+		left_leg.rotation.x = 0.0
+		right_leg.rotation.x = 0.0
 
 
 func play_throw() -> void:
