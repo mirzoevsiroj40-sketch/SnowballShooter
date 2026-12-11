@@ -1,6 +1,7 @@
 extends CharacterBody3D
 
 const SnowballScript = preload("res://scripts/snowball.gd")
+const CharacterVisualScript = preload("res://scripts/character_visual.gd")
 
 const SPEED := 6.0
 const JUMP_VELOCITY := 5.2
@@ -17,7 +18,7 @@ const MAX_HEALTH := 5
 var gravity: float = ProjectSettings.get_setting("physics/3d/default_gravity")
 var camera_pivot: Node3D
 var camera: Camera3D
-var visual: MeshInstance3D
+var visual
 var throw_timer := 0.0
 var snowballs := 8
 var health := MAX_HEALTH
@@ -34,18 +35,9 @@ func _ready() -> void:
 
 
 func _build_character() -> void:
-	var capsule := CapsuleMesh.new()
-	capsule.radius = 0.42
-	capsule.height = 1.65
-
-	visual = MeshInstance3D.new()
-	visual.mesh = capsule
-
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color(0.18, 0.48, 0.9)
-	mat.roughness = 0.8
-	visual.material_override = mat
-	visual.position.y = 0.85
+	visual = CharacterVisualScript.new()
+	visual.name = "CharacterVisual"
+	visual.call("configure", Color(0.16, 0.43, 0.62), Color(0.12, 0.17, 0.22), "player")
 	add_child(visual)
 
 	var shape := CollisionShape3D.new()
@@ -90,6 +82,7 @@ func _physics_process(delta: float) -> void:
 		velocity.x = move_toward(velocity.x, 0.0, DECELERATION * delta)
 		velocity.z = move_toward(velocity.z, 0.0, DECELERATION * delta)
 		move_and_slide()
+		visual.call("set_locomotion", 0.0, delta)
 		return
 
 	if not is_on_floor():
@@ -132,6 +125,7 @@ func _physics_process(delta: float) -> void:
 		visual.rotation.y = atan2(-direction.x, -direction.z)
 
 	move_and_slide()
+	visual.call("set_locomotion", Vector2(velocity.x, velocity.z).length() / SPEED, delta)
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -203,10 +197,11 @@ func _play_throw_animation() -> void:
 	if throw_tween != null and throw_tween.is_running():
 		throw_tween.kill()
 
+	visual.call("play_throw")
 	visual.scale = Vector3.ONE
 	visual.rotation.x = 0.0
 	throw_tween = create_tween()
-	throw_tween.tween_property(visual, "scale", Vector3(0.9, 1.12, 0.9), 0.07)
-	throw_tween.parallel().tween_property(visual, "rotation:x", -0.18, 0.07)
+	throw_tween.tween_property(visual, "scale", Vector3(0.96, 1.05, 0.96), 0.07)
+	throw_tween.parallel().tween_property(visual, "rotation:x", -0.08, 0.07)
 	throw_tween.tween_property(visual, "scale", Vector3.ONE, 0.12)
 	throw_tween.parallel().tween_property(visual, "rotation:x", 0.0, 0.12)
