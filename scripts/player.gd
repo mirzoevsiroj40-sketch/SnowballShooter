@@ -82,6 +82,7 @@ func _physics_process(delta: float) -> void:
 		velocity.x = move_toward(velocity.x, 0.0, DECELERATION * delta)
 		velocity.z = move_toward(velocity.z, 0.0, DECELERATION * delta)
 		move_and_slide()
+		visual.call("set_airborne", not is_on_floor())
 		visual.call("set_locomotion", 0.0, delta)
 		return
 
@@ -125,6 +126,7 @@ func _physics_process(delta: float) -> void:
 		visual.rotation.y = atan2(-direction.x, -direction.z)
 
 	move_and_slide()
+	visual.call("set_airborne", not is_on_floor())
 	visual.call("set_locomotion", Vector2(velocity.x, velocity.z).length() / SPEED, delta)
 
 
