@@ -42,7 +42,7 @@ jobs:
           mkdir -p "$GODOT_DIR/templates"
           unzip -q "$GODOT_DIR/templates.tpz" -d "$GODOT_DIR/templates"
           cp -a "$GODOT_DIR/templates/." "$TEMPLATE_DIR/"
-          godot --version
+          "$GODOT_DIR/godot" --version
           test -f "$TEMPLATE_DIR/web_release.zip"
 
       - name: Import project resources
