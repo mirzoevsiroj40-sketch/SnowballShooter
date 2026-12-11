@@ -70,9 +70,9 @@ func _build_character() -> void:
 	var collision := CollisionShape3D.new()
 	var shape := CapsuleShape3D.new()
 	shape.radius = 0.42
-	shape.height = 1.6
+	shape.height = 2.1
 	collision.shape = shape
-	collision.position.y = 0.8
+	collision.position.y = 1.05
 	add_child(collision)
 
 
