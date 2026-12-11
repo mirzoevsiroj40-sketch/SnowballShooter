@@ -35,7 +35,9 @@ func _run_test() -> void:
 			quit(1)
 			return
 
+		visual.set_airborne(true)
 		visual.set_locomotion(0.85, 0.16)
+		visual.set_airborne(false)
 		visual.play_throw()
 		visual.set_jacket_tint(Color.WHITE)
 		await process_frame
