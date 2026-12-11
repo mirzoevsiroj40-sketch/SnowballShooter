@@ -41,15 +41,18 @@ jobs:
           curl -fL "https://github.com/godotengine/godot/releases/download/4.7.2-stable/Godot_v4.7.2-stable_export_templates.tpz" -o "$GODOT_DIR/templates.tpz"
           mkdir -p "$GODOT_DIR/templates"
           unzip -q "$GODOT_DIR/templates.tpz" -d "$GODOT_DIR/templates"
-          WEB_TEMPLATE="$(find "$GODOT_DIR/templates" -type f -name 'web_release.zip' -print -quit)"
-          if [ -z "$WEB_TEMPLATE" ]; then
-            echo "web_release.zip was not found in the downloaded export templates archive."
-            find "$GODOT_DIR/templates" -maxdepth 4 -type f -print
-            exit 1
-          fi
-          cp "$WEB_TEMPLATE" "$TEMPLATE_DIR/web_release.zip"
+          for template in web_nothreads_debug.zip web_nothreads_release.zip; do
+            TEMPLATE_SOURCE="$(find "$GODOT_DIR/templates" -type f -name "$template" -print -quit)"
+            if [ -z "$TEMPLATE_SOURCE" ]; then
+              echo "Required export template $template was not found in the downloaded archive."
+              find "$GODOT_DIR/templates" -maxdepth 5 -type f -print
+              exit 1
+            fi
+            cp "$TEMPLATE_SOURCE" "$TEMPLATE_DIR/$template"
+          done
           "$GODOT_DIR/godot" --version
-          test -s "$TEMPLATE_DIR/web_release.zip"
+          test -s "$TEMPLATE_DIR/web_nothreads_debug.zip"
+          test -s "$TEMPLATE_DIR/web_nothreads_release.zip"
 
       - name: Import project resources
         shell: bash
