@@ -43,9 +43,9 @@ func _build_character() -> void:
 	var shape := CollisionShape3D.new()
 	var capsule_shape := CapsuleShape3D.new()
 	capsule_shape.radius = 0.42
-	capsule_shape.height = 1.65
+	capsule_shape.height = 2.1
 	shape.shape = capsule_shape
-	shape.position.y = 0.85
+	shape.position.y = 1.05
 	add_child(shape)
 
 	camera_pivot = Node3D.new()
