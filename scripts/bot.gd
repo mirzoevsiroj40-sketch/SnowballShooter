@@ -3,6 +3,7 @@ extends CharacterBody3D
 signal defeated
 
 const SnowballScript = preload("res://scripts/snowball.gd")
+const CharacterVisualScript = preload("res://scripts/character_visual.gd")
 
 var max_health := 3
 var move_speed := 2.5
@@ -22,7 +23,7 @@ var gravity: float = ProjectSettings.get_setting("physics/3d/default_gravity")
 var throw_timer := 1.0
 var strafe_sign := 1.0
 var strafe_timer := 0.0
-var visual: MeshInstance3D
+var visual
 var action_tween: Tween
 
 
@@ -61,29 +62,9 @@ func _apply_archetype() -> void:
 
 
 func _build_character() -> void:
-	var visual_mesh := CapsuleMesh.new()
-	match bot_type:
-		"runner":
-			visual_mesh.radius = 0.34
-			visual_mesh.height = 1.45
-		"tank":
-			visual_mesh.radius = 0.52
-			visual_mesh.height = 1.8
-		"sniper":
-			visual_mesh.radius = 0.37
-			visual_mesh.height = 1.75
-		_:
-			visual_mesh.radius = 0.42
-			visual_mesh.height = 1.6
-
-	visual = MeshInstance3D.new()
-	visual.mesh = visual_mesh
-
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = bot_color
-	mat.roughness = 0.8
-	visual.material_override = mat
-	visual.position.y = 0.8
+	visual = CharacterVisualScript.new()
+	visual.name = "CharacterVisual"
+	visual.call("configure", bot_color, Color(0.12, 0.16, 0.2), bot_type)
 	add_child(visual)
 
 	var collision := CollisionShape3D.new()
@@ -100,6 +81,7 @@ func _physics_process(delta: float) -> void:
 		_stop_horizontal(delta)
 		_apply_gravity(delta)
 		move_and_slide()
+		visual.call("set_locomotion", 0.0, delta)
 		return
 
 	throw_timer = maxf(0.0, throw_timer - delta)
@@ -112,6 +94,7 @@ func _physics_process(delta: float) -> void:
 	var distance := to_target.length()
 	if distance < 0.01:
 		move_and_slide()
+		visual.call("set_locomotion", 0.0, delta)
 		return
 
 	var toward_target := to_target / distance
@@ -122,7 +105,7 @@ func _physics_process(delta: float) -> void:
 	elif distance < retreat_distance:
 		desired_direction = -toward_target
 	else:
-		# В боевой зоне бот перемещается боком, а не стоит на месте.
+		# Move laterally while in the combat zone.
 		desired_direction = toward_target.rotated(
 			Vector3.UP,
 			strafe_sign * 0.75
@@ -145,6 +128,7 @@ func _physics_process(delta: float) -> void:
 		)
 
 	move_and_slide()
+	visual.call("set_locomotion", Vector2(velocity.x, velocity.z).length() / maxf(move_speed, 0.01), delta)
 
 	if distance >= retreat_distance and distance <= max_attack_distance:
 		if _has_line_of_sight():
@@ -180,7 +164,7 @@ func _avoid_obstacles(direction: Vector3, toward_target: Vector3) -> Vector3:
 	if normal.length_squared() < 0.01:
 		return direction
 
-	# Движение вдоль поверхности препятствия.
+	# Move along the obstacle surface.
 	var tangent_a := Vector3(-normal.z, 0.0, normal.x).normalized()
 	var tangent_b := -tangent_a
 	var chosen := tangent_a if tangent_a.dot(toward_target) > tangent_b.dot(toward_target) else tangent_b
@@ -230,10 +214,11 @@ func _play_throw_animation() -> void:
 	if action_tween != null and action_tween.is_running():
 		action_tween.kill()
 
+	visual.call("play_throw")
 	visual.scale = Vector3.ONE
 	visual.rotation.x = 0.0
 	action_tween = create_tween()
-	action_tween.tween_property(visual, "rotation:x", -0.22, 0.08)
+	action_tween.tween_property(visual, "rotation:x", -0.1, 0.08)
 	action_tween.tween_property(visual, "rotation:x", 0.0, 0.14)
 
 
@@ -250,18 +235,14 @@ func take_hit(source_position: Vector3 = Vector3.ZERO) -> void:
 			velocity += knockback.normalized() * HIT_KNOCKBACK
 
 	if is_instance_valid(visual):
-		var mat := StandardMaterial3D.new()
-		mat.albedo_color = bot_color.lerp(Color.WHITE, 0.3) if health > 0 else Color(0.35, 0.35, 0.35)
-		mat.roughness = 0.8
-		visual.material_override = mat
-
+		visual.call("set_jacket_tint", Color.WHITE if health > 0 else Color(0.18, 0.2, 0.22))
 		if action_tween != null and action_tween.is_running():
 			action_tween.kill()
 		visual.scale = Vector3.ONE
 		visual.rotation.z = 0.0
 		action_tween = create_tween()
-		action_tween.tween_property(visual, "scale", Vector3(1.16, 0.84, 1.16), 0.07)
-		action_tween.parallel().tween_property(visual, "rotation:z", 0.16, 0.07)
+		action_tween.tween_property(visual, "scale", Vector3(1.08, 0.94, 1.08), 0.07)
+		action_tween.parallel().tween_property(visual, "rotation:z", 0.12, 0.07)
 		action_tween.tween_property(visual, "scale", Vector3.ONE, 0.13)
 		action_tween.parallel().tween_property(visual, "rotation:z", 0.0, 0.13)
 
