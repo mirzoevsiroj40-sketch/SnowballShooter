@@ -1,0 +1,60 @@
+name: Godot Character Stage Check
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  godot-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Godot 4.7.2
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/godot"
+          curl -fL \
+            "https://github.com/godotengine/godot/releases/download/4.7.2-stable/Godot_v4.7.2-stable_linux.x86_64.zip" \
+            -o "$RUNNER_TEMP/godot/godot.zip"
+          unzip -q "$RUNNER_TEMP/godot/godot.zip" -d "$RUNNER_TEMP/godot"
+          chmod +x "$RUNNER_TEMP/godot/Godot_v4.7.2-stable_linux.x86_64"
+          mv "$RUNNER_TEMP/godot/Godot_v4.7.2-stable_linux.x86_64" "$RUNNER_TEMP/godot/godot"
+          echo "$RUNNER_TEMP/godot" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/godot/godot" --version
+
+      - name: Import project and parse scripts
+        shell: bash
+        run: |
+          set -euo pipefail
+          godot --headless --editor --path . --quit 2>&1 | tee editor-check.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|ERROR:' editor-check.log; then
+            echo "Godot editor validation reported an error."
+            exit 1
+          fi
+
+      - name: Run character visual smoke test
+        shell: bash
+        run: |
+          set -euo pipefail
+          godot --headless --path . --script res://tests/character_visual_smoke_test.gd 2>&1 | tee character-smoke.log
+          grep -q 'CHARACTER_VISUAL_SMOKE_TEST_OK' character-smoke.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|ERROR:' character-smoke.log; then
+            echo "Character smoke test reported an error."
+            exit 1
+          fi
+
+      - name: Run main scene for 180 frames
+        shell: bash
+        run: |
+          set -euo pipefail
+          godot --headless --path . --quit-after 180 2>&1 | tee runtime-check.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|ERROR:' runtime-check.log; then
+            echo "Main scene runtime validation reported an error."
+            exit 1
+          fi
