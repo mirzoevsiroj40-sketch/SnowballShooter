@@ -10,6 +10,8 @@ const ACCELERATION := 24.0
 const DECELERATION := 30.0
 const MOUSE_SENSITIVITY := 0.0025
 const TOUCH_SENSITIVITY := 0.0020
+const SNOWBALL_SPEED := 24.0
+const AIM_DISTANCE := 80.0
 const CAMERA_SMOOTHING := 8.0
 const CAMERA_MIN_PITCH := -0.65
 const CAMERA_MAX_PITCH := 0.35
@@ -177,9 +179,23 @@ func throw_snowball() -> void:
 
 	var ball = SnowballScript.new()
 	get_tree().current_scene.add_child(ball)
-	var direction := -camera.global_basis.z
-	ball.global_position = camera.global_position + direction * 1.0
-	ball.velocity = direction * 17.0 + Vector3.UP * 2.2
+	var screen_center := get_viewport().get_visible_rect().size * 0.5
+	var ray_origin := camera.project_ray_origin(screen_center)
+	var ray_direction := camera.project_ray_normal(screen_center)
+	var ray_query := PhysicsRayQueryParameters3D.create(
+		ray_origin,
+		ray_origin + ray_direction * AIM_DISTANCE
+	)
+	ray_query.exclude = [get_rid()]
+	var hit := get_world_3d().direct_space_state.intersect_ray(ray_query)
+	var aim_point: Vector3 = hit.get("position", ray_origin + ray_direction * AIM_DISTANCE)
+	var spawn_position := camera.global_position + ray_direction * 0.75
+	var displacement := aim_point - spawn_position
+	var flight_time := maxf(displacement.length() / SNOWBALL_SPEED, 0.08)
+	var gravity_vector := Vector3.DOWN * 9.8
+	var launch_velocity := displacement / flight_time - 0.5 * gravity_vector * flight_time
+	ball.global_position = spawn_position
+	ball.velocity = launch_velocity
 	ball.owner_player = self
 
 	var hud = get_tree().get_first_node_in_group("hud")
