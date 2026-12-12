@@ -11,6 +11,9 @@ var health_label: Label
 var wave_label: Label
 var active_touch := -1
 var joystick_radius := 72.0
+var joystick_center := Vector2.ZERO
+var joystick_base: Panel
+var joystick_knob: Panel
 
 
 func _ready() -> void:
@@ -18,6 +21,7 @@ func _ready() -> void:
 
 	var root := Control.new()
 	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(root)
 
 	status_label = Label.new()
@@ -50,6 +54,8 @@ func _ready() -> void:
 	wave_label.text = "Волна: 1"
 	root.add_child(wave_label)
 
+	_create_joystick(root)
+
 	var throw_button: Button = _make_button(
 		"БРОСОК",
 		Vector2(-170, -115),
@@ -67,11 +73,41 @@ func _ready() -> void:
 	root.add_child(jump_button)
 
 	var hint := Label.new()
-	hint.text = "WASD + мышь (ПК) | Слева джойстик, справа камера (Android)"
+	hint.text = "Слева — движение | Справа — камера"
 	hint.position = Vector2(20, -34)
 	hint.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
 	hint.add_theme_font_size_override("font_size", 14)
 	root.add_child(hint)
+
+
+func _create_joystick(root: Control) -> void:
+	joystick_base = Panel.new()
+	joystick_base.size = Vector2(joystick_radius * 2.0, joystick_radius * 2.0)
+	joystick_base.visible = false
+	joystick_base.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	joystick_base.add_theme_stylebox_override(
+		"panel",
+		_circle_style(Color(0.12, 0.18, 0.23, 0.42), Color(0.75, 0.88, 0.96, 0.65), 3)
+	)
+	root.add_child(joystick_base)
+
+	joystick_knob = Panel.new()
+	joystick_knob.size = Vector2(58, 58)
+	joystick_knob.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	joystick_knob.add_theme_stylebox_override(
+		"panel",
+		_circle_style(Color(0.55, 0.82, 0.95, 0.88), Color(1, 1, 1, 0.9), 2)
+	)
+	joystick_base.add_child(joystick_knob)
+
+
+func _circle_style(fill: Color, outline: Color, border_width: int) -> StyleBoxFlat:
+	var style := StyleBoxFlat.new()
+	style.bg_color = fill
+	style.border_color = outline
+	style.set_border_width_all(border_width)
+	style.set_corner_radius_all(100)
+	return style
 
 
 func _make_button(
@@ -92,21 +128,35 @@ func _input(event: InputEvent) -> void:
 	var viewport_size := get_viewport().get_visible_rect().size
 
 	if event is InputEventScreenTouch:
-		if event.pressed and event.position.x < viewport_size.x * 0.42 and active_touch == -1:
+		if event.pressed and event.position.x < viewport_size.x * 0.48 and active_touch == -1:
 			active_touch = event.index
-			_update_joystick(event.position, viewport_size)
+			joystick_center = event.position
+			joystick_base.position = joystick_center - Vector2(joystick_radius, joystick_radius)
+			joystick_base.visible = true
+			_update_joystick(event.position)
 		elif not event.pressed and event.index == active_touch:
 			active_touch = -1
 			move_vector = Vector2.ZERO
+			joystick_base.visible = false
+			_reset_joystick_knob()
 
 	elif event is InputEventScreenDrag and event.index == active_touch:
-		_update_joystick(event.position, viewport_size)
+		_update_joystick(event.position)
 
 
-func _update_joystick(pos: Vector2, viewport_size: Vector2) -> void:
-	var center := Vector2(115.0, viewport_size.y - 125.0)
-	var offset := pos - center
+func _update_joystick(pos: Vector2) -> void:
+	var offset := pos - joystick_center
 	move_vector = (offset / joystick_radius).limit_length(1.0)
+	if move_vector.length() < 0.08:
+		move_vector = Vector2.ZERO
+
+	var knob_offset := move_vector * (joystick_radius - joystick_knob.size.x / 2.0)
+	joystick_knob.position = Vector2(joystick_radius, joystick_radius) + knob_offset - joystick_knob.size / 2.0
+
+
+func _reset_joystick_knob() -> void:
+	if is_instance_valid(joystick_knob):
+		joystick_knob.position = (joystick_base.size - joystick_knob.size) / 2.0
 
 
 func set_status(value: String) -> void:
