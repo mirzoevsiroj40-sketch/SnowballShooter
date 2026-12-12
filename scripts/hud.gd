@@ -14,6 +14,7 @@ var joystick_radius := 72.0
 var joystick_center := Vector2.ZERO
 var joystick_base: Panel
 var joystick_knob: Panel
+var crosshair: Label
 
 
 func _ready() -> void:
@@ -55,6 +56,7 @@ func _ready() -> void:
 	root.add_child(wave_label)
 
 	_create_joystick(root)
+	_create_crosshair(root)
 
 	var throw_button: Button = _make_button(
 		"БРОСОК",
@@ -78,6 +80,20 @@ func _ready() -> void:
 	hint.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
 	hint.add_theme_font_size_override("font_size", 14)
 	root.add_child(hint)
+
+
+func _create_crosshair(root: Control) -> void:
+	crosshair = Label.new()
+	crosshair.text = "+"
+	crosshair.add_theme_font_size_override("font_size", 34)
+	crosshair.add_theme_color_override("font_color", Color(1.0, 1.0, 1.0, 0.95))
+	crosshair.add_theme_color_override("font_shadow_color", Color(0.05, 0.1, 0.15, 0.9))
+	crosshair.add_theme_constant_override("shadow_offset_x", 1)
+	crosshair.add_theme_constant_override("shadow_offset_y", 1)
+	crosshair.set_anchors_preset(Control.PRESET_CENTER)
+	crosshair.position = Vector2(-10, -23)
+	crosshair.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(crosshair)
 
 
 func _create_joystick(root: Control) -> void:
