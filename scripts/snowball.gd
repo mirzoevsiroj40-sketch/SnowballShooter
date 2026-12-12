@@ -4,9 +4,11 @@ var velocity := Vector3.ZERO
 var owner_player: Node
 var life := 3.0
 var spent := false
+var previous_position := Vector3.ZERO
 
 
 func _ready() -> void:
+	previous_position = global_position
 	var mesh_instance := MeshInstance3D.new()
 	var mesh := SphereMesh.new()
 	mesh.radius = 0.22
@@ -27,9 +29,24 @@ func _ready() -> void:
 
 
 func _physics_process(delta: float) -> void:
+	if spent:
+		return
+
 	life -= delta
 	velocity.y -= 9.8 * delta
-	global_position += velocity * delta
+	var next_position := global_position + velocity * delta
+	var query := PhysicsRayQueryParameters3D.create(previous_position, next_position)
+	if is_instance_valid(owner_player):
+		query.exclude = [owner_player.get_rid(), get_rid()]
+	var hit := get_world_3d().direct_space_state.intersect_ray(query)
+	if not hit.is_empty():
+		var collider = hit.get("collider")
+		if collider is Node3D:
+			_on_body_entered(collider)
+			return
+
+	global_position = next_position
+	previous_position = next_position
 	if life <= 0.0:
 		queue_free()
 
