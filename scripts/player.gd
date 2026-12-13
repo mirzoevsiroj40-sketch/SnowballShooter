@@ -147,6 +147,9 @@ func _unhandled_input(event: InputEvent) -> void:
 			target_camera_yaw -= event.relative.x * TOUCH_SENSITIVITY
 			target_camera_pitch -= event.relative.y * TOUCH_SENSITIVITY
 			target_camera_pitch = clampf(target_camera_pitch, CAMERA_MIN_PITCH, CAMERA_MAX_PITCH)
+			var hud = get_tree().get_first_node_in_group("hud")
+			if hud:
+				hud.move_crosshair(event.relative)
 
 	elif event.is_action_pressed("throw_snowball"):
 		throw_snowball()
@@ -178,10 +181,14 @@ func throw_snowball() -> void:
 	_play_throw_animation()
 
 	var ball = SnowballScript.new()
+	ball.owner_player = self
 	get_tree().current_scene.add_child(ball)
-	var screen_center := get_viewport().get_visible_rect().size * 0.5
-	var ray_origin := camera.project_ray_origin(screen_center)
-	var ray_direction := camera.project_ray_normal(screen_center)
+	var hud = get_tree().get_first_node_in_group("hud")
+	var aim_screen_position := get_viewport().get_visible_rect().size * 0.5
+	if hud:
+		aim_screen_position = hud.get_aim_position()
+	var ray_origin := camera.project_ray_origin(aim_screen_position)
+	var ray_direction := camera.project_ray_normal(aim_screen_position)
 	var ray_query := PhysicsRayQueryParameters3D.create(
 		ray_origin,
 		ray_origin + ray_direction * AIM_DISTANCE
@@ -189,16 +196,15 @@ func throw_snowball() -> void:
 	ray_query.exclude = [get_rid()]
 	var hit := get_world_3d().direct_space_state.intersect_ray(ray_query)
 	var aim_point: Vector3 = hit.get("position", ray_origin + ray_direction * AIM_DISTANCE)
-	var spawn_position := camera.global_position + ray_direction * 0.75
+	var spawn_position := global_position + Vector3.UP * 1.45 + ray_direction * 0.85
 	var displacement := aim_point - spawn_position
 	var flight_time := maxf(displacement.length() / SNOWBALL_SPEED, 0.08)
 	var gravity_vector := Vector3.DOWN * 9.8
 	var launch_velocity := displacement / flight_time - 0.5 * gravity_vector * flight_time
 	ball.global_position = spawn_position
+	ball.previous_position = spawn_position
 	ball.velocity = launch_velocity
-	ball.owner_player = self
 
-	var hud = get_tree().get_first_node_in_group("hud")
 	if hud:
 		hud.set_ammo(snowballs)
 
