@@ -14,7 +14,7 @@ var joystick_radius := 72.0
 var joystick_center := Vector2.ZERO
 var joystick_base: Panel
 var joystick_knob: Panel
-var crosshair: Label
+var crosshair: Label\nvar aim_screen_position := Vector2.ZERO
 
 
 func _ready() -> void:
