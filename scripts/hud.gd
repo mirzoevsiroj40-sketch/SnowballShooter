@@ -15,7 +15,7 @@ var joystick_center := Vector2.ZERO
 var joystick_base: Panel
 var joystick_knob: Panel
 var crosshair: Label
-var aim_screen_position := Vector2.ZERO\nvar aim_screen_position := Vector2.ZERO
+var aim_screen_position := Vector2.ZERO
 
 
 func _ready() -> void:
