@@ -51,17 +51,18 @@ func _build_character() -> void:
 	add_child(shape)
 
 	camera_pivot = Node3D.new()
-	camera_pivot.position = Vector3(0.0, 1.52, 0.0)
+	camera_pivot.position = Vector3(0.62, 1.52, 0.0)
 	add_child(camera_pivot)
 
 	var spring := SpringArm3D.new()
-	spring.spring_length = 4.15
+	spring.spring_length = 4.3
 	spring.margin = 0.2
+	spring.add_excluded_object(get_rid())
 	camera_pivot.add_child(spring)
 
 	camera = Camera3D.new()
-	camera.position = Vector3(0.92, 0.12, 0.0)
-	camera.fov = 68.0
+	camera.position = Vector3.ZERO
+	camera.fov = 72.0
 	camera.current = true
 	spring.add_child(camera)
 
@@ -75,10 +76,6 @@ func _process(delta: float) -> void:
 	current_rotation.y = lerp_angle(current_rotation.y, target_camera_yaw, weight)
 	current_rotation.x = lerp_angle(current_rotation.x, target_camera_pitch, weight)
 	camera_pivot.rotation = current_rotation
-
-	# Keep the reticle aimed at the pivot's forward target while the camera sits over the right shoulder.
-	var aim_target := camera_pivot.global_position - camera_pivot.global_basis.z * 30.0
-	camera.look_at(aim_target, Vector3.UP)
 
 
 func _physics_process(delta: float) -> void:
