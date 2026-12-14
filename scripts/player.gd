@@ -12,7 +12,11 @@ const MOUSE_SENSITIVITY := 0.0025
 const TOUCH_SENSITIVITY := 0.0020
 const SNOWBALL_SPEED := 24.0
 const AIM_DISTANCE := 80.0
-const CAMERA_SMOOTHING := 8.0
+const CAMERA_SMOOTHING := 10.0
+const CAMERA_SHOULDER_OFFSET := Vector3(0.68, 1.55, 0.0)
+const CAMERA_DISTANCE := 4.1
+const CAMERA_FOV := 70.0
+const CAMERA_COLLISION_RADIUS := 0.2
 const CAMERA_MIN_PITCH := -0.65
 const CAMERA_MAX_PITCH := 0.35
 const MAX_HEALTH := 5
@@ -51,18 +55,21 @@ func _build_character() -> void:
 	add_child(shape)
 
 	camera_pivot = Node3D.new()
-	camera_pivot.position = Vector3(0.62, 1.52, 0.0)
+	camera_pivot.position = CAMERA_SHOULDER_OFFSET
 	add_child(camera_pivot)
 
 	var spring := SpringArm3D.new()
-	spring.spring_length = 4.3
-	spring.margin = 0.2
+	spring.spring_length = CAMERA_DISTANCE
+	spring.margin = 0.15
+	var camera_collision_shape := SphereShape3D.new()
+	camera_collision_shape.radius = CAMERA_COLLISION_RADIUS
+	spring.shape = camera_collision_shape
 	spring.add_excluded_object(get_rid())
 	camera_pivot.add_child(spring)
 
 	camera = Camera3D.new()
 	camera.position = Vector3.ZERO
-	camera.fov = 72.0
+	camera.fov = CAMERA_FOV
 	camera.current = true
 	spring.add_child(camera)
 
