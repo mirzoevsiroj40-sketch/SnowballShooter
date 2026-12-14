@@ -15,7 +15,6 @@ var joystick_center := Vector2.ZERO
 var joystick_base: Panel
 var joystick_knob: Panel
 var crosshair: Label
-var aim_screen_position := Vector2.ZERO
 
 
 func _ready() -> void:
@@ -93,24 +92,14 @@ func _create_crosshair(root: Control) -> void:
 	crosshair.add_theme_constant_override("shadow_offset_y", 1)
 	crosshair.set_anchors_preset(Control.PRESET_TOP_LEFT)
 	crosshair.size = Vector2(40, 40)
-	aim_screen_position = get_viewport().get_visible_rect().size * 0.5
-	crosshair.position = aim_screen_position - crosshair.size * 0.5
+	var center := get_viewport().get_visible_rect().size * 0.5
+	crosshair.position = center - crosshair.size * 0.5
 	crosshair.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(crosshair)
 
 
-
-func move_crosshair(delta: Vector2) -> void:
-	var viewport_size := get_viewport().get_visible_rect().size
-	aim_screen_position += delta
-	aim_screen_position.x = clampf(aim_screen_position.x, 24.0, viewport_size.x - 24.0)
-	aim_screen_position.y = clampf(aim_screen_position.y, 24.0, viewport_size.y - 24.0)
-	if is_instance_valid(crosshair):
-		crosshair.position = aim_screen_position - crosshair.size * 0.5
-
-
 func get_aim_position() -> Vector2:
-	return aim_screen_position
+	return get_viewport().get_visible_rect().size * 0.5
 
 func _create_joystick(root: Control) -> void:
 	joystick_base = Panel.new()

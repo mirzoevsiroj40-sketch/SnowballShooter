@@ -147,9 +147,6 @@ func _unhandled_input(event: InputEvent) -> void:
 			target_camera_yaw -= event.relative.x * TOUCH_SENSITIVITY
 			target_camera_pitch -= event.relative.y * TOUCH_SENSITIVITY
 			target_camera_pitch = clampf(target_camera_pitch, CAMERA_MIN_PITCH, CAMERA_MAX_PITCH)
-			var hud = get_tree().get_first_node_in_group("hud")
-			if hud:
-				hud.move_crosshair(event.relative)
 
 	elif event.is_action_pressed("throw_snowball"):
 		throw_snowball()
