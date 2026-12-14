@@ -90,10 +90,9 @@ func _create_crosshair(root: Control) -> void:
 	crosshair.add_theme_color_override("font_shadow_color", Color(0.05, 0.1, 0.15, 0.9))
 	crosshair.add_theme_constant_override("shadow_offset_x", 1)
 	crosshair.add_theme_constant_override("shadow_offset_y", 1)
-	crosshair.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	crosshair.set_anchors_preset(Control.PRESET_CENTER)
 	crosshair.size = Vector2(40, 40)
-	var center := get_viewport().get_visible_rect().size * 0.5
-	crosshair.position = center - crosshair.size * 0.5
+	crosshair.position = Vector2(-20, -20)
 	crosshair.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(crosshair)
 
