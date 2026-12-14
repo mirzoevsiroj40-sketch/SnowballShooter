@@ -55,12 +55,13 @@ func _build_character() -> void:
 	add_child(camera_pivot)
 
 	var spring := SpringArm3D.new()
-	spring.spring_length = 5.0
+	spring.spring_length = 4.6
 	spring.margin = 0.2
 	camera_pivot.add_child(spring)
 
 	camera = Camera3D.new()
-	camera.position = Vector3.ZERO
+	camera.position = Vector3(0.85, 0.08, 0.0)
+	camera.fov = 75.0
 	camera.current = true
 	spring.add_child(camera)
 
