@@ -235,6 +235,7 @@ func take_hit(source_position: Vector3 = Vector3.ZERO) -> void:
 			velocity += knockback.normalized() * HIT_KNOCKBACK
 
 	if is_instance_valid(visual):
+		visual.call("play_hit")
 		visual.call("set_jacket_tint", Color.WHITE if health > 0 else Color(0.18, 0.2, 0.22))
 		if action_tween != null and action_tween.is_running():
 			action_tween.kill()
