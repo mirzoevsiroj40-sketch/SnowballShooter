@@ -12,9 +12,10 @@ const MOUSE_SENSITIVITY := 0.0025
 const TOUCH_SENSITIVITY := 0.0020
 const SNOWBALL_SPEED := 24.0
 const AIM_DISTANCE := 80.0
-const CAMERA_SMOOTHING := 10.0
-const CAMERA_SHOULDER_OFFSET := Vector3(0.68, 1.55, 0.0)
-const CAMERA_DISTANCE := 4.1
+const CAMERA_FOLLOW_SMOOTHING := 14.0
+const CAMERA_ROTATION_SMOOTHING := 18.0
+const CAMERA_SHOULDER_OFFSET := Vector3(0.55, 1.48, 0.0)
+const CAMERA_DISTANCE := 3.25
 const CAMERA_FOV := 70.0
 const CAMERA_COLLISION_RADIUS := 0.2
 const CAMERA_MIN_PITCH := -0.65
@@ -56,9 +57,12 @@ func _build_character() -> void:
 	shape.position.y = 1.05
 	add_child(shape)
 
+	# Camera rig is independent from the physics body to avoid inheriting
+	# CharacterBody3D movement jitter.
 	camera_yaw_pivot = Node3D.new()
-	camera_yaw_pivot.name = "CameraYaw"
-	add_child(camera_yaw_pivot)
+	camera_yaw_pivot.name = "PlayerCameraRig"
+	get_tree().current_scene.add_child(camera_yaw_pivot)
+	camera_yaw_pivot.global_position = global_position
 
 	camera_pivot = Node3D.new()
 	camera_pivot.name = "CameraPitch"
@@ -66,8 +70,9 @@ func _build_character() -> void:
 	camera_yaw_pivot.add_child(camera_pivot)
 
 	var spring := SpringArm3D.new()
+	spring.name = "CameraCollisionArm"
 	spring.spring_length = CAMERA_DISTANCE
-	spring.margin = 0.15
+	spring.margin = 0.12
 	var camera_collision_shape := SphereShape3D.new()
 	camera_collision_shape.radius = CAMERA_COLLISION_RADIUS
 	spring.shape = camera_collision_shape
@@ -75,6 +80,7 @@ func _build_character() -> void:
 	camera_pivot.add_child(spring)
 
 	camera = Camera3D.new()
+	camera.name = "ThirdPersonCamera"
 	camera.position = Vector3.ZERO
 	camera.fov = CAMERA_FOV
 	camera.current = true
@@ -82,19 +88,25 @@ func _build_character() -> void:
 
 
 func _process(delta: float) -> void:
-	if not is_instance_valid(camera_pivot):
+	if not is_instance_valid(camera_pivot) or not is_instance_valid(camera_yaw_pivot):
 		return
 
-	var weight := 1.0 - exp(-CAMERA_SMOOTHING * delta)
+	# Smoothly follow the player's world position independently of physics ticks.
+	var follow_weight := 1.0 - exp(-CAMERA_FOLLOW_SMOOTHING * delta)
+	var rotation_weight := 1.0 - exp(-CAMERA_ROTATION_SMOOTHING * delta)
+	camera_yaw_pivot.global_position = camera_yaw_pivot.global_position.lerp(
+		global_position,
+		follow_weight
+	)
 	camera_yaw_pivot.rotation.y = lerp_angle(
 		camera_yaw_pivot.rotation.y,
 		target_camera_yaw,
-		weight
+		rotation_weight
 	)
 	camera_pivot.rotation.x = lerp_angle(
 		camera_pivot.rotation.x,
 		target_camera_pitch,
-		weight
+		rotation_weight
 	)
 
 
