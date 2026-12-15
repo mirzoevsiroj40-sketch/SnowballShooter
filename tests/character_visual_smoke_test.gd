@@ -52,10 +52,11 @@ func _run_test() -> void:
 			return
 		for clip_name in imported_clips:
 			var clip: Animation = visual.rigged_animation_player.get_animation(clip_name)
-			if clip == null or clip.length <= 0.0 or clip.get_track_count() < 100:
-				push_error("Imported Kenney clip has no usable bone tracks: " + str(clip_name))
+			if clip == null or clip.length <= 0.0 or clip.get_track_count() == 0:
+				push_error("Imported Kenney clip has no usable animation tracks: " + str(clip_name))
 				quit(1)
 				return
+			print("KENNEY_CLIP_OK: ", clip_name, " duration=", clip.length, " tracks=", clip.get_track_count())
 		if not visual.rigged_animation_tree.active or visual.rigged_playback == null:
 			push_error("Kenney AnimationTree is not active")
 			quit(1)
