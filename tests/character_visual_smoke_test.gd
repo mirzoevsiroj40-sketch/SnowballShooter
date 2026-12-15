@@ -45,6 +45,22 @@ func _run_test() -> void:
 				quit(1)
 				return
 
+		var imported_clips := visual.rigged_animation_player.get_animation_list()
+		if imported_clips.size() < 6:
+			push_error("Expected six imported Kenney clips, got: " + str(imported_clips))
+			quit(1)
+			return
+		for clip_name in imported_clips:
+			var clip: Animation = visual.rigged_animation_player.get_animation(clip_name)
+			if clip == null or clip.length <= 0.0 or clip.get_track_count() < 100:
+				push_error("Imported Kenney clip has no usable bone tracks: " + str(clip_name))
+				quit(1)
+				return
+		if not visual.rigged_animation_tree.active or visual.rigged_playback == null:
+			push_error("Kenney AnimationTree is not active")
+			quit(1)
+			return
+
 		visual.set_locomotion(0.3, 0.2)
 		if visual.rigged_current_state != "walk":
 			push_error("Kenney Walk animation did not activate")
