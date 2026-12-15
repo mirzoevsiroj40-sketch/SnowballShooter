@@ -19,7 +19,6 @@ var throw_tween: Tween
 var locomotion_amount := 0.0
 var rigged_model: Node3D
 var rigged_animation_player: AnimationPlayer
-var rigged_skeleton: Skeleton3D
 var rigged_animation_tree: AnimationTree
 var rigged_playback: AnimationNodeStateMachinePlayback
 var rigged_states: Array[String] = []
@@ -145,7 +144,6 @@ func _try_load_rigged_model() -> void:
 	add_child(rigged_model)
 	_hide_procedural_meshes(self, rigged_model)
 	rigged_animation_player = _find_animation_player(rigged_model)
-	rigged_skeleton = _find_skeleton(rigged_model)
 	if rigged_animation_player == null:
 		push_warning("No AnimationPlayer in base.glb; using procedural character.")
 		rigged_model.queue_free()
@@ -277,25 +275,41 @@ func _build_rigged_animation_tree() -> void:
 	# Start explicitly: travel() may be ignored while the state machine is at Start.
 	rigged_playback.start(initial_state, true)
 	rigged_current_state = initial_state
-	_apply_idle_leg_stance(initial_state == "idle")
+	_add_idle_leg_stance_tracks(rigged_animation_player.get_animation(resolved["idle"]))
 
 
-func _apply_idle_leg_stance(enable: bool) -> void:
-	if rigged_skeleton == null:
+func _add_idle_leg_stance_tracks(animation: Animation) -> void:
+	if animation == null:
 		return
-	# The imported Idle clip has no leg tracks. Reduce the opposing default
-	# upper-leg rest rotations only while standing still; locomotion clips
-	# retain full control of their leg animation.
+	var animation_root := rigged_animation_player.get_node_or_null(rigged_animation_player.root_node)
+	if animation_root == null:
+		push_warning("Could not resolve the AnimationPlayer root; keeping the imported Idle clip unchanged.")
+		return
+	var skeleton := _find_skeleton(rigged_model)
+	if skeleton == null:
+		push_warning("Could not find the imported skeleton; keeping the imported Idle clip unchanged.")
+		return
+	var skeleton_path := animation_root.get_path_to(skeleton)
 	for bone_name in ["LeftUpperLeg", "RightUpperLeg"]:
-		var bone_index := rigged_skeleton.find_bone(bone_name)
+		var bone_index := skeleton.find_bone(bone_name)
 		if bone_index < 0:
 			continue
-		if enable:
-			var rest_rotation := rigged_skeleton.get_bone_rest(bone_index).basis.get_rotation_quaternion()
-			var correction := rest_rotation.inverse()
-			rigged_skeleton.set_bone_pose_rotation(bone_index, Quaternion.IDENTITY.slerp(correction, 0.65))
-		else:
-			rigged_skeleton.set_bone_pose_rotation(bone_index, Quaternion.IDENTITY)
+		var track_path := NodePath(str(skeleton_path) + ":" + bone_name)
+		var track_exists := false
+		for track_index in animation.get_track_count():
+			if animation.track_get_path(track_index) == track_path:
+				track_exists = true
+				break
+		if track_exists:
+			continue
+		# Idle has no leg channels in the source GLB. Put the neutral correction
+		# directly into the clip so AnimationTree cannot overwrite a runtime pose.
+		var rest_rotation := skeleton.get_bone_rest(bone_index).basis.get_rotation_quaternion()
+		var neutral_rotation := rest_rotation.inverse()
+		var track_index := animation.add_track(Animation.TYPE_ROTATION_3D)
+		animation.track_set_path(track_index, track_path)
+		animation.track_insert_key(track_index, 0.0, neutral_rotation)
+		animation.track_insert_key(track_index, animation.length, neutral_rotation)
 
 
 func _set_rigged_state(state_name: String) -> void:
@@ -303,7 +317,6 @@ func _set_rigged_state(state_name: String) -> void:
 		return
 	rigged_current_state = state_name
 	rigged_playback.travel(state_name)
-	_apply_idle_leg_stance(state_name == "idle")
 
 
 func play_jump() -> void:
