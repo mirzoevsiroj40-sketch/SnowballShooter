@@ -134,6 +134,11 @@ func _set_rigged_state(state_name: String) -> void:
 	rigged_playback.travel(state_name)
 
 
+func play_jump() -> void:
+	if rigged_model != null:
+		_set_rigged_state("jump")
+
+
 func play_hit() -> void:
 	if rigged_model != null:
 		_set_rigged_state("hit")
