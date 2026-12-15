@@ -35,6 +35,64 @@ func _run_test() -> void:
 			quit(1)
 			return
 
+		if visual.rigged_model == null or visual.rigged_animation_tree == null:
+			push_error("Kenney animated GLB was not loaded into the character")
+			quit(1)
+			return
+		for required_state in ["idle", "walk", "run", "jump", "throw", "defeat"]:
+			if not visual.rigged_states.has(required_state):
+				push_error("Missing imported Kenney animation state: " + required_state)
+				quit(1)
+				return
+
+		var imported_clips: PackedStringArray = visual.rigged_animation_player.get_animation_list()
+		if imported_clips.size() < 6:
+			push_error("Expected six imported Kenney clips, got: " + str(imported_clips))
+			quit(1)
+			return
+		for clip_name in imported_clips:
+			var clip: Animation = visual.rigged_animation_player.get_animation(clip_name)
+			if clip == null or clip.length <= 0.0 or clip.get_track_count() == 0:
+				push_error("Imported Kenney clip has no usable animation tracks: " + str(clip_name))
+				quit(1)
+				return
+			print("KENNEY_CLIP_OK: ", clip_name, " duration=", clip.length, " tracks=", clip.get_track_count())
+		if not visual.rigged_animation_tree.active or visual.rigged_playback == null:
+			push_error("Kenney AnimationTree is not active")
+			quit(1)
+			return
+
+		visual.set_locomotion(0.3, 0.2)
+		if visual.rigged_current_state != "walk":
+			push_error("Kenney Walk animation did not activate")
+			quit(1)
+			return
+		visual.set_locomotion(0.9, 0.2)
+		if visual.rigged_current_state != "run":
+			push_error("Kenney Run animation did not activate")
+			quit(1)
+			return
+		visual.set_locomotion(0.0, 0.2)
+		if visual.rigged_current_state != "idle":
+			push_error("Kenney Idle animation did not activate")
+			quit(1)
+			return
+		visual.play_jump()
+		if visual.rigged_current_state != "jump":
+			push_error("Kenney Jump animation did not activate")
+			quit(1)
+			return
+		visual.play_throw()
+		if visual.rigged_current_state != "throw":
+			push_error("Kenney Shoot animation did not activate for Throw")
+			quit(1)
+			return
+		visual.play_defeat()
+		if visual.rigged_current_state != "defeat":
+			push_error("Kenney Death animation did not activate for Defeat")
+			quit(1)
+			return
+
 		visual.set_airborne(true)
 		visual.set_locomotion(0.85, 0.16)
 		visual.set_airborne(false)

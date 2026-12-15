@@ -24,3 +24,8 @@ Godot 4.x starter project for an Android-oriented third-person cartoon snowball 
 
 ## Next milestone
 Replace primitive player/bot visuals with cartoon assets, improve touch camera controls, add match timer/team rules, then implement offline bot behavior and test Android export. Online networking comes after the offline loop is stable.
+
+
+## Character animations
+
+The Kenney medium character uses `assets/characters/kenney-character-animated.glb`, which embeds Idle, Walk, Run, Jump, Shoot and Death in one rigged GLB. The source clips are combined by `tools/merge_kenney_glb.py` and validated by the Godot Character Stage Check workflow.
