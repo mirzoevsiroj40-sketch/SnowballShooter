@@ -45,7 +45,7 @@ func _run_test() -> void:
 				quit(1)
 				return
 
-		var imported_clips := visual.rigged_animation_player.get_animation_list()
+		var imported_clips: PackedStringArray = visual.rigged_animation_player.get_animation_list()
 		if imported_clips.size() < 6:
 			push_error("Expected six imported Kenney clips, got: " + str(imported_clips))
 			quit(1)
