@@ -125,7 +125,7 @@ func configure(jacket_color: Color, pants_color: Color, character_role: String =
 
 
 func _try_load_rigged_model() -> void:
-	var model_path := "res://assets/kenney/character-medium.glb"
+	var model_path := "res://assets/characters/character-medium.glb"
 	if not ResourceLoader.exists(model_path):
 		return
 	var packed := load(model_path) as PackedScene
@@ -195,12 +195,12 @@ func _load_kenney_animation_clips() -> void:
 	# Kenney distributes the mesh and animation clips as separate GLB scenes.
 	# Each animation scene uses the same 45-bone skeleton hierarchy as the model.
 	var animation_files := {
-		"idle": "res://assets/kenney/animations/idle.glb",
-		"walk": "res://assets/kenney/animations/walk.glb",
-		"run": "res://assets/kenney/animations/run.glb",
-		"jump": "res://assets/kenney/animations/jump.glb",
-		"throw": "res://assets/kenney/animations/shoot.glb",
-		"defeat": "res://assets/kenney/animations/death.glb"
+		"idle": "res://assets/characters/idle.glb",
+		"walk": "res://assets/characters/walk.glb",
+		"run": "res://assets/characters/run.glb",
+		"jump": "res://assets/characters/jump.glb",
+		"throw": "res://assets/characters/shoot.glb",
+		"defeat": "res://assets/characters/death.glb"
 	}
 	rigged_animation_library = AnimationLibrary.new()
 	var imported_count := 0
