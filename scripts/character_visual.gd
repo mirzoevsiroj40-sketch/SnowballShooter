@@ -19,6 +19,7 @@ var throw_tween: Tween
 var locomotion_amount := 0.0
 var rigged_model: Node3D
 var rigged_animation_player: AnimationPlayer
+var rigged_skeleton: Skeleton3D
 var rigged_animation_tree: AnimationTree
 var rigged_playback: AnimationNodeStateMachinePlayback
 var rigged_states: Array[String] = []
@@ -144,6 +145,7 @@ func _try_load_rigged_model() -> void:
 	add_child(rigged_model)
 	_hide_procedural_meshes(self, rigged_model)
 	rigged_animation_player = _find_animation_player(rigged_model)
+	rigged_skeleton = _find_skeleton(rigged_model)
 	if rigged_animation_player == null:
 		push_warning("No AnimationPlayer in base.glb; using procedural character.")
 		rigged_model.queue_free()
@@ -174,6 +176,16 @@ func _find_animation_player(node: Node) -> AnimationPlayer:
 		return node as AnimationPlayer
 	for child in node.get_children():
 		var found := _find_animation_player(child)
+		if found != null:
+			return found
+	return null
+
+
+func _find_skeleton(node: Node) -> Skeleton3D:
+	if node is Skeleton3D:
+		return node as Skeleton3D
+	for child in node.get_children():
+		var found := _find_skeleton(child)
 		if found != null:
 			return found
 	return null
@@ -265,6 +277,25 @@ func _build_rigged_animation_tree() -> void:
 	# Start explicitly: travel() may be ignored while the state machine is at Start.
 	rigged_playback.start(initial_state, true)
 	rigged_current_state = initial_state
+	_apply_idle_leg_stance(initial_state == "idle")
+
+
+func _apply_idle_leg_stance(enable: bool) -> void:
+	if rigged_skeleton == null:
+		return
+	# The imported Idle clip has no leg tracks. Reduce the opposing default
+	# upper-leg rest rotations only while standing still; locomotion clips
+	# retain full control of their leg animation.
+	for bone_name in ["LeftUpperLeg", "RightUpperLeg"]:
+		var bone_index := rigged_skeleton.find_bone(bone_name)
+		if bone_index < 0:
+			continue
+		if enable:
+			var rest_rotation := rigged_skeleton.get_bone_rest(bone_index).basis.get_rotation_quaternion()
+			var correction := rest_rotation.inverse()
+			rigged_skeleton.set_bone_pose_rotation(bone_index, Quaternion.IDENTITY.slerp(correction, 0.65))
+		else:
+			rigged_skeleton.set_bone_pose_rotation(bone_index, Quaternion.IDENTITY)
 
 
 func _set_rigged_state(state_name: String) -> void:
@@ -272,6 +303,7 @@ func _set_rigged_state(state_name: String) -> void:
 		return
 	rigged_current_state = state_name
 	rigged_playback.travel(state_name)
+	_apply_idle_leg_stance(state_name == "idle")
 
 
 func play_jump() -> void:
