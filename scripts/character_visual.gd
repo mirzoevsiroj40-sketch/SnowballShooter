@@ -17,6 +17,13 @@ var gait_time := 0.0
 var is_airborne := false
 var throw_tween: Tween
 var locomotion_amount := 0.0
+var rigged_model: Node3D
+var rigged_animation_player: AnimationPlayer
+var rigged_animation_tree: AnimationTree
+var rigged_playback: AnimationNodeStateMachinePlayback
+var rigged_states: Array[String] = []
+var rigged_current_state := ""
+var rigged_action_lock := 0.0
 
 
 func configure(jacket_color: Color, pants_color: Color, character_role: String = "standard") -> void:
@@ -112,8 +119,164 @@ func configure(jacket_color: Color, pants_color: Color, character_role: String =
 	_add_box(self, "LeftCollar", Vector3(-0.13, 1.49, -0.18), Vector3(0.13, 0.16, 0.08), jacket_material)
 	_add_box(self, "RightCollar", Vector3(0.13, 1.49, -0.18), Vector3(0.13, 0.16, 0.08), jacket_material)
 
+	_try_load_rigged_model()
+
+
+func _try_load_rigged_model() -> void:
+	var model_path := "res://assets/characters/base.glb"
+	if not ResourceLoader.exists(model_path):
+		return
+	var packed := load(model_path) as PackedScene
+	if packed == null:
+		push_warning("Could not load base.glb as PackedScene.")
+		return
+	var instance := packed.instantiate()
+	if not instance is Node3D:
+		push_warning("base.glb root must be Node3D.")
+		instance.queue_free()
+		return
+	rigged_model = instance as Node3D
+	rigged_model.name = "RiggedModel"
+	add_child(rigged_model)
+	_hide_procedural_meshes(self, rigged_model)
+	rigged_animation_player = _find_animation_player(rigged_model)
+	if rigged_animation_player == null:
+		push_warning("No AnimationPlayer in base.glb; using procedural character.")
+		rigged_model.queue_free()
+		rigged_model = null
+		_show_procedural_meshes(self)
+		return
+	_build_rigged_animation_tree()
+
+
+func _hide_procedural_meshes(node: Node, keep: Node) -> void:
+	for child in node.get_children():
+		if child == keep:
+			continue
+		if child is VisualInstance3D:
+			child.visible = false
+		_hide_procedural_meshes(child, keep)
+
+
+func _show_procedural_meshes(node: Node) -> void:
+	for child in node.get_children():
+		if child is VisualInstance3D:
+			child.visible = true
+		_show_procedural_meshes(child)
+
+
+func _find_animation_player(node: Node) -> AnimationPlayer:
+	if node is AnimationPlayer:
+		return node as AnimationPlayer
+	for child in node.get_children():
+		var found := _find_animation_player(child)
+		if found != null:
+			return found
+	return null
+
+
+func _build_rigged_animation_tree() -> void:
+	var aliases := {
+		"idle": ["idle", "stand", "standing"],
+		"walk": ["walk", "walking"],
+		"run": ["run", "running", "sprint"],
+		"jump": ["jump", "jump_start"],
+		"fall": ["fall", "falling", "air"],
+		"land": ["land", "landing"],
+		"throw": ["throw", "snowball_throw", "throw_snowball"],
+		"hit": ["hit", "hurt", "damage"],
+		"defeat": ["defeat", "death", "knockout"]
+	}
+	var resolved: Dictionary = {}
+	for state_name in aliases:
+		for clip_name in rigged_animation_player.get_animation_list():
+			var normalized := clip_name.to_lower().replace(" ", "_").replace("-", "_")
+			for alias_name in aliases[state_name]:
+				if normalized == alias_name or normalized.ends_with("/" + alias_name) or normalized.ends_with("|" + alias_name):
+					resolved[state_name] = clip_name
+					break
+			if resolved.has(state_name):
+				break
+	var machine := AnimationNodeStateMachine.new()
+	for state_name in aliases:
+		if not resolved.has(state_name):
+			continue
+		var anim_node := AnimationNodeAnimation.new()
+		anim_node.animation = resolved[state_name]
+		machine.add_node(state_name, anim_node)
+		rigged_states.append(state_name)
+	if rigged_states.is_empty():
+		push_warning("No supported animation names found in base.glb.")
+		return
+	for from_state in rigged_states:
+		for to_state in rigged_states:
+			if from_state != to_state:
+				var transition := AnimationNodeStateMachineTransition.new()
+				transition.xfade_time = 0.12
+				machine.add_transition(from_state, to_state, transition)
+	machine.set_start_node("idle" if rigged_states.has("idle") else rigged_states[0])
+	rigged_animation_tree = AnimationTree.new()
+	rigged_animation_tree.name = "RiggedAnimationTree"
+	rigged_animation_tree.tree_root = machine
+	add_child(rigged_animation_tree)
+	rigged_animation_tree.animation_player = rigged_animation_tree.get_path_to(rigged_animation_player)
+	rigged_animation_tree.active = true
+	rigged_playback = rigged_animation_tree.get("parameters/playback") as AnimationNodeStateMachinePlayback
+	_set_rigged_state("idle" if rigged_states.has("idle") else rigged_states[0])
+
+
+func _set_rigged_state(state_name: String) -> void:
+	if rigged_playback == null or not rigged_states.has(state_name) or rigged_current_state == state_name:
+		return
+	rigged_current_state = state_name
+	rigged_playback.travel(state_name)
+
+
+func play_jump() -> void:
+	if rigged_model != null and rigged_states.has("jump"):
+		rigged_action_lock = 0.28
+		_set_rigged_state("jump")
+
+
+func play_throw() -> void:
+	if rigged_model != null and rigged_states.has("throw"):
+		rigged_action_lock = 0.42
+		_set_rigged_state("throw")
+		return
+	if not is_instance_valid(right_arm):
+		return
+	if throw_tween != null and throw_tween.is_running():
+		throw_tween.kill()
+	throw_tween = create_tween()
+	throw_tween.tween_property(right_arm, "rotation:x", THROW_ANGLE, 0.11)
+	throw_tween.tween_property(right_arm, "rotation:x", 0.0, 0.2)
+
+
+func play_hit() -> void:
+	if rigged_model != null and rigged_states.has("hit"):
+		rigged_action_lock = 0.35
+		_set_rigged_state("hit")
+
+
+func play_defeat() -> void:
+	if rigged_model != null and rigged_states.has("defeat"):
+		rigged_action_lock = 2.0
+		_set_rigged_state("defeat")
+
+
 
 func set_locomotion(speed_ratio: float, delta: float) -> void:
+	if rigged_model != null:
+		rigged_action_lock = maxf(0.0, rigged_action_lock - delta)
+		if rigged_action_lock > 0.0:
+			return
+		var next_state := "run" if speed_ratio > 0.58 else "walk" if speed_ratio > 0.08 else "idle"
+		if is_airborne:
+			next_state = "fall"
+		if not rigged_states.has(next_state):
+			next_state = "idle" if rigged_states.has("idle") else rigged_states[0]
+		_set_rigged_state(next_state)
+		return
 	locomotion_amount = move_toward(locomotion_amount, clampf(speed_ratio, 0.0, 1.0), delta * 5.5)
 	var amount := locomotion_amount
 	if is_airborne:
@@ -144,6 +307,15 @@ func set_airborne(value: bool) -> void:
 	if value == is_airborne:
 		return
 	is_airborne = value
+	if rigged_model != null:
+		if value:
+			if rigged_action_lock <= 0.0 and rigged_states.has("fall"):
+				_set_rigged_state("fall")
+		else:
+			if rigged_states.has("land"):
+				_set_rigged_state("land")
+				rigged_action_lock = 0.18
+		return
 	if is_airborne:
 		position.y = 0.0
 		rotation.z = 0.0
@@ -156,16 +328,6 @@ func set_airborne(value: bool) -> void:
 		right_arm.rotation.x = 0.0
 		left_leg.rotation.x = 0.0
 		right_leg.rotation.x = 0.0
-
-
-func play_throw() -> void:
-	if not is_instance_valid(right_arm):
-		return
-	if throw_tween != null and throw_tween.is_running():
-		throw_tween.kill()
-	throw_tween = create_tween()
-	throw_tween.tween_property(right_arm, "rotation:x", THROW_ANGLE, 0.11)
-	throw_tween.tween_property(right_arm, "rotation:x", 0.0, 0.2)
 
 
 func set_jacket_tint(tint: Color) -> void:
