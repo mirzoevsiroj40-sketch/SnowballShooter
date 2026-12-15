@@ -24,6 +24,7 @@ var rigged_playback: AnimationNodeStateMachinePlayback
 var rigged_states: Array[String] = []
 var rigged_current_state := ""
 var rigged_action_lock := 0.0
+var idle_time := 0.0
 
 
 func configure(jacket_color: Color, pants_color: Color, character_role: String = "standard") -> void:
@@ -137,6 +138,9 @@ func _try_load_rigged_model() -> void:
 		return
 	rigged_model = instance as Node3D
 	rigged_model.name = "RiggedModel"
+	# The source GLB faces +Z, while CharacterBody3D.look_at() faces -Z.
+	# Rotate only the imported model so its visual forward matches movement.
+	rigged_model.rotation.y = PI
 	add_child(rigged_model)
 	_hide_procedural_meshes(self, rigged_model)
 	rigged_animation_player = _find_animation_player(rigged_model)
@@ -212,6 +216,20 @@ func _build_rigged_animation_tree() -> void:
 					break
 			if resolved.has(state_name):
 				break
+	# A rig without an idle clip cannot provide the required standing state.
+	# Keep the procedural character in that case; it has its own locomotion/idle motion.
+	if not resolved.has("idle"):
+		push_warning("base.glb has no idle/stand animation; using procedural character. Available clips: " + str(available_clips))
+		rigged_model.queue_free()
+		rigged_model = null
+		rigged_animation_player = null
+		_show_procedural_meshes(self)
+		return
+	# Locomotion clips must loop; imported GLB clips may default to one-shot.
+	for state_name in ["idle", "walk", "run"]:
+		if resolved.has(state_name):
+			var loop_clip := rigged_animation_player.get_animation(resolved[state_name])
+			loop_clip.loop_mode = Animation.LOOP_LINEAR
 	var machine := AnimationNodeStateMachine.new()
 	for state_name in aliases:
 		if not resolved.has(state_name):
