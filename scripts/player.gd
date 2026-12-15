@@ -48,7 +48,7 @@ func _ready() -> void:
 func _build_character() -> void:
 	visual = CharacterVisualScript.new()
 	visual.name = "CharacterVisual"
-	visual.call("configure", Color(0.16, 0.43, 0.62), Color(0.12, 0.17, 0.22), "player")
+	visual.call("configure", Color(0.06, 0.34, 0.78), Color(0.055, 0.09, 0.17), "player")
 	add_child(visual)
 
 	var shape := CollisionShape3D.new()

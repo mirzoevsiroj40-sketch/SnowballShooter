@@ -9,9 +9,9 @@ var score := 0
 var score_label: Label
 
 const BOT_COLORS := [
-	Color(0.92, 0.28, 0.24), # red: runner
-	Color(0.20, 0.55, 0.95), # blue: tank
-	Color(0.25, 0.78, 0.42)  # green: sniper
+	Color(0.78, 0.12, 0.16), # red hooded runner
+	Color(0.08, 0.34, 0.19), # forest green tank
+	Color(0.05, 0.38, 0.82)  # alpine blue sniper
 ]
 const BOT_TYPES := ["runner", "tank", "sniper"]
 const BOT_SPAWN_POSITIONS := [
