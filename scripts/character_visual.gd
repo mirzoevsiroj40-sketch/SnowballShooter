@@ -25,6 +25,7 @@ var rigged_states: Array[String] = []
 var rigged_current_state := ""
 var rigged_action_lock := 0.0
 var idle_time := 0.0
+var idle_time := 0.0
 
 
 func configure(jacket_color: Color, pants_color: Color, character_role: String = "standard") -> void:
@@ -323,6 +324,14 @@ func set_locomotion(speed_ratio: float, delta: float) -> void:
 		position.y = lerpf(position.y, 0.0, 1.0 - exp(-8.0 * delta))
 		return
 
+	if amount < 0.03:
+		idle_time += delta
+		var breathing := sin(idle_time * 2.0)
+		position.y = lerpf(position.y, breathing * 0.012, 1.0 - exp(-5.0 * delta))
+		rotation.x = lerpf(rotation.x, breathing * 0.012, 1.0 - exp(-5.0 * delta))
+	else:
+		idle_time = 0.0
+		rotation.x = lerpf(rotation.x, 0.0, 1.0 - exp(-8.0 * delta))
 	gait_time += delta * (5.0 + amount * 7.0)
 	var phase := gait_time
 	var stride := sin(phase) * WALK_SWING * amount
