@@ -125,7 +125,7 @@ func configure(jacket_color: Color, pants_color: Color, character_role: String =
 
 
 func _try_load_rigged_model() -> void:
-	var model_path := "res://assets/characters/character-medium.glb"
+	var model_path := "res://assets/characters/kenney-character-animated.glb"
 	if not ResourceLoader.exists(model_path):
 		return
 	var packed := load(model_path) as PackedScene
@@ -151,7 +151,6 @@ func _try_load_rigged_model() -> void:
 		rigged_model = null
 		_show_procedural_meshes(self)
 		return
-	_load_kenney_animation_clips()
 	_build_rigged_animation_tree()
 
 
@@ -189,68 +188,6 @@ func _find_skeleton(node: Node) -> Skeleton3D:
 		if found != null:
 			return found
 	return null
-
-
-func _load_kenney_animation_clips() -> void:
-	# Kenney distributes the mesh and animation clips as separate GLB scenes.
-	# Each animation scene uses the same 45-bone skeleton hierarchy as the model.
-	var animation_files := {
-		"idle": "res://assets/characters/idle.glb",
-		"walk": "res://assets/characters/walk.glb",
-		"run": "res://assets/characters/run.glb",
-		"jump": "res://assets/characters/jump.glb",
-		"throw": "res://assets/characters/shoot.glb",
-		"defeat": "res://assets/characters/death.glb"
-	}
-	rigged_animation_library = AnimationLibrary.new()
-	var imported_count := 0
-	for state_name in animation_files:
-		var path: String = animation_files[state_name]
-		if not ResourceLoader.exists(path):
-			push_warning("Kenney animation file is missing: " + path)
-			continue
-		var packed := load(path) as PackedScene
-		if packed == null:
-			push_warning("Could not load Kenney animation scene: " + path)
-			continue
-		var source_root := packed.instantiate()
-		var source_player := _find_animation_player(source_root)
-		if source_player == null:
-			push_warning("No AnimationPlayer in Kenney animation scene: " + path)
-			source_root.free()
-			continue
-		var selected_animation: Animation
-		for clip_name in source_player.get_animation_list():
-			var normalized := clip_name.to_lower().replace(" ", "_").replace("-", "_")
-			if normalized == state_name or normalized.ends_with("/" + state_name):
-				selected_animation = source_player.get_animation(clip_name)
-				break
-		if selected_animation == null:
-			for clip_name in source_player.get_animation_list():
-				var normalized := clip_name.to_lower().replace(" ", "_").replace("-", "_")
-				if normalized.contains(state_name):
-					selected_animation = source_player.get_animation(clip_name)
-					break
-		if selected_animation == null:
-			push_warning("No matching '" + state_name + "' clip in " + path)
-			source_root.free()
-			continue
-		var copied_animation := selected_animation.duplicate(true) as Animation
-		if copied_animation == null:
-			source_root.free()
-			continue
-		if state_name in ["idle", "walk", "run"]:
-			copied_animation.loop_mode = Animation.LOOP_LINEAR
-		var add_error := rigged_animation_library.add_animation(state_name, copied_animation)
-		if add_error == OK:
-			imported_count += 1
-		else:
-			push_warning("Could not register Kenney animation '" + state_name + "': " + str(add_error))
-		source_root.free()
-	if imported_count > 0:
-		var library_error := rigged_animation_player.add_animation_library("Kenney", rigged_animation_library)
-		if library_error != OK:
-			push_warning("Could not attach Kenney animation library: " + str(library_error))
 
 
 func _build_rigged_animation_tree() -> void:
