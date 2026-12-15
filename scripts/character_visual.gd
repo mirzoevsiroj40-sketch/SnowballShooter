@@ -214,7 +214,7 @@ func _build_rigged_animation_tree() -> void:
 				var transition := AnimationNodeStateMachineTransition.new()
 				transition.xfade_time = 0.12
 				machine.add_transition(from_state, to_state, transition)
-	machine.set_start_node("idle" if rigged_states.has("idle") else rigged_states[0])
+	machine.start_node = "idle" if rigged_states.has("idle") else rigged_states[0]
 	rigged_animation_tree = AnimationTree.new()
 	rigged_animation_tree.name = "RiggedAnimationTree"
 	rigged_animation_tree.tree_root = machine
