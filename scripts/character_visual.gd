@@ -222,7 +222,7 @@ func _build_rigged_animation_tree() -> void:
 	rigged_animation_tree.name = "RiggedAnimationTree"
 	rigged_animation_tree.tree_root = machine
 	add_child(rigged_animation_tree)
-	rigged_animation_tree.animation_player = rigged_animation_tree.get_path_to(rigged_animation_player)
+	rigged_animation_tree.anim_player = rigged_animation_tree.get_path_to(rigged_animation_player)
 	rigged_animation_tree.active = true
 	rigged_playback = rigged_animation_tree.get("parameters/playback") as AnimationNodeStateMachinePlayback
 	_set_rigged_state("idle" if rigged_states.has("idle") else rigged_states[0])
