@@ -196,7 +196,7 @@ func _unhandled_input(event: InputEvent) -> void:
 
 func _get_camera_sensitivity_multiplier() -> float:
 	var hud = get_tree().get_first_node_in_group("hud")
-	if hud and "camera_sensitivity_multiplier" in hud:
+	if hud:
 		return hud.camera_sensitivity_multiplier
 	return 1.5
 
