@@ -262,7 +262,9 @@ func _build_rigged_animation_tree() -> void:
 	rigged_animation_tree.anim_player = rigged_animation_tree.get_path_to(rigged_animation_player)
 	rigged_animation_tree.active = true
 	rigged_playback = rigged_animation_tree.get("parameters/playback") as AnimationNodeStateMachinePlayback
-	_set_rigged_state("idle" if rigged_states.has("idle") else rigged_states[0])
+	# Start explicitly: travel() may be ignored while the state machine is at Start.
+	rigged_playback.start(initial_state, true)
+	rigged_current_state = initial_state
 
 
 func _set_rigged_state(state_name: String) -> void:
