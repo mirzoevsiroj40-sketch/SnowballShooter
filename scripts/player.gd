@@ -22,8 +22,10 @@ const CAMERA_MAX_PITCH := 0.35
 const MAX_HEALTH := 5
 
 var gravity: float = ProjectSettings.get_setting("physics/3d/default_gravity")
+var camera_yaw_pivot: Node3D
 var camera_pivot: Node3D
 var camera: Camera3D
+var camera_touch_id := -1
 var visual
 var throw_timer := 0.0
 var snowballs := 8
@@ -54,9 +56,14 @@ func _build_character() -> void:
 	shape.position.y = 1.05
 	add_child(shape)
 
+	camera_yaw_pivot = Node3D.new()
+	camera_yaw_pivot.name = "CameraYaw"
+	add_child(camera_yaw_pivot)
+
 	camera_pivot = Node3D.new()
+	camera_pivot.name = "CameraPitch"
 	camera_pivot.position = CAMERA_SHOULDER_OFFSET
-	add_child(camera_pivot)
+	camera_yaw_pivot.add_child(camera_pivot)
 
 	var spring := SpringArm3D.new()
 	spring.spring_length = CAMERA_DISTANCE
@@ -79,10 +86,16 @@ func _process(delta: float) -> void:
 		return
 
 	var weight := 1.0 - exp(-CAMERA_SMOOTHING * delta)
-	var current_rotation := camera_pivot.rotation
-	current_rotation.y = lerp_angle(current_rotation.y, target_camera_yaw, weight)
-	current_rotation.x = lerp_angle(current_rotation.x, target_camera_pitch, weight)
-	camera_pivot.rotation = current_rotation
+	camera_yaw_pivot.rotation.y = lerp_angle(
+		camera_yaw_pivot.rotation.y,
+		target_camera_yaw,
+		weight
+	)
+	camera_pivot.rotation.x = lerp_angle(
+		camera_pivot.rotation.x,
+		target_camera_pitch,
+		weight
+	)
 
 
 func _physics_process(delta: float) -> void:
@@ -113,8 +126,8 @@ func _physics_process(delta: float) -> void:
 	if hud and hud.move_vector.length() > 0.12:
 		input_dir = hud.move_vector
 
-	var forward := -camera_pivot.global_basis.z
-	var right := camera_pivot.global_basis.x
+	var forward := -camera_yaw_pivot.global_basis.z
+	var right := camera_yaw_pivot.global_basis.x
 	forward.y = 0.0
 	right.y = 0.0
 	forward = forward.normalized()
@@ -151,8 +164,16 @@ func _unhandled_input(event: InputEvent) -> void:
 			target_camera_pitch -= event.relative.y * MOUSE_SENSITIVITY
 			target_camera_pitch = clampf(target_camera_pitch, CAMERA_MIN_PITCH, CAMERA_MAX_PITCH)
 
+	elif event is InputEventScreenTouch:
+		var screen_width := get_viewport().get_visible_rect().size.x
+		if event.pressed:
+			if event.position.x >= screen_width * 0.48 and camera_touch_id == -1:
+				camera_touch_id = event.index
+		elif event.index == camera_touch_id:
+			camera_touch_id = -1
+
 	elif event is InputEventScreenDrag:
-		if event.position.x > get_viewport().get_visible_rect().size.x * 0.42:
+		if event.index == camera_touch_id:
 			target_camera_yaw -= event.relative.x * TOUCH_SENSITIVITY
 			target_camera_pitch -= event.relative.y * TOUCH_SENSITIVITY
 			target_camera_pitch = clampf(target_camera_pitch, CAMERA_MIN_PITCH, CAMERA_MAX_PITCH)
