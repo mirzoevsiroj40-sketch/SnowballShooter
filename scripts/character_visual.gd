@@ -240,6 +240,7 @@ func _build_rigged_animation_tree() -> void:
 		if resolved.has(state_name):
 			var loop_clip := rigged_animation_player.get_animation(resolved[state_name])
 			loop_clip.loop_mode = Animation.LOOP_LINEAR
+	_add_idle_leg_stance_tracks(rigged_animation_player.get_animation(resolved["idle"]))
 	var machine := AnimationNodeStateMachine.new()
 	for state_name in aliases:
 		if not resolved.has(state_name):
@@ -275,7 +276,6 @@ func _build_rigged_animation_tree() -> void:
 	# Start explicitly: travel() may be ignored while the state machine is at Start.
 	rigged_playback.start(initial_state, true)
 	rigged_current_state = initial_state
-	_add_idle_leg_stance_tracks(rigged_animation_player.get_animation(resolved["idle"]))
 
 
 func _add_idle_leg_stance_tracks(animation: Animation) -> void:
