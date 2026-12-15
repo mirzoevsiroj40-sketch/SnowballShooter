@@ -212,6 +212,7 @@ func _apply_camera_drag(relative: Vector2, sensitivity: float) -> void:
 func jump() -> void:
 	if health > 0 and is_on_floor():
 		velocity.y = JUMP_VELOCITY
+		visual.call("play_jump")
 
 
 func take_hit(_source_position: Vector3 = Vector3.ZERO) -> void:
