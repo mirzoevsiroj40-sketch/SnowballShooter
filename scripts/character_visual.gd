@@ -25,7 +25,6 @@ var rigged_states: Array[String] = []
 var rigged_current_state := ""
 var rigged_action_lock := 0.0
 var idle_time := 0.0
-var idle_time := 0.0
 
 
 func configure(jacket_color: Color, pants_color: Color, character_role: String = "standard") -> void:
