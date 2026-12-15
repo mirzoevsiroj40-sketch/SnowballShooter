@@ -15,6 +15,11 @@ var joystick_center := Vector2.ZERO
 var joystick_base: Panel
 var joystick_knob: Panel
 var crosshair: Label
+var camera_sensitivity_multiplier := 1.5
+var sensitivity_slider: HSlider
+var sensitivity_value_label: Label
+var settings_panel: Panel
+const SETTINGS_PATH := "user://snowball_shooter_settings.cfg"
 
 
 func _ready() -> void:
@@ -57,6 +62,8 @@ func _ready() -> void:
 
 	_create_joystick(root)
 	_create_crosshair(root)
+	_load_settings()
+	_create_settings_ui(root)
 
 	var throw_button: Button = _make_button(
 		"БРОСОК",
@@ -80,6 +87,76 @@ func _ready() -> void:
 	hint.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
 	hint.add_theme_font_size_override("font_size", 14)
 	root.add_child(hint)
+
+
+
+func _load_settings() -> void:
+	var config := ConfigFile.new()
+	if config.load(SETTINGS_PATH) == OK:
+		camera_sensitivity_multiplier = clampf(
+			float(config.get_value("controls", "camera_sensitivity", 1.5)),
+			0.5,
+			3.0
+		)
+
+
+func _save_settings() -> void:
+	var config := ConfigFile.new()
+	config.set_value("controls", "camera_sensitivity", camera_sensitivity_multiplier)
+	config.save(SETTINGS_PATH)
+
+
+func _create_settings_ui(root: Control) -> void:
+	var settings_button := _make_button("⚙", Vector2(-76, 18), Vector2(58, 48))
+	settings_button.add_theme_font_size_override("font_size", 24)
+	settings_button.pressed.connect(_toggle_settings)
+	root.add_child(settings_button)
+
+	settings_panel = Panel.new()
+	settings_panel.position = Vector2(-300, 76)
+	settings_panel.size = Vector2(280, 112)
+	settings_panel.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	settings_panel.visible = false
+	root.add_child(settings_panel)
+
+	var panel_title := Label.new()
+	panel_title.text = "Чувствительность камеры"
+	panel_title.position = Vector2(12, 8)
+	panel_title.add_theme_font_size_override("font_size", 16)
+	settings_panel.add_child(panel_title)
+
+	sensitivity_value_label = Label.new()
+	sensitivity_value_label.position = Vector2(220, 8)
+	sensitivity_value_label.size = Vector2(50, 24)
+	sensitivity_value_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	sensitivity_value_label.add_theme_font_size_override("font_size", 15)
+	settings_panel.add_child(sensitivity_value_label)
+
+	sensitivity_slider = HSlider.new()
+	sensitivity_slider.position = Vector2(12, 48)
+	sensitivity_slider.size = Vector2(252, 28)
+	sensitivity_slider.min_value = 0.5
+	sensitivity_slider.max_value = 3.0
+	sensitivity_slider.step = 0.1
+	sensitivity_slider.value = camera_sensitivity_multiplier
+	sensitivity_slider.value_changed.connect(_on_sensitivity_changed)
+	settings_panel.add_child(sensitivity_slider)
+	_update_sensitivity_label()
+
+
+func _toggle_settings() -> void:
+	settings_panel.visible = not settings_panel.visible
+
+
+func _on_sensitivity_changed(value: float) -> void:
+	camera_sensitivity_multiplier = value
+	_update_sensitivity_label()
+	_save_settings()
+
+
+func _update_sensitivity_label() -> void:
+	if is_instance_valid(sensitivity_value_label):
+		sensitivity_value_label.text = "%.1fx" % camera_sensitivity_multiplier
 
 
 func _create_crosshair(root: Control) -> void:
