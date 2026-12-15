@@ -6,14 +6,14 @@ const CharacterVisualScript = preload("res://scripts/character_visual.gd")
 const SPEED := 6.0
 const JUMP_VELOCITY := 5.2
 const THROW_COOLDOWN := 0.65
-const ACCELERATION := 24.0
-const DECELERATION := 30.0
+const ACCELERATION := 14.0
+const DECELERATION := 18.0
 const MOUSE_SENSITIVITY := 0.0025
-const TOUCH_SENSITIVITY := 0.0020
+const TOUCH_SENSITIVITY := 0.0015
 const SNOWBALL_SPEED := 24.0
 const AIM_DISTANCE := 80.0
-const CAMERA_FOLLOW_SMOOTHING := 14.0
-const CAMERA_ROTATION_SMOOTHING := 18.0
+const CAMERA_FOLLOW_SMOOTHING := 8.0
+const CAMERA_ROTATION_SMOOTHING := 10.0
 const CAMERA_SHOULDER_OFFSET := Vector3(0.82, 1.52, 0.0)
 const CAMERA_DISTANCE := 3.10
 const CAMERA_FOV := 70.0
@@ -21,6 +21,8 @@ const CAMERA_COLLISION_RADIUS := 0.2
 const CAMERA_MIN_PITCH := -0.65
 const CAMERA_MAX_PITCH := 0.35
 const MAX_HEALTH := 5
+const MAX_CAMERA_DRAG_PIXELS := 60.0
+const CHARACTER_TURN_SMOOTHING := 11.0
 
 var gravity: float = ProjectSettings.get_setting("physics/3d/default_gravity")
 var camera_yaw_pivot: Node3D
@@ -159,7 +161,9 @@ func _physics_process(delta: float) -> void:
 	velocity.z = horizontal_velocity.z
 
 	if direction.length() > 0.05:
-		visual.rotation.y = atan2(-direction.x, -direction.z)
+		var desired_visual_yaw := atan2(-direction.x, -direction.z)
+		var turn_weight := 1.0 - exp(-CHARACTER_TURN_SMOOTHING * delta)
+		visual.rotation.y = lerp_angle(visual.rotation.y, desired_visual_yaw, turn_weight)
 
 	move_and_slide()
 	visual.call("set_airborne", not is_on_floor())
@@ -172,9 +176,7 @@ func _unhandled_input(event: InputEvent) -> void:
 
 	if event is InputEventMouseMotion:
 		if Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT):
-			target_camera_yaw -= event.relative.x * MOUSE_SENSITIVITY
-			target_camera_pitch -= event.relative.y * MOUSE_SENSITIVITY
-			target_camera_pitch = clampf(target_camera_pitch, CAMERA_MIN_PITCH, CAMERA_MAX_PITCH)
+			_apply_camera_drag(event.relative, MOUSE_SENSITIVITY)
 
 	elif event is InputEventScreenTouch:
 		var screen_width := get_viewport().get_visible_rect().size.x
@@ -186,12 +188,18 @@ func _unhandled_input(event: InputEvent) -> void:
 
 	elif event is InputEventScreenDrag:
 		if event.index == camera_touch_id:
-			target_camera_yaw -= event.relative.x * TOUCH_SENSITIVITY
-			target_camera_pitch -= event.relative.y * TOUCH_SENSITIVITY
-			target_camera_pitch = clampf(target_camera_pitch, CAMERA_MIN_PITCH, CAMERA_MAX_PITCH)
+			_apply_camera_drag(event.relative, TOUCH_SENSITIVITY)
 
 	elif event.is_action_pressed("throw_snowball"):
 		throw_snowball()
+
+
+func _apply_camera_drag(relative: Vector2, sensitivity: float) -> void:
+	# Ignore unusually large touch/mouse deltas that can cause sudden camera snaps.
+	var stable_delta := relative.limit_length(MAX_CAMERA_DRAG_PIXELS)
+	target_camera_yaw -= stable_delta.x * sensitivity
+	target_camera_pitch -= stable_delta.y * sensitivity
+	target_camera_pitch = clampf(target_camera_pitch, CAMERA_MIN_PITCH, CAMERA_MAX_PITCH)
 
 
 func jump() -> void:
