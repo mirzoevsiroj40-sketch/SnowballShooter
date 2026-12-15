@@ -176,7 +176,7 @@ func _unhandled_input(event: InputEvent) -> void:
 
 	if event is InputEventMouseMotion:
 		if Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT):
-			_apply_camera_drag(event.relative, MOUSE_SENSITIVITY)
+			_apply_camera_drag(event.relative, MOUSE_SENSITIVITY * _get_camera_sensitivity_multiplier())
 
 	elif event is InputEventScreenTouch:
 		var screen_width := get_viewport().get_visible_rect().size.x
@@ -188,10 +188,17 @@ func _unhandled_input(event: InputEvent) -> void:
 
 	elif event is InputEventScreenDrag:
 		if event.index == camera_touch_id:
-			_apply_camera_drag(event.relative, TOUCH_SENSITIVITY)
+			_apply_camera_drag(event.relative, TOUCH_SENSITIVITY * _get_camera_sensitivity_multiplier())
 
 	elif event.is_action_pressed("throw_snowball"):
 		throw_snowball()
+
+
+func _get_camera_sensitivity_multiplier() -> float:
+	var hud = get_tree().get_first_node_in_group("hud")
+	if hud and "camera_sensitivity_multiplier" in hud:
+		return hud.camera_sensitivity_multiplier
+	return 1.5
 
 
 func _apply_camera_drag(relative: Vector2, sensitivity: float) -> void:
