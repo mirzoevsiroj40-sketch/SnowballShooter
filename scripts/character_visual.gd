@@ -188,11 +188,26 @@ func _build_rigged_animation_tree() -> void:
 		"defeat": ["defeat", "death", "knockout"]
 	}
 	var resolved: Dictionary = {}
+	var available_clips := rigged_animation_player.get_animation_list()
 	for state_name in aliases:
-		for clip_name in rigged_animation_player.get_animation_list():
+		# GLB importers often prefix clip names with an armature or scene path.
+		# Match the final clip token first, then use a conservative substring match.
+		for clip_name in available_clips:
+			var normalized := clip_name.to_lower().replace(" ", "_").replace("-", "_")
+			var tokens := normalized.replace("|", "/").split("/")
+			var clip_token: String = tokens[tokens.size() - 1]
+			for alias_name in aliases[state_name]:
+				if clip_token == alias_name:
+					resolved[state_name] = clip_name
+					break
+			if resolved.has(state_name):
+				break
+		if resolved.has(state_name):
+			continue
+		for clip_name in available_clips:
 			var normalized := clip_name.to_lower().replace(" ", "_").replace("-", "_")
 			for alias_name in aliases[state_name]:
-				if normalized == alias_name or normalized.ends_with("/" + alias_name) or normalized.ends_with("|" + alias_name):
+				if normalized.contains(alias_name):
 					resolved[state_name] = clip_name
 					break
 			if resolved.has(state_name):
@@ -206,7 +221,11 @@ func _build_rigged_animation_tree() -> void:
 		machine.add_node(state_name, anim_node)
 		rigged_states.append(state_name)
 	if rigged_states.is_empty():
-		push_warning("No supported animation names found in base.glb.")
+		push_warning("No supported animation names found in base.glb. Available clips: " + str(rigged_animation_player.get_animation_list()))
+		rigged_model.queue_free()
+		rigged_model = null
+		rigged_animation_player = null
+		_show_procedural_meshes(self)
 		return
 	for from_state in rigged_states:
 		for to_state in rigged_states:
