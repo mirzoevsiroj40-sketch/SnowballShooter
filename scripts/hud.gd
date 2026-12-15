@@ -108,6 +108,7 @@ func _save_settings() -> void:
 
 func _create_settings_ui(root: Control) -> void:
 	var settings_button := _make_button("⚙", Vector2(-76, 18), Vector2(58, 48))
+	settings_button.set_anchors_preset(Control.PRESET_TOP_RIGHT)
 	settings_button.add_theme_font_size_override("font_size", 24)
 	settings_button.pressed.connect(_toggle_settings)
 	root.add_child(settings_button)
