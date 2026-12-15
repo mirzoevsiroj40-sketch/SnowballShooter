@@ -125,16 +125,16 @@ func configure(jacket_color: Color, pants_color: Color, character_role: String =
 
 
 func _try_load_rigged_model() -> void:
-	var model_path := "res://assets/characters/kenney-character-animated.glb"
+	var model_path := "res://assets/characters/mannequin-man.glb"
 	if not ResourceLoader.exists(model_path):
 		return
 	var packed := load(model_path) as PackedScene
 	if packed == null:
-		push_warning("Could not load Kenney character-medium.glb as PackedScene.")
+		push_warning("Could not load Mannequin character-medium.glb as PackedScene.")
 		return
 	var instance := packed.instantiate()
 	if not instance is Node3D:
-		push_warning("Kenney character root must be Node3D.")
+		push_warning("Mannequin character root must be Node3D.")
 		instance.queue_free()
 		return
 	rigged_model = instance as Node3D
@@ -146,7 +146,7 @@ func _try_load_rigged_model() -> void:
 	_hide_procedural_meshes(self, rigged_model)
 	rigged_animation_player = _find_animation_player(rigged_model)
 	if rigged_animation_player == null:
-		push_warning("No AnimationPlayer in Kenney character; using procedural character.")
+		push_warning("No AnimationPlayer in Mannequin character; using procedural character.")
 		rigged_model.queue_free()
 		rigged_model = null
 		_show_procedural_meshes(self)
@@ -194,6 +194,7 @@ func _build_rigged_animation_tree() -> void:
 	var aliases := {
 		"idle": ["idle", "stand", "standing"],
 		"walk": ["walk", "walking"],
+		"walk_backward": ["walk_backward", "walkbackward", "backward"],
 		"run": ["run", "running", "sprint"],
 		"jump": ["jump", "jump_start"],
 		"fall": ["fall", "falling", "air"],
@@ -230,7 +231,7 @@ func _build_rigged_animation_tree() -> void:
 	# A rig without an idle clip cannot provide the required standing state.
 	# Keep the procedural character in that case; it has its own locomotion/idle motion.
 	if not resolved.has("idle"):
-		push_warning("Kenney character has no idle/stand animation; using procedural character. Available clips: " + str(available_clips))
+		push_warning("Mannequin character has no idle/stand animation; using procedural character. Available clips: " + str(available_clips))
 		rigged_model.queue_free()
 		rigged_model = null
 		rigged_animation_player = null
@@ -251,7 +252,7 @@ func _build_rigged_animation_tree() -> void:
 		machine.add_node(state_name, anim_node)
 		rigged_states.append(state_name)
 	if rigged_states.is_empty():
-		push_warning("No supported animation names found in Kenney character. Available clips: " + str(rigged_animation_player.get_animation_list()))
+		push_warning("No supported animation names found in Mannequin character. Available clips: " + str(rigged_animation_player.get_animation_list()))
 		rigged_model.queue_free()
 		rigged_model = null
 		rigged_animation_player = null
