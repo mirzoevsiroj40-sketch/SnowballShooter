@@ -36,76 +36,76 @@ func _run_test() -> void:
 			return
 
 		if visual.rigged_model == null or visual.rigged_animation_tree == null:
-			push_error("Mannequin GLB was not loaded into the character")
+			push_error("KayKit Ranger GLB was not loaded into the character")
 			quit(1)
 			return
 		var skeleton := visual._find_skeleton(visual.rigged_model) as Skeleton3D
 		if skeleton == null:
-			push_error("Mannequin Skeleton3D was not imported")
+			push_error("KayKit Ranger Skeleton3D was not imported")
 			quit(1)
 			return
-		if skeleton.get_bone_count() < 60:
-			push_error("Expected a full Mannequin skeleton (60+ bones), got: %d" % skeleton.get_bone_count())
+		if skeleton.get_bone_count() < 23:
+			push_error("Expected KayKit Medium skeleton (23 bones), got: %d" % skeleton.get_bone_count())
 			quit(1)
 			return
-		print("MANNEQUIN_SKELETON_OK: bones=", skeleton.get_bone_count())
+		print("KAYKIT_RANGER_SKELETON_OK: bones=", skeleton.get_bone_count())
 
-		for required_state in ["idle", "walk", "walk_backward", "run", "jump", "throw", "hit", "defeat"]:
+		for required_state in ["idle", "walk", "run", "jump", "land", "throw", "hit", "defeat"]:
 			if not visual.rigged_states.has(required_state):
-				push_error("Missing imported Mannequin animation state: " + required_state)
+				push_error("Missing imported KayKit Ranger animation state: " + required_state)
 				quit(1)
 				return
 
 		var imported_clips: PackedStringArray = visual.rigged_animation_player.get_animation_list()
-		if imported_clips.size() < 30:
-			push_error("Expected 30+ imported Mannequin clips, got: " + str(imported_clips))
+		if imported_clips.size() < 16:
+			push_error("Expected 16 KayKit Ranger animation clips, got: " + str(imported_clips))
 			quit(1)
 			return
 		for clip_name in imported_clips:
 			var clip: Animation = visual.rigged_animation_player.get_animation(clip_name)
 			if clip == null or clip.length <= 0.0 or clip.get_track_count() == 0:
-				push_error("Imported Mannequin clip has no usable animation tracks: " + str(clip_name))
+				push_error("Imported KayKit Ranger clip has no usable animation tracks: " + str(clip_name))
 				quit(1)
 				return
-			print("MANNEQUIN_CLIP_OK: ", clip_name, " duration=", clip.length, " tracks=", clip.get_track_count())
+			print("KAYKIT_RANGER_CLIP_OK: ", clip_name, " duration=", clip.length, " tracks=", clip.get_track_count())
 		if not visual.rigged_animation_tree.active or visual.rigged_playback == null:
-			push_error("Mannequin AnimationTree is not active")
+			push_error("KayKit Ranger AnimationTree is not active")
 			quit(1)
 			return
 
 		visual.set_locomotion(0.3, 0.2)
 		if visual.rigged_current_state != "walk":
-			push_error("Mannequin Walk animation did not activate")
+			push_error("KayKit Ranger Walk animation did not activate")
 			quit(1)
 			return
 		visual.set_locomotion(0.9, 0.2)
 		if visual.rigged_current_state != "run":
-			push_error("Mannequin Run animation did not activate")
+			push_error("KayKit Ranger Run animation did not activate")
 			quit(1)
 			return
 		visual.set_locomotion(0.0, 0.2)
 		if visual.rigged_current_state != "idle":
-			push_error("Mannequin Idle animation did not activate")
+			push_error("KayKit Ranger Idle animation did not activate")
 			quit(1)
 			return
 		visual.play_jump()
 		if visual.rigged_current_state != "jump":
-			push_error("Mannequin Jump animation did not activate")
+			push_error("KayKit Ranger Jump animation did not activate")
 			quit(1)
 			return
 		visual.play_throw()
 		if visual.rigged_current_state != "throw":
-			push_error("Mannequin Throw animation did not activate")
+			push_error("KayKit Ranger Throw animation did not activate")
 			quit(1)
 			return
 		visual.play_hit()
 		if visual.rigged_current_state != "hit":
-			push_error("Mannequin Hit Reaction animation did not activate")
+			push_error("KayKit Ranger Hit Reaction animation did not activate")
 			quit(1)
 			return
 		visual.play_defeat()
 		if visual.rigged_current_state != "defeat":
-			push_error("Mannequin Death animation did not activate for Defeat")
+			push_error("KayKit Ranger Death animation did not activate for Defeat")
 			quit(1)
 			return
 
