@@ -25,6 +25,8 @@ var rigged_states: Array[String] = []
 var rigged_current_state := ""
 var rigged_animation_library: AnimationLibrary
 var rigged_action_lock := 0.0
+var rigged_material_instances: Array[StandardMaterial3D] = []
+var rigged_material_base_colors: Array[Color] = []
 var idle_time := 0.0
 
 
@@ -125,12 +127,12 @@ func configure(jacket_color: Color, pants_color: Color, character_role: String =
 
 
 func _try_load_rigged_model() -> void:
-	var model_path := "res://assets/characters/mannequin-man.glb"
+	var model_path := "res://assets/characters/kaykit-ranger-animated.glb"
 	if not ResourceLoader.exists(model_path):
 		return
 	var packed := load(model_path) as PackedScene
 	if packed == null:
-		push_warning("Could not load Mannequin character-medium.glb as PackedScene.")
+		push_warning("Could not load KayKit Ranger GLB as PackedScene.")
 		return
 	var instance := packed.instantiate()
 	if not instance is Node3D:
@@ -144,9 +146,10 @@ func _try_load_rigged_model() -> void:
 	rigged_model.rotation.y = PI
 	add_child(rigged_model)
 	_hide_procedural_meshes(self, rigged_model)
+	_apply_rigged_material_tint()
 	rigged_animation_player = _find_animation_player(rigged_model)
 	if rigged_animation_player == null:
-		push_warning("No AnimationPlayer in Mannequin character; using procedural character.")
+		push_warning("No AnimationPlayer in KayKit Ranger; using procedural character.")
 		rigged_model.queue_free()
 		rigged_model = null
 		_show_procedural_meshes(self)
@@ -231,7 +234,7 @@ func _build_rigged_animation_tree() -> void:
 	# A rig without an idle clip cannot provide the required standing state.
 	# Keep the procedural character in that case; it has its own locomotion/idle motion.
 	if not resolved.has("idle"):
-		push_warning("Mannequin character has no idle/stand animation; using procedural character. Available clips: " + str(available_clips))
+		push_warning("KayKit Ranger has no idle/stand animation; using procedural character. Available clips: " + str(available_clips))
 		rigged_model.queue_free()
 		rigged_model = null
 		rigged_animation_player = null
@@ -252,7 +255,7 @@ func _build_rigged_animation_tree() -> void:
 		machine.add_node(state_name, anim_node)
 		rigged_states.append(state_name)
 	if rigged_states.is_empty():
-		push_warning("No supported animation names found in Mannequin character. Available clips: " + str(rigged_animation_player.get_animation_list()))
+		push_warning("No supported animation names found in KayKit Ranger. Available clips: " + str(rigged_animation_player.get_animation_list()))
 		rigged_model.queue_free()
 		rigged_model = null
 		rigged_animation_player = null
@@ -262,7 +265,7 @@ func _build_rigged_animation_tree() -> void:
 		for to_state in rigged_states:
 			if from_state != to_state:
 				var transition := AnimationNodeStateMachineTransition.new()
-				transition.xfade_time = 0.12
+				transition.xfade_time = 0.20
 				machine.add_transition(from_state, to_state, transition)
 	var initial_state := "idle" if rigged_states.has("idle") else rigged_states[0]
 	var start_transition := AnimationNodeStateMachineTransition.new()
@@ -323,7 +326,7 @@ func _set_rigged_state(state_name: String) -> void:
 
 func play_jump() -> void:
 	if rigged_model != null and rigged_states.has("jump"):
-		rigged_action_lock = 0.28
+		rigged_action_lock = 0.42
 		_set_rigged_state("jump")
 
 
@@ -361,7 +364,12 @@ func set_locomotion(speed_ratio: float, delta: float) -> void:
 			return
 		var next_state := "run" if speed_ratio > 0.58 else "walk" if speed_ratio > 0.08 else "idle"
 		if is_airborne:
-			next_state = "fall"
+			if rigged_states.has("fall"):
+				next_state = "fall"
+			else:
+				# KayKit has a complete jump arc but no separate fall loop.
+				# Keep the jump pose active until the landing transition fires.
+				return
 		if not rigged_states.has(next_state):
 			next_state = "idle" if rigged_states.has("idle") else rigged_states[0]
 		_set_rigged_state(next_state)
@@ -427,9 +435,35 @@ func set_airborne(value: bool) -> void:
 		right_leg.rotation.x = 0.0
 
 
+func _apply_rigged_material_tint() -> void:
+	if rigged_model == null:
+		return
+	rigged_material_instances.clear()
+	rigged_material_base_colors.clear()
+	for node in rigged_model.find_children("*", "MeshInstance3D", true, false):
+		var mesh_instance := node as MeshInstance3D
+		if mesh_instance.mesh == null:
+			continue
+		for surface_index in mesh_instance.mesh.get_surface_count():
+			var source_material := mesh_instance.get_active_material(surface_index)
+			if not source_material is StandardMaterial3D:
+				continue
+			var tinted_material := (source_material as StandardMaterial3D).duplicate() as StandardMaterial3D
+			mesh_instance.set_surface_override_material(surface_index, tinted_material)
+			rigged_material_instances.append(tinted_material)
+			rigged_material_base_colors.append(tinted_material.albedo_color)
+	_refresh_rigged_material_tint(Color.WHITE)
+
+
+func _refresh_rigged_material_tint(tint: Color) -> void:
+	for index in rigged_material_instances.size():
+		rigged_material_instances[index].albedo_color = rigged_material_base_colors[index].lerp(jacket_base_color, 0.32).lerp(tint, 0.42)
+
+
 func set_jacket_tint(tint: Color) -> void:
 	if is_instance_valid(jacket_material):
 		jacket_material.albedo_color = jacket_base_color.lerp(tint, 0.42)
+	_refresh_rigged_material_tint(tint)
 
 
 func _make_leg(part_name: String, x_position: float, pants_material: StandardMaterial3D, boot_material: StandardMaterial3D) -> Node3D:
