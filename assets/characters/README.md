@@ -1,24 +1,32 @@
 # Character Models and Animations
 
-## Active character: Mannequin Man
+## Active character: KayKit Ranger
 
-The runtime character is loaded from `mannequin-man.glb`. The GLB includes a skinned mesh, a 65-joint Mixamo skeleton, and 32 animation clips. The character visual controller maps the gameplay states to the imported clips:
+The runtime character is loaded from `kaykit-ranger-animated.glb`. It combines the KayKit Adventurers Ranger model with the Rig Medium animation set. The imported rig contains 23 joints and 16 animation clips.
 
-- `Idle` → idle
-- `Walk` → walk
-- `Walk Backward` → walk_backward
-- `Run` → run
-- `Jump` → jump
-- `Throw` → throw
-- `Hit Reaction` → hit
-- `Death` → defeat
+Gameplay states are mapped to the available clips:
 
-All imported clips are checked by the character smoke test for non-empty animation tracks. The procedural character remains in the scene as a fallback and is not removed.
+- `Idle` → `Idle_A`
+- `Walk` → `Walking_A`
+- `Run` → `Running_A`
+- `Jump` → `Jump_Start`
+- `Land` → `Jump_Land`
+- `Throw` → `Throw`
+- `Hit Reaction` → `Hit_A`
+- `Death` → `Death_A`
 
-## Attribution and license
+The KayKit set does not provide a dedicated backward-walk or fall-loop clip. While airborne, the controller therefore keeps the jump animation active until the landing transition. The state-machine cross-fade is longer than the previous Mannequin setup to reduce abrupt pose changes.
 
-“Mannequin Man” by vinish.dev (https://vinish.dev/free-3d-models/), licensed under **Creative Commons Attribution 4.0 International (CC BY 4.0)**: https://creativecommons.org/licenses/by/4.0/. Attribution metadata is embedded in the GLB.
+The procedural character and previous GLB models are retained for fallback and rollback. Bot/player tinting is applied to duplicated imported materials so each character can retain a distinct team color.
+
+## Source assets
+
+- KayKit Adventurers 2.0 FREE — Ranger character.
+- KayKit Character Animations 1.1 — Rig Medium animation set.
+
+Refer to the license/readme files included with the original KayKit downloads for the applicable redistribution and attribution terms.
 
 ## Previous character assets
 
-The Kenney character assets and generated `kenney-character-animated.glb` are retained for reference and rollback. The Kenney source pack is Kenney Animated Characters Protagonists 1.2, licensed CC0.
+- `mannequin-man.glb` — previous rigged character.
+- `kenney-character-animated.glb` and the individual Kenney animation assets — retained for reference and rollback.
