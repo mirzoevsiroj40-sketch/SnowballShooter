@@ -5,9 +5,9 @@ This is a non-destructive diagnostic. It does not replace the active KayKit char
 ## Inputs
 
 - Target character: `res://assets/characters/base.glb`
-- Mixamo animation: copy the uploaded `Standard Run (1).fbx` to `res://assets/characters/test/Standard-Run.fbx`
+- Mixamo animation: `res://assets/characters/Standard Run (1).fbx` (already committed on `main`)
 
-The FBX is expected to be an animation-only Mixamo export (Without Skin). Keep the original file unchanged.
+The FBX is an animation-only Mixamo export (Without Skin). The probe reads the existing repository asset; no manual copy is needed.
 
 ## Run
 
