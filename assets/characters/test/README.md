@@ -1,24 +1,15 @@
-# base.glb + Mixamo Run compatibility probe
+# base.glb + Mixamo Run retargeting
 
-This is a non-destructive diagnostic. It does not replace the active KayKit character and does not retarget or modify either source asset.
+The runtime character uses `res://assets/characters/base.glb` for its model and native Idle, Walk, Jump and action clips. The native `Run` clip is removed from the runtime AnimationPlayer. Running is driven by the committed animation-only Mixamo FBX at `res://assets/characters/Standard Run (1).fbx`.
 
-## Inputs
+At runtime, the Mixamo source skeleton is mapped to shared humanoid bone names and drives the base character through Godot's `RetargetModifier3D`. Finger/helper bones and the extra Mixamo spine segment are intentionally not mapped because the target skeleton does not contain corresponding bones.
 
-- Target character: `res://assets/characters/base.glb`
-- Mixamo animation: `res://assets/characters/Standard Run (1).fbx` (already committed on `main`)
-
-The FBX is an animation-only Mixamo export (Without Skin). The probe reads the existing repository asset; no manual copy is needed.
-
-## Run
-
-From the project root, after Godot has imported the FBX:
+## Automated checks
 
 ```sh
+godot --headless --editor --path . --quit
 godot --headless --path . --script res://tests/base_glb_mixamo_run_probe.gd
+godot --headless --path . --script res://tests/character_visual_smoke_test.gd
 ```
 
-The probe prints both skeletons' bone names, the number of normalized name matches, and imported animation clip names. It exits with an error if either asset cannot be loaded or if either skeleton/AnimationPlayer is missing.
-
-## Important
-
-A matching bone name is only a first compatibility signal. A high match count does not prove correct bone hierarchy, rest pose, axis orientation, or retarget quality. The next step is a visual retarget test in Godot. The production character and `main` remain unchanged.
+The probe verifies that the FBX animation player and retarget modifier are present, at least 15 humanoid bones are mapped, and the native `base.glb` Run clip is absent from the runtime animation player. The smoke test verifies Run switches to the Mixamo source and then returns control to the base animation tree.
