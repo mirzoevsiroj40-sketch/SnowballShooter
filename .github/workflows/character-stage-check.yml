@@ -59,6 +59,17 @@ jobs:
             exit 1
           fi
 
+      - name: Probe base.glb and Mixamo Run skeleton compatibility
+        shell: bash
+        run: |
+          set -euo pipefail
+          godot --headless --path . --script res://tests/base_glb_mixamo_run_probe.gd 2>&1 | tee retarget-probe.log
+          grep -q 'RETARGET_PROBE_COMPLETE' retarget-probe.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|ERROR:' retarget-probe.log; then
+            echo "base.glb / Mixamo compatibility probe reported an error."
+            exit 1
+          fi
+
       - name: Run character visual smoke test
         shell: bash
         run: |
