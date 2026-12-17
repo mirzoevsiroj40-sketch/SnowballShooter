@@ -6,6 +6,7 @@ extends Node3D
 const WALK_SWING := 0.62
 const THROW_ANGLE := 1.05
 const RUN_BOB_HEIGHT := 0.045
+const MIXAMO_RUN_PATH := "res://assets/characters/Standard Run (1).fbx"
 
 var left_arm: Node3D
 var right_arm: Node3D
@@ -19,6 +20,12 @@ var throw_tween: Tween
 var locomotion_amount := 0.0
 var rigged_model: Node3D
 var rigged_animation_player: AnimationPlayer
+var mixamo_animation_player: AnimationPlayer
+var mixamo_source_skeleton: Skeleton3D
+var rigged_target_skeleton: Skeleton3D
+var mixamo_retarget_modifier: RetargetModifier3D
+var mixamo_run_clip := ""
+var mixamo_mapped_bones := 0
 var rigged_animation_tree: AnimationTree
 var rigged_playback: AnimationNodeStateMachinePlayback
 var rigged_states: Array[String] = []
@@ -127,34 +134,203 @@ func configure(jacket_color: Color, pants_color: Color, character_role: String =
 
 
 func _try_load_rigged_model() -> void:
-	var model_path := "res://assets/characters/kaykit-ranger-animated.glb"
-	if not ResourceLoader.exists(model_path):
+	var base_path := "res://assets/characters/base.glb"
+	if not ResourceLoader.exists(base_path) or not ResourceLoader.exists(MIXAMO_RUN_PATH):
+		push_warning("base.glb or the Mixamo Run FBX is missing; using procedural character.")
 		return
-	var packed := load(model_path) as PackedScene
-	if packed == null:
-		push_warning("Could not load KayKit Ranger GLB as PackedScene.")
+
+	var base_packed := load(base_path) as PackedScene
+	var mixamo_packed := load(MIXAMO_RUN_PATH) as PackedScene
+	if base_packed == null or mixamo_packed == null:
+		push_warning("Could not import base.glb or the Mixamo Run FBX as a PackedScene.")
 		return
-	var instance := packed.instantiate()
-	if not instance is Node3D:
-		push_warning("Mannequin character root must be Node3D.")
-		instance.queue_free()
+
+	var base_instance := base_packed.instantiate() as Node3D
+	var mixamo_instance := mixamo_packed.instantiate() as Node3D
+	if base_instance == null or mixamo_instance == null:
+		push_warning("The character or Mixamo animation scene root is not Node3D.")
+		if is_instance_valid(base_instance):
+			base_instance.queue_free()
+		if is_instance_valid(mixamo_instance):
+			mixamo_instance.queue_free()
 		return
-	rigged_model = instance as Node3D
-	rigged_model.name = "RiggedModel"
-	# The source GLB faces +Z, while CharacterBody3D.look_at() faces -Z.
-	# Rotate only the imported model so its visual forward matches movement.
+
+	rigged_model = Node3D.new()
+	rigged_model.name = "RiggedCharacter"
+	# Both imported scenes share the same model-space origin. The source FBX is
+	# hidden; its skeleton drives base.glb through RetargetModifier3D.
 	rigged_model.rotation.y = PI
 	add_child(rigged_model)
-	_hide_procedural_meshes(self, rigged_model)
-	_apply_rigged_material_tint()
-	rigged_animation_player = _find_animation_player(rigged_model)
-	if rigged_animation_player == null:
-		push_warning("No AnimationPlayer in KayKit Ranger; using procedural character.")
-		rigged_model.queue_free()
-		rigged_model = null
-		_show_procedural_meshes(self)
+	rigged_model.add_child(mixamo_instance)
+
+	var source_skeleton := _find_skeleton(mixamo_instance)
+	mixamo_source_skeleton = source_skeleton
+	mixamo_animation_player = _find_animation_player(mixamo_instance)
+	var target_skeleton := _find_skeleton(base_instance)
+	rigged_target_skeleton = target_skeleton
+	rigged_animation_player = _find_animation_player(base_instance)
+	if source_skeleton == null or mixamo_animation_player == null:
+		push_warning("Mixamo FBX must contain a Skeleton3D and AnimationPlayer.")
+		_fallback_to_procedural()
 		return
+	if target_skeleton == null or rigged_animation_player == null:
+		push_warning("base.glb must contain a Skeleton3D and AnimationPlayer.")
+		_fallback_to_procedural()
+		return
+
+	if not _prepare_mixamo_source(source_skeleton, mixamo_animation_player):
+		_fallback_to_procedural()
+		return
+
+	mixamo_retarget_modifier = RetargetModifier3D.new()
+	mixamo_retarget_modifier.name = "MixamoRunRetarget"
+	mixamo_retarget_modifier.profile = SkeletonProfileHumanoid.new()
+	mixamo_retarget_modifier.use_global_pose = false
+	mixamo_retarget_modifier.active = false
+	source_skeleton.add_child(mixamo_retarget_modifier)
+	# The target skeleton must be a descendant of the source skeleton's
+	# RetargetModifier3D so the modifier can transfer the humanoid pose.
+	mixamo_retarget_modifier.add_child(base_instance)
+
+	if target_skeleton.get_bone_count() != 24:
+		push_warning("Unexpected base.glb skeleton size: " + str(target_skeleton.get_bone_count()))
+		_fallback_to_procedural()
+		return
+
+	# Remove the model's built-in Run clip from the runtime player. Every run
+	# state is now driven by the committed animation-only Mixamo FBX.
+	var default_library := rigged_animation_player.get_animation_library("")
+	if default_library != null and default_library.has_animation("Run"):
+		var runtime_library := default_library.duplicate(true) as AnimationLibrary
+		runtime_library.remove_animation("Run")
+		rigged_animation_player.remove_animation_library("")
+		rigged_animation_player.add_animation_library("", runtime_library)
+
+	var target_clips := rigged_animation_player.get_animation_list()
+	if not target_clips.has("Idle") or not target_clips.has("Walk") or not target_clips.has("Jump"):
+		push_warning("base.glb is missing a required non-Run animation: " + str(target_clips))
+		_fallback_to_procedural()
+		return
+
+	var mixamo_clips := mixamo_animation_player.get_animation_list()
+	if mixamo_run_clip.is_empty() or not mixamo_clips.has(mixamo_run_clip):
+		push_warning("Could not find the Mixamo Run clip in FBX: " + str(mixamo_clips))
+		_fallback_to_procedural()
+		return
+	var run_animation := mixamo_animation_player.get_animation(mixamo_run_clip)
+	if run_animation == null or run_animation.length <= 0.0 or run_animation.get_track_count() == 0:
+		push_warning("The imported Mixamo Run animation is empty.")
+		_fallback_to_procedural()
+		return
+	run_animation.loop_mode = Animation.LOOP_LINEAR
+
+	# The source FBX is animation-only (Without Skin); keep its skeleton active.
 	_build_rigged_animation_tree()
+	if not rigged_states.has("idle") or not rigged_states.has("walk") or not rigged_states.has("jump"):
+		_fallback_to_procedural()
+		return
+	rigged_states.append("run")
+	_apply_rigged_material_tint()
+	_hide_procedural_meshes(self, rigged_model)
+
+
+func _fallback_to_procedural() -> void:
+	if is_instance_valid(rigged_model):
+		rigged_model.queue_free()
+	rigged_model = null
+	rigged_animation_player = null
+	mixamo_animation_player = null
+	mixamo_source_skeleton = null
+	rigged_target_skeleton = null
+	mixamo_retarget_modifier = null
+	mixamo_run_clip = ""
+	rigged_animation_tree = null
+	rigged_playback = null
+	rigged_states.clear()
+	rigged_current_state = ""
+	_show_procedural_meshes(self)
+
+
+func _prepare_mixamo_source(source_skeleton: Skeleton3D, source_player: AnimationPlayer) -> bool:
+	var clips := source_player.get_animation_list()
+	for clip_name in clips:
+		var normalized_clip := String(clip_name).to_lower().replace(" ", "_")
+		if normalized_clip.contains("mixamo") or normalized_clip == "run" or normalized_clip.ends_with("/run"):
+			mixamo_run_clip = clip_name
+			break
+	if mixamo_run_clip.is_empty() and clips.size() == 1:
+		mixamo_run_clip = clips[0]
+	if mixamo_run_clip.is_empty():
+		push_warning("Mixamo FBX has no identifiable Run clip: " + str(clips))
+		return false
+
+	var renamed := {}
+	for bone_index in range(source_skeleton.get_bone_count()):
+		var original_name := source_skeleton.get_bone_name(bone_index)
+		var humanoid_name := _mixamo_bone_to_humanoid(original_name)
+		if humanoid_name.is_empty():
+			continue
+		if renamed.has(humanoid_name):
+			push_warning("Mixamo bone mapping collision for " + humanoid_name)
+			return false
+		renamed[humanoid_name] = original_name
+		source_skeleton.set_bone_name(bone_index, humanoid_name)
+		mixamo_mapped_bones += 1
+
+	# FBX animation tracks address bones by their original imported names.
+	# Rewrite only the mapped bone subnames after renaming the source skeleton.
+	for clip_name in clips:
+		var animation := source_player.get_animation(clip_name)
+		if animation == null:
+			continue
+		for track_index in range(animation.get_track_count()):
+			var track_path := str(animation.track_get_path(track_index))
+			var separator := track_path.rfind(":")
+			if separator < 0:
+				continue
+			var original_track_bone := track_path.substr(separator + 1)
+			var humanoid_track_bone := _mixamo_bone_to_humanoid(original_track_bone)
+			if not humanoid_track_bone.is_empty():
+				animation.track_set_path(
+					track_index,
+					NodePath(track_path.substr(0, separator + 1) + humanoid_track_bone)
+				)
+
+	# Finger and helper bones are intentionally omitted because base.glb
+	# does not contain corresponding bones.
+	return mixamo_mapped_bones >= 15
+
+
+func _mixamo_bone_to_humanoid(source_name: String) -> String:
+	var normalized := source_name.to_lower()
+	normalized = normalized.replace("mixamorig6:", "").replace("mixamorig:", "")
+	normalized = normalized.replace("mixamorig6_", "").replace("mixamorig_", "")
+	normalized = normalized.replace("mixamorig", "")
+	normalized = normalized.replace("_", "").replace(" ", "")
+	match normalized:
+		"hips": return "Hips"
+		"spine": return "Spine"
+		"spine1": return "Chest"
+		"neck": return "Neck"
+		"head": return "Head"
+		"leftshoulder": return "LeftShoulder"
+		"leftarm": return "LeftUpperArm"
+		"leftforearm": return "LeftLowerArm"
+		"lefthand": return "LeftHand"
+		"rightshoulder": return "RightShoulder"
+		"rightarm": return "RightUpperArm"
+		"rightforearm": return "RightLowerArm"
+		"righthand": return "RightHand"
+		"leftupleg": return "LeftUpperLeg"
+		"leftleg": return "LeftLowerLeg"
+		"leftfoot": return "LeftFoot"
+		"lefttoebase": return "LeftToes"
+		"rightupleg": return "RightUpperLeg"
+		"rightleg": return "RightLowerLeg"
+		"rightfoot": return "RightFoot"
+		"righttoebase": return "RightToes"
+		_:
+			return ""
 
 
 func _hide_procedural_meshes(node: Node, keep: Node) -> void:
@@ -198,11 +374,10 @@ func _build_rigged_animation_tree() -> void:
 		"idle": ["idle", "stand", "standing"],
 		"walk": ["walk", "walking"],
 		"walk_backward": ["walk_backward", "walkbackward", "backward"],
-		"run": ["run", "running", "sprint"],
 		"jump": ["jump", "jump_start"],
 		"fall": ["fall", "falling", "air"],
 		"land": ["land", "landing"],
-		"throw": ["throw", "snowball_throw", "throw_snowball", "shoot", "attack"],
+		"throw": ["throw", "snowball_throw", "throw_snowball", "shoot", "attack", "punch"],
 		"hit": ["hit", "hurt", "damage"],
 		"defeat": ["defeat", "death", "knockout"]
 	}
@@ -318,7 +493,26 @@ func _add_idle_leg_stance_tracks(animation: Animation) -> void:
 
 
 func _set_rigged_state(state_name: String) -> void:
-	if rigged_playback == null or not rigged_states.has(state_name) or rigged_current_state == state_name:
+	if not rigged_states.has(state_name) or rigged_current_state == state_name:
+		return
+	if state_name == "run":
+		if mixamo_animation_player == null or mixamo_retarget_modifier == null or mixamo_run_clip.is_empty():
+			return
+		if rigged_animation_tree != null:
+			rigged_animation_tree.active = false
+		mixamo_retarget_modifier.active = true
+		mixamo_animation_player.play(mixamo_run_clip)
+		rigged_current_state = "run"
+		return
+
+	if rigged_current_state == "run":
+		if mixamo_animation_player != null:
+			mixamo_animation_player.stop()
+		if mixamo_retarget_modifier != null:
+			mixamo_retarget_modifier.active = false
+		if rigged_animation_tree != null:
+			rigged_animation_tree.active = true
+	if rigged_playback == null:
 		return
 	rigged_current_state = state_name
 	rigged_playback.travel(state_name)
