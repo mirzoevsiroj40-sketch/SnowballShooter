@@ -199,8 +199,12 @@ func _try_load_rigged_model() -> void:
 
 	# Remove the model's built-in Run clip from the runtime player. Every run
 	# state is now driven by the committed animation-only Mixamo FBX.
-	if rigged_animation_player.has_animation("Run"):
-		rigged_animation_player.remove_animation("Run")
+	var default_library := rigged_animation_player.get_animation_library("")
+	if default_library != null and default_library.has_animation("Run"):
+		var runtime_library := default_library.duplicate(true) as AnimationLibrary
+		runtime_library.remove_animation("Run")
+		rigged_animation_player.remove_animation_library("")
+		rigged_animation_player.add_animation_library("", runtime_library)
 
 	var target_clips := rigged_animation_player.get_animation_list()
 	if not target_clips.has("Idle") or not target_clips.has("Walk") or not target_clips.has("Jump"):
