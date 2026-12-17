@@ -129,14 +129,15 @@ func configure(jacket_color: Color, pants_color: Color, character_role: String =
 func _try_load_rigged_model() -> void:
 	var model_path := "res://assets/characters/kaykit-ranger-animated.glb"
 	if not ResourceLoader.exists(model_path):
+		push_warning("[CharacterVisual] KayKit GLB resource is missing: " + model_path)
 		return
 	var packed := load(model_path) as PackedScene
 	if packed == null:
-		push_warning("Could not load KayKit Ranger GLB as PackedScene.")
+		push_warning("[CharacterVisual] Could not load KayKit Ranger GLB as PackedScene: " + model_path)
 		return
 	var instance := packed.instantiate()
 	if not instance is Node3D:
-		push_warning("Mannequin character root must be Node3D.")
+		push_warning("[CharacterVisual] KayKit GLB root is not Node3D; actual root type: " + instance.get_class())
 		instance.queue_free()
 		return
 	rigged_model = instance as Node3D
@@ -149,7 +150,7 @@ func _try_load_rigged_model() -> void:
 	_apply_rigged_material_tint()
 	rigged_animation_player = _find_animation_player(rigged_model)
 	if rigged_animation_player == null:
-		push_warning("No AnimationPlayer in KayKit Ranger; using procedural character.")
+		push_warning("[CharacterVisual] No AnimationPlayer in KayKit Ranger; using procedural character. Imported root: " + str(rigged_model.get_path()))
 		rigged_model.queue_free()
 		rigged_model = null
 		_show_procedural_meshes(self)
@@ -281,6 +282,7 @@ func _build_rigged_animation_tree() -> void:
 	# Start explicitly: travel() may be ignored while the state machine is at Start.
 	rigged_playback.start(initial_state, true)
 	rigged_current_state = initial_state
+	print("[CharacterVisual] KayKit Ranger loaded. Animations: ", available_clips, " | states: ", rigged_states)
 
 
 func _add_idle_leg_stance_tracks(animation: Animation) -> void:
