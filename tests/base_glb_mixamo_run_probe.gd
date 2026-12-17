@@ -1,7 +1,6 @@
 extends SceneTree
 
-const BASE_MODEL_PATH := "res://assets/characters/base.glb"
-const MIXAMO_ANIMATION_PATH := "res://assets/characters/Standard Run (1).fbx"
+const CharacterVisualScript = preload("res://scripts/character_visual.gd")
 
 
 func _initialize() -> void:
@@ -9,96 +8,43 @@ func _initialize() -> void:
 
 
 func _run_probe() -> void:
-	var base_scene := load(BASE_MODEL_PATH) as PackedScene
-	if base_scene == null:
-		_fail("Could not load base.glb as PackedScene: " + BASE_MODEL_PATH)
-		return
-
-	if not ResourceLoader.exists(MIXAMO_ANIMATION_PATH):
-		_fail("Mixamo FBX is missing at its repository path: " + MIXAMO_ANIMATION_PATH)
-		return
-
-	var animation_scene := load(MIXAMO_ANIMATION_PATH) as PackedScene
-	if animation_scene == null:
-		_fail("Godot did not import the Mixamo FBX as a PackedScene.")
-		return
-
-	var base_instance := base_scene.instantiate()
-	var animation_instance := animation_scene.instantiate()
-	root.add_child(base_instance)
-	root.add_child(animation_instance)
+	var visual = CharacterVisualScript.new()
+	root.add_child(visual)
+	visual.configure(Color.WHITE, Color(0.12, 0.16, 0.2), "player")
 	await process_frame
 
-	var base_skeleton := _find_skeleton(base_instance)
-	var source_skeleton := _find_skeleton(animation_instance)
-	var source_player := _find_animation_player(animation_instance)
-
-	if base_skeleton == null:
-		_fail("base.glb has no Skeleton3D. It cannot receive a skeletal animation.")
+	if visual.rigged_model == null:
+		_fail("The base.glb character did not load.")
 		return
-	if source_skeleton == null:
-		_fail("The imported Mixamo FBX has no Skeleton3D.")
+	if visual.mixamo_animation_player == null:
+		_fail("The Mixamo FBX AnimationPlayer did not load.")
 		return
-	if source_player == null:
-		_fail("The imported Mixamo FBX has no AnimationPlayer.")
+	if visual.mixamo_retarget_modifier == null:
+		_fail("The Mixamo RetargetModifier3D was not created.")
+		return
+	if visual.mixamo_mapped_bones < 15:
+		_fail("Insufficient humanoid bone mapping: " + str(visual.mixamo_mapped_bones))
+		return
+	if visual.rigged_animation_player.has_animation("Run"):
+		_fail("The native base.glb Run clip is still present in the runtime AnimationPlayer.")
+		return
+	if visual.mixamo_run_clip.is_empty():
+		_fail("No Run clip was identified in the Mixamo FBX.")
 		return
 
-	var base_bones := _bone_names(base_skeleton)
-	var source_bones := _bone_names(source_skeleton)
-	var base_bone_set := {}
-	for bone_name in base_bones:
-		base_bone_set[bone_name] = true
+	var source_skeleton := visual.mixamo_source_skeleton as Skeleton3D
+	var target_skeleton := visual.rigged_target_skeleton as Skeleton3D
+	if source_skeleton == null or target_skeleton == null:
+		_fail("Source or target Skeleton3D is missing after setup.")
+		return
 
-	var matched: Array[String] = []
-	for source_name in source_bones:
-		var normalized := _normalize_bone_name(source_name)
-		if base_bone_set.has(normalized):
-			matched.append(source_name)
-
-	print("BASE_GLB_BONE_COUNT=", base_bones.size())
-	print("MIXAMO_FBX_BONE_COUNT=", source_bones.size())
-	print("NORMALIZED_BONE_MATCH_COUNT=", matched.size())
-	print("BASE_GLB_BONES=", base_bones)
-	print("MIXAMO_BONES=", source_bones)
-	print("MIXAMO_ANIMATION_CLIPS=", source_player.get_animation_list())
-	print("MIXAMO_BONE_MATCHES=", matched)
-	print("RETARGET_PROBE_COMPLETE: this reports compatibility only; it does not modify base.glb.")
-
+	print("BASE_GLB_BONE_COUNT=", target_skeleton.get_bone_count())
+	print("MIXAMO_FBX_BONE_COUNT=", source_skeleton.get_bone_count())
+	print("MIXAMO_MAPPED_HUMANOID_BONES=", visual.mixamo_mapped_bones)
+	print("MIXAMO_RUN_CLIP=", visual.mixamo_run_clip)
+	print("BASE_GLB_NATIVE_RUN_REMOVED=true")
+	print("RETARGET_PROBE_COMPLETE: external Mixamo Run is wired to base.glb through RetargetModifier3D.")
 	quit(0)
-
-
-func _find_skeleton(node: Node) -> Skeleton3D:
-	if node is Skeleton3D:
-		return node as Skeleton3D
-	for child in node.get_children():
-		var result := _find_skeleton(child)
-		if result != null:
-			return result
-	return null
-
-
-func _find_animation_player(node: Node) -> AnimationPlayer:
-	if node is AnimationPlayer:
-		return node as AnimationPlayer
-	for child in node.get_children():
-		var result := _find_animation_player(child)
-		if result != null:
-			return result
-	return null
-
-
-func _bone_names(skeleton: Skeleton3D) -> Array[String]:
-	var result: Array[String] = []
-	for index in range(skeleton.get_bone_count()):
-		result.append(_normalize_bone_name(skeleton.get_bone_name(index)))
-	return result
-
-
-func _normalize_bone_name(value: String) -> String:
-	var normalized := value.to_lower()
-	if ":" in normalized:
-		normalized = normalized.get_slice(":", normalized.get_slice_count(":") - 1)
-	return normalized.replace("mixamorig", "").replace("_", "").replace(" ", "")
 
 
 func _fail(message: String) -> void:
