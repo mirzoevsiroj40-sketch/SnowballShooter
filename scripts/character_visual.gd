@@ -224,9 +224,7 @@ func _try_load_rigged_model() -> void:
 		return
 	run_animation.loop_mode = Animation.LOOP_LINEAR
 
-	# The source FBX contains only an armature, so hide it without disabling
-	# its skeleton evaluation.
-	mixamo_instance.visible = false
+	# The source FBX is animation-only (Without Skin); keep its skeleton active.
 	_build_rigged_animation_tree()
 	if not rigged_states.has("idle") or not rigged_states.has("walk") or not rigged_states.has("jump"):
 		_fallback_to_procedural()
