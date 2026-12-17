@@ -39,7 +39,7 @@ func _run_test() -> void:
 			push_error("KayKit Ranger GLB was not loaded into the character")
 			quit(1)
 			return
-		var skeleton := visual._find_skeleton(visual.rigged_model) as Skeleton3D
+		var skeleton := visual.rigged_target_skeleton as Skeleton3D
 		if skeleton == null:
 			push_error("KayKit Ranger Skeleton3D was not imported")
 			quit(1)
