@@ -1,7 +1,7 @@
 extends SceneTree
 
 const BASE_MODEL_PATH := "res://assets/characters/base.glb"
-const MIXAMO_ANIMATION_PATH := "res://assets/characters/test/Standard-Run.fbx"
+const MIXAMO_ANIMATION_PATH := "res://assets/characters/Standard Run (1).fbx"
 
 
 func _initialize() -> void:
@@ -15,7 +15,7 @@ func _run_probe() -> void:
 		return
 
 	if not ResourceLoader.exists(MIXAMO_ANIMATION_PATH):
-		_fail("Mixamo FBX is missing. Copy Standard Run (1).fbx to " + MIXAMO_ANIMATION_PATH)
+		_fail("Mixamo FBX is missing at its repository path: " + MIXAMO_ANIMATION_PATH)
 		return
 
 	var animation_scene := load(MIXAMO_ANIMATION_PATH) as PackedScene
@@ -45,10 +45,14 @@ func _run_probe() -> void:
 
 	var base_bones := _bone_names(base_skeleton)
 	var source_bones := _bone_names(source_skeleton)
+	var base_bone_set := {}
+	for bone_name in base_bones:
+		base_bone_set[bone_name] = true
+
 	var matched: Array[String] = []
 	for source_name in source_bones:
 		var normalized := _normalize_bone_name(source_name)
-		if normalized in base_bones:
+		if base_bone_set.has(normalized):
 			matched.append(source_name)
 
 	print("BASE_GLB_BONE_COUNT=", base_bones.size())
@@ -85,7 +89,7 @@ func _find_animation_player(node: Node) -> AnimationPlayer:
 
 func _bone_names(skeleton: Skeleton3D) -> Array[String]:
 	var result: Array[String] = []
-	for index in skeleton.get_bone_count():
+	for index in range(skeleton.get_bone_count()):
 		result.append(_normalize_bone_name(skeleton.get_bone_name(index)))
 	return result
 
