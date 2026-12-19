@@ -374,8 +374,15 @@ func _build_rigged_animation_tree() -> void:
 		var anim_node := AnimationNodeAnimation.new()
 		anim_node.animation = resolved[state_name]
 		if state_name == "run":
-			anim_node.playback_speed = RUN_ANIMATION_SPEED
-		machine.add_node(state_name, anim_node)
+			# AnimationNodeAnimation has no playback_speed property in Godot 4.
+			# Wrap it in a TimeScale node to slow only the Run clip.
+			machine.add_node("run_source", anim_node)
+			var run_time_scale := AnimationNodeTimeScale.new()
+			run_time_scale.scale = RUN_ANIMATION_SPEED
+			machine.add_node(state_name, run_time_scale)
+			machine.connect_node(state_name, "in", "run_source")
+		else:
+			machine.add_node(state_name, anim_node)
 		rigged_states.append(state_name)
 	if rigged_states.is_empty():
 		push_warning("No supported animation names found in Mixamo character. Available clips: " + str(rigged_animation_player.get_animation_list()))
