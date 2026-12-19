@@ -312,6 +312,7 @@ func _find_skeleton(node: Node) -> Skeleton3D:
 
 
 func _build_rigged_animation_tree() -> void:
+	# The active GLB supplies the four core locomotion clips: Idle, Walk, Run and Jump.
 	var aliases := {
 		"idle": ["idle", "stand", "standing"],
 		"walk": ["walk", "walking"],
