@@ -4,6 +4,9 @@ extends Node3D
 # CharacterBody3D and collision remain owned by player.gd / bot.gd.
 
 const WALK_SWING := 0.62
+const RUN_ANIMATION_SPEED := 0.88
+const RUN_ENTER_THRESHOLD := 0.78
+const RUN_EXIT_THRESHOLD := 0.70
 const THROW_ANGLE := 1.05
 const RUN_BOB_HEIGHT := 0.045
 const MIXAMO_CHARACTER_PATH := "res://assets/characters/mixamo_character_work 6.glb"
@@ -370,6 +373,8 @@ func _build_rigged_animation_tree() -> void:
 			continue
 		var anim_node := AnimationNodeAnimation.new()
 		anim_node.animation = resolved[state_name]
+		if state_name == "run":
+			anim_node.playback_speed = RUN_ANIMATION_SPEED
 		machine.add_node(state_name, anim_node)
 		rigged_states.append(state_name)
 	if rigged_states.is_empty():
@@ -482,7 +487,10 @@ func set_locomotion(speed_ratio: float, delta: float) -> void:
 		rigged_action_lock = maxf(0.0, rigged_action_lock - delta)
 		if rigged_action_lock > 0.0:
 			return
-		var next_state := "run" if speed_ratio > 0.58 else "walk" if speed_ratio > 0.08 else "idle"
+		# Begin locomotion with Walk; enter Run only after the player has
+		# accelerated further. A small exit hysteresis prevents state flicker.
+		var run_threshold := RUN_EXIT_THRESHOLD if rigged_current_state == "run" else RUN_ENTER_THRESHOLD
+		var next_state := "run" if speed_ratio > run_threshold else "walk" if speed_ratio > 0.08 else "idle"
 		if is_airborne:
 			if rigged_states.has("fall"):
 				next_state = "fall"
