@@ -384,12 +384,6 @@ func _build_rigged_animation_tree() -> void:
 		rigged_animation_player = null
 		_show_procedural_meshes(self)
 		return
-	for from_state in rigged_states:
-		for to_state in rigged_states:
-			if from_state != to_state:
-				var transition := AnimationNodeStateMachineTransition.new()
-				transition.xfade_time = 0.20
-				machine.add_transition(from_state, to_state, transition)
 	# Keep every clip in the imported GLB independently addressable.
 	# Gameplay locomotion continues to use the stable idle/walk/run/jump states.
 	var clip_state_by_name: Dictionary = {}
@@ -407,6 +401,12 @@ func _build_rigged_animation_tree() -> void:
 		rigged_states.append(clip_state)
 	# Store original clip-name -> state mapping for buttons and scripted actions.
 	set_meta("animation_clip_states", clip_state_by_name)
+	for from_state in rigged_states:
+		for to_state in rigged_states:
+			if from_state != to_state:
+				var transition := AnimationNodeStateMachineTransition.new()
+				transition.xfade_time = 0.20
+				machine.add_transition(from_state, to_state, transition)
 	var initial_state := "idle" if rigged_states.has("idle") else rigged_states[0]
 	var start_transition := AnimationNodeStateMachineTransition.new()
 	start_transition.xfade_time = 0.0
