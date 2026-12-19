@@ -430,7 +430,7 @@ func _hit_is_from_front(source_position: Vector3) -> bool:
 	toward_source.y = 0.0
 	if toward_source.length_squared() < 0.01:
 		return false
-	var facing := -visual.global_basis.z
+	var facing: Vector3 = -visual.global_basis.z
 	facing.y = 0.0
 	return facing.normalized().dot(toward_source.normalized()) > 0.25
 
@@ -713,7 +713,7 @@ func _is_moving_up_stairs(direction: Vector3) -> bool:
 	var rise_count := 0
 	var total_rise := 0.0
 	for distance in [0.35, 0.70, 1.05]:
-		var origin := global_position + direction.normalized() * distance + Vector3.UP * 1.7
+		var origin: Vector3 = global_position + direction.normalized() * distance + Vector3.UP * 1.7
 		var query := PhysicsRayQueryParameters3D.create(origin, origin + Vector3.DOWN * 3.4)
 		query.exclude = [get_rid()]
 		var hit: Dictionary = space.intersect_ray(query)
@@ -827,7 +827,7 @@ func _update_idle_animation(delta: float, busy: bool) -> void:
 
 
 func _enemy_is_behind() -> bool:
-	var facing := -visual.global_basis.z
+	var facing: Vector3 = -visual.global_basis.z
 	facing.y = 0.0
 	facing = facing.normalized()
 	for enemy in get_tree().get_nodes_in_group("damageable"):
