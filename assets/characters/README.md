@@ -1,15 +1,17 @@
 # Character Models and Animations
 
-## Active character: Custom Mixamo winter character
+## Active character: Combined Mixamo winter character
 
-The runtime character is loaded from `mixamo_character_work 6.glb`. The GLB contains the winter character mesh, its Mixamo skeleton (65 joints), and four embedded animation clips:
+The runtime character is loaded from `mixamo_character_work.glb`. This is the combined Blender export containing the character mesh, the shared 65-bone Mixamo skeleton, and the animation actions.
 
-- `Idle` — standing / idle state.
+The original gameplay states retain their exact clip names and behavior:
+- `Idle` — standing / idle.
 - `Walk` — normal movement.
 - `Run` — faster movement.
 - `Jump` — jump action.
 
-The runtime maps these exact clips into the character AnimationTree state machine. Previous GLB models and animation assets are retained for rollback and comparison.
+Every animation clip embedded in the combined GLB is also registered as its own AnimationTree state. The state name is derived from the clip name with a `clip_` prefix. Scripts and HUD actions can trigger an exact source clip through `CharacterVisual.play_animation_clip(clip_name, lock_seconds)`.
 
-The procedural visual remains available as a fallback if the custom GLB, skeleton, AnimationPlayer, or required idle animation cannot be loaded. Snowball throwing continues to use the existing gameplay throw behavior; the four embedded clips are the locomotion/action set currently supplied by this GLB.
+The smoke tests validate the four required gameplay clips, check that the combined GLB contains at least 24 clips, and verify that each imported clip has a corresponding AnimationTree state. Visual playback, loop quality, foot sliding, and final action/button assignment still require an in-game Godot check.
 
+The procedural visual remains available as a fallback if the combined GLB, skeleton, AnimationPlayer, or required idle animation cannot be loaded.
