@@ -484,6 +484,18 @@ func _build_rigged_animation_tree() -> void:
 		rigged_animation_player = null
 		_show_procedural_meshes(self)
 		return
+	# Expose every imported FBX clip as a separately addressable state.
+	# Existing embedded Idle/Walk/Run/Jump remain the automatic locomotion states.
+	if rigged_animation_player.has_animation_library("external"):
+		var external_library := rigged_animation_player.get_animation_library("external")
+		for clip_key in external_library.get_animation_list():
+			var external_state := "fbx_" + String(clip_key)
+			if machine.has_node(external_state):
+				continue
+			var external_node := AnimationNodeAnimation.new()
+			external_node.animation = "external/" + String(clip_key)
+			machine.add_node(external_state, external_node)
+			rigged_states.append(external_state)
 	for from_state in rigged_states:
 		for to_state in rigged_states:
 			if from_state != to_state:
@@ -557,6 +569,17 @@ func _set_rigged_state(state_name: String) -> void:
 		return
 	rigged_current_state = state_name
 	rigged_playback.travel(state_name)
+
+
+func play_external_animation(file_name: String) -> bool:
+	# Pass the FBX filename without extension, e.g. "Running Slide".
+	var clip_key := file_name.get_basename().to_snake_case()
+	var state_name := "fbx_" + clip_key
+	if not rigged_states.has(state_name):
+		return false
+	rigged_action_lock = 0.8
+	_set_rigged_state(state_name)
+	return true
 
 
 func play_jump() -> void:
