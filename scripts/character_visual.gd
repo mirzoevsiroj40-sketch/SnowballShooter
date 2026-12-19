@@ -315,6 +315,7 @@ func _build_rigged_animation_tree() -> void:
 	var aliases := {
 		"idle": ["idle", "stand", "standing"],
 		"walk": ["walk", "walking"],
+		"run": ["run", "running", "sprint"],
 		"walk_backward": ["walk_backward", "walkbackward", "backward"],
 		"jump": ["jump", "jump_start"],
 		"fall": ["fall", "falling", "air"],
@@ -351,7 +352,7 @@ func _build_rigged_animation_tree() -> void:
 	# A rig without an idle clip cannot provide the required standing state.
 	# Keep the procedural character in that case; it has its own locomotion/idle motion.
 	if not resolved.has("idle"):
-		push_warning("KayKit Ranger has no idle/stand animation; using procedural character. Available clips: " + str(available_clips))
+		push_warning("Mixamo character has no idle/stand animation; using procedural character. Available clips: " + str(available_clips))
 		rigged_model.queue_free()
 		rigged_model = null
 		rigged_animation_player = null
@@ -372,7 +373,7 @@ func _build_rigged_animation_tree() -> void:
 		machine.add_node(state_name, anim_node)
 		rigged_states.append(state_name)
 	if rigged_states.is_empty():
-		push_warning("No supported animation names found in KayKit Ranger. Available clips: " + str(rigged_animation_player.get_animation_list()))
+		push_warning("No supported animation names found in Mixamo character. Available clips: " + str(rigged_animation_player.get_animation_list()))
 		rigged_model.queue_free()
 		rigged_model = null
 		rigged_animation_player = null
