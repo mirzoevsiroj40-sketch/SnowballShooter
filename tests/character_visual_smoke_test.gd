@@ -37,6 +37,19 @@ func _run_test() -> void:
 			_fail("Mixamo clip is empty or invalid: " + clip_name)
 			return
 
+	if not visual.rigged_animation_player.has_animation_library("external"):
+		_fail("External FBX AnimationLibrary was not attached.")
+		return
+	var external_library: AnimationLibrary = visual.rigged_animation_player.get_animation_library("external")
+	if external_library.get_animation_list().is_empty():
+		_fail("No external FBX clips were imported.")
+		return
+	for clip_key in external_library.get_animation_list():
+		var clip: Animation = external_library.get_animation(clip_key)
+		if clip == null or clip.length <= 0.0 or clip.get_track_count() <= 0:
+			_fail("Invalid external FBX clip: " + String(clip_key))
+			return
+
 	for required_state in ["idle", "walk", "run", "jump"]:
 		if not visual.rigged_states.has(required_state):
 			_fail("Missing runtime animation state: " + required_state)
@@ -62,6 +75,7 @@ func _run_test() -> void:
 	print("MIXAMO_FOUR_CLIPS_OK: Idle, Walk, Run, Jump")
 	print("MIXAMO_BONE_COUNT=", visual.rigged_target_skeleton.get_bone_count())
 	print("MIXAMO_ANIMATION_STATES=", visual.rigged_states)
+	print("EXTERNAL_FBX_CLIPS=", external_library.get_animation_list())
 	quit(0)
 
 
