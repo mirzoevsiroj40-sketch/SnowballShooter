@@ -366,6 +366,8 @@ func _build_rigged_animation_tree() -> void:
 		if resolved.has(state_name):
 			var loop_clip := rigged_animation_player.get_animation(resolved[state_name])
 			loop_clip.loop_mode = Animation.LOOP_LINEAR
+	if resolved.has("run"):
+		_scale_animation_duration(rigged_animation_player.get_animation(resolved["run"]), RUN_ANIMATION_SPEED)
 	_add_idle_leg_stance_tracks(rigged_animation_player.get_animation(resolved["idle"]))
 	var machine := AnimationNodeStateMachine.new()
 	for state_name in aliases:
@@ -373,16 +375,7 @@ func _build_rigged_animation_tree() -> void:
 			continue
 		var anim_node := AnimationNodeAnimation.new()
 		anim_node.animation = resolved[state_name]
-		if state_name == "run":
-			# AnimationNodeAnimation has no playback_speed property in Godot 4.
-			# Wrap it in a TimeScale node to slow only the Run clip.
-			machine.add_node("run_source", anim_node)
-			var run_time_scale := AnimationNodeTimeScale.new()
-			run_time_scale.scale = RUN_ANIMATION_SPEED
-			machine.add_node(state_name, run_time_scale)
-			machine.connect_node(state_name, "in", "run_source")
-		else:
-			machine.add_node(state_name, anim_node)
+		machine.add_node(state_name, anim_node)
 		rigged_states.append(state_name)
 	if rigged_states.is_empty():
 		push_warning("No supported animation names found in Mixamo character. Available clips: " + str(rigged_animation_player.get_animation_list()))
@@ -412,6 +405,16 @@ func _build_rigged_animation_tree() -> void:
 	rigged_playback.start(initial_state, true)
 	rigged_current_state = initial_state
 
+
+func _scale_animation_duration(animation: Animation, playback_speed: float) -> void:
+	if animation == null or playback_speed <= 0.0 or is_equal_approx(playback_speed, 1.0):
+		return
+	var time_multiplier := 1.0 / playback_speed
+	for track_index in range(animation.get_track_count()):
+		for key_index in range(animation.track_get_key_count(track_index)):
+			var key_time := animation.track_get_key_time(track_index, key_index)
+			animation.track_set_key_time(track_index, key_index, key_time * time_multiplier)
+	animation.length *= time_multiplier
 
 func _add_idle_leg_stance_tracks(animation: Animation) -> void:
 	if animation == null:
