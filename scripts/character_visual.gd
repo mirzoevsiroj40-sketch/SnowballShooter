@@ -385,9 +385,9 @@ func _import_breathing_idle_fbx() -> bool:
 		source_root.free()
 		return false
 	var source_clips: PackedStringArray = source_player.get_animation_list()
-	var source_clip_name := _resolve_animation_clip(source_clips, ["Breathing Idle", "Breathing_Idle"])
+	var source_clip_name := _resolve_animation_clip(source_clips, ["mixamo_com"])
 	if source_clip_name.is_empty():
-		push_warning("Breathing Idle FBX has no exact Breathing Idle clip: " + str(source_clips))
+		push_warning("Breathing Idle FBX does not expose its verified take mixamo_com: " + str(source_clips))
 		source_root.free()
 		return false
 	var source_animation := source_player.get_animation(source_clip_name)

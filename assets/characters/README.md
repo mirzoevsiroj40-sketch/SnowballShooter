@@ -10,7 +10,7 @@ The AnimationTree exposes these exact gameplay assignments:
 
 | Clip | Use |
 |---|---|
-| `Breathing Idle` | After at least 30 seconds of continuous running and 10 seconds fully stopped. Imported from `animations/Breathing Idle.fbx` because it is not embedded in the GLB. |
+| `Breathing Idle` | After at least 30 seconds of continuous running and 10 seconds fully stopped. Imported from `animations/Breathing Idle.fbx`; its verified FBX take is `mixamo.com`, exposed by Godot as `mixamo_com`, and explicitly registered as `external/breathing_idle`. |
 | `Climbing` | Traversing a suitable low obstacle after the dynamic climb button appears. |
 | `Happy Idle` | Random idle action after 3–7 seconds when health is full. |
 | `Idle (1)` | Ready stance immediately after movement stops. |
