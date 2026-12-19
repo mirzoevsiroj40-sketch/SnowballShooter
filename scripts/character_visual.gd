@@ -315,6 +315,7 @@ func _build_rigged_animation_tree() -> void:
 	var aliases := {
 		"idle": ["idle", "stand", "standing"],
 		"walk": ["walk", "walking"],
+		"run": ["run", "running", "sprint"],
 		"walk_backward": ["walk_backward", "walkbackward", "backward"],
 		"jump": ["jump", "jump_start"],
 		"fall": ["fall", "falling", "air"],
@@ -329,11 +330,11 @@ func _build_rigged_animation_tree() -> void:
 		# GLB importers often prefix clip names with an armature or scene path.
 		# Match the final clip token first, then use a conservative substring match.
 		for clip_name in available_clips:
-			var normalized := clip_name.to_lower().replace(" ", "_").replace("-", "_")
+			var normalized := clip_name.to_lower().replace(" ", "_").replace("-", "_").replace(":", "/")
 			var tokens := normalized.replace("|", "/").split("/")
 			var clip_token: String = tokens[tokens.size() - 1]
 			for alias_name in aliases[state_name]:
-				if clip_token == alias_name:
+				if clip_token == alias_name or clip_token.begins_with(alias_name + "_"):
 					resolved[state_name] = clip_name
 					break
 			if resolved.has(state_name):
@@ -350,8 +351,9 @@ func _build_rigged_animation_tree() -> void:
 				break
 	# A rig without an idle clip cannot provide the required standing state.
 	# Keep the procedural character in that case; it has its own locomotion/idle motion.
+	# The current GLB exports Idle, Walk, Run and Jump; Throw is not in this asset.
 	if not resolved.has("idle"):
-		push_warning("KayKit Ranger has no idle/stand animation; using procedural character. Available clips: " + str(available_clips))
+		push_warning("Mixamo character has no recognized Idle/Stand animation; using procedural character. Available clips: " + str(available_clips))
 		rigged_model.queue_free()
 		rigged_model = null
 		rigged_animation_player = null
@@ -372,7 +374,7 @@ func _build_rigged_animation_tree() -> void:
 		machine.add_node(state_name, anim_node)
 		rigged_states.append(state_name)
 	if rigged_states.is_empty():
-		push_warning("No supported animation names found in KayKit Ranger. Available clips: " + str(rigged_animation_player.get_animation_list()))
+		push_warning("No supported Mixamo animation names found. Available clips: " + str(rigged_animation_player.get_animation_list()))
 		rigged_model.queue_free()
 		rigged_model = null
 		rigged_animation_player = null
