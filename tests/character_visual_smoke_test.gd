@@ -32,7 +32,7 @@ func _run_test() -> void:
 		if not imported_clips.has(clip_name):
 			_fail("Missing required Mixamo clip: " + clip_name + "; available=" + str(imported_clips))
 			return
-		var animation := visual.rigged_animation_player.get_animation(clip_name)
+		var animation: Animation = visual.rigged_animation_player.get_animation(clip_name)
 		if animation == null or animation.length <= 0.0 or animation.get_track_count() <= 0:
 			_fail("Mixamo clip is empty or invalid: " + clip_name)
 			return
