@@ -1,32 +1,25 @@
 # Character Models and Animations
 
-## Active character: KayKit Ranger
+## Active character: Custom Mixamo winter character
 
-The runtime character is loaded from `kaykit-ranger-animated.glb`. It combines the KayKit Adventurers Ranger model with the Rig Medium animation set. The imported rig contains 23 joints and 16 animation clips.
+The runtime character is loaded from `mixamo_character_work 6.glb`. This is the custom Blender export containing the winter character mesh, its Mixamo-compatible skeleton, separated clothing meshes and the animation actions exported with the model.
 
-Gameplay states are mapped to the available clips:
+The runtime loads this GLB directly. It no longer uses the old separate `Standard Run (1).fbx` retarget source.
 
-- `Idle` → `Idle_A`
-- `Walk` → `Walking_A`
-- `Run` → `Running_A`
-- `Jump` → `Jump_Start`
-- `Land` → `Jump_Land`
-- `Throw` → `Throw`
-- `Hit Reaction` → `Hit_A`
-- `Death` → `Death_A`
+Gameplay animation states are resolved from animation names embedded in the GLB:
 
-The KayKit set does not provide a dedicated backward-walk or fall-loop clip. While airborne, the controller therefore keeps the jump animation active until the landing transition. The state-machine cross-fade is longer than the previous Mannequin setup to reduce abrupt pose changes.
+- `Idle` → idle
+- `Walk` → walk
+- `Run` → run
+- `Jump` → jump
+- `Fall` → fall (when present)
+- `Land` → land (when present)
+- `Throw` / `Shoot` → throw (when present)
+- `Hit` → hit (when present)
+- `Death` → defeat (when present)
 
-The procedural character and previous GLB models are retained for fallback and rollback. Bot/player tinting is applied to duplicated imported materials so each character can retain a distinct team color.
-
-## Source assets
-
-- KayKit Adventurers 2.0 FREE — Ranger character.
-- KayKit Character Animations 1.1 — Rig Medium animation set.
-
-Refer to the license/readme files included with the original KayKit downloads for the applicable redistribution and attribution terms.
+The controller falls back to its procedural visual if the model cannot be loaded or has no usable idle animation. Optional gameplay states remain optional until their corresponding clips are included in the GLB.
 
 ## Previous character assets
 
-- `mannequin-man.glb` — previous rigged character.
-- `kenney-character-animated.glb` and the individual Kenney animation assets — retained for reference and rollback.
+Previous models and animation assets are intentionally retained for rollback and comparison. Do not delete them until the new character has been tested in the running game.
