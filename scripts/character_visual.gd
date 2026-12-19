@@ -659,13 +659,14 @@ func set_player_locomotion(clip_name: String, speed_ratio: float, delta: float) 
 	rigged_action_lock = maxf(0.0, rigged_action_lock - delta)
 	if rigged_action_lock > 0.0:
 		return
-	var state_name := String(assigned_clip_states.get(clip_name, ""))
+	var state_name := ""
+	match clip_name:
+		"Idle": state_name = "idle"
+		"Walk", "Walking": state_name = "walk"
+		"Run": state_name = "run"
+		"Jump": state_name = "jump"
 	if state_name.is_empty():
-		match clip_name:
-			"Idle": state_name = "idle"
-			"Walk", "Walking": state_name = "walk"
-			"Run": state_name = "run"
-			"Jump": state_name = "jump"
+		state_name = String(assigned_clip_states.get(clip_name, ""))
 	if state_name.is_empty() or not rigged_states.has(state_name):
 		state_name = "run" if speed_ratio > RUN_ENTER_THRESHOLD else "walk" if speed_ratio > 0.08 else "idle"
 	if rigged_states.has(state_name):

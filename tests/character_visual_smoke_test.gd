@@ -77,16 +77,16 @@ func _run_test() -> void:
 		_fail("Legacy idle state did not activate.")
 		return
 	visual.set_player_locomotion("Walking", 0.3, 0.016)
-	if visual.rigged_current_state != visual.assigned_clip_states["Walking"]:
-		_fail("Normal walking did not select Walking.fbx.")
+	if visual.rigged_current_state != "walk":
+		_fail("Normal walking did not select the legacy Walking.fbx state.")
 		return
 	visual.set_player_locomotion("Slow Run", 0.6, 0.016)
 	if visual.rigged_current_state != visual.assigned_clip_states["Slow Run"]:
 		_fail("Medium movement did not select Slow Run.fbx.")
 		return
 	visual.set_player_locomotion("Run", 1.0, 0.016)
-	if visual.rigged_current_state != visual.assigned_clip_states["Run"]:
-		_fail("Fast movement did not select Run.")
+	if visual.rigged_current_state != "run":
+		_fail("Fast movement did not select the legacy Run state.")
 		return
 	visual.set_player_locomotion("Sneak Walk", 0.2, 0.016)
 	if visual.rigged_current_state != visual.assigned_clip_states["Sneak Walk"]:
