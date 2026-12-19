@@ -2,24 +2,14 @@
 
 ## Active character: Custom Mixamo winter character
 
-The runtime character is loaded from `mixamo_character_work 6.glb`. This is the custom Blender export containing the winter character mesh, its Mixamo-compatible skeleton, separated clothing meshes and the animation actions exported with the model.
+The runtime character is loaded from `mixamo_character_work 6.glb`. The GLB contains the winter character mesh, its Mixamo skeleton (65 joints), and four embedded animation clips:
 
-The runtime loads this GLB directly. It no longer uses the old separate `Standard Run (1).fbx` retarget source.
+- `Idle` — standing / idle state.
+- `Walk` — normal movement.
+- `Run` — faster movement.
+- `Jump` — jump action.
 
-Gameplay animation states are resolved from animation names embedded in the GLB:
+The runtime maps these exact clips into the character AnimationTree state machine. Previous GLB models and animation assets are retained for rollback and comparison.
 
-- `Idle` → idle
-- `Walk` → walk
-- `Run` → run
-- `Jump` → jump
-- `Fall` → fall (when present)
-- `Land` → land (when present)
-- `Throw` / `Shoot` → throw (when present)
-- `Hit` → hit (when present)
-- `Death` → defeat (when present)
+The procedural visual remains available as a fallback if the custom GLB, skeleton, AnimationPlayer, or required idle animation cannot be loaded. Snowball throwing continues to use the existing gameplay throw behavior; the four embedded clips are the locomotion/action set currently supplied by this GLB.
 
-The controller falls back to its procedural visual if the model cannot be loaded or has no usable idle animation. Optional gameplay states remain optional until their corresponding clips are included in the GLB.
-
-## Previous character assets
-
-Previous models and animation assets are intentionally retained for rollback and comparison. Do not delete them until the new character has been tested in the running game.

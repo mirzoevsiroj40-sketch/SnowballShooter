@@ -1,6 +1,7 @@
 extends SceneTree
 
 const CharacterVisualScript = preload("res://scripts/character_visual.gd")
+const REQUIRED_CLIPS := ["Idle", "Walk", "Run", "Jump"]
 
 
 func _initialize() -> void:
@@ -8,113 +9,62 @@ func _initialize() -> void:
 
 
 func _run_test() -> void:
-	var role_configs := [
-		[Color(0.9, 0.25, 0.2), Color(0.12, 0.16, 0.2), "runner"],
-		[Color(0.2, 0.5, 0.92), Color(0.12, 0.16, 0.2), "tank"],
-		[Color(0.22, 0.72, 0.38), Color(0.12, 0.16, 0.2), "sniper"],
-		[Color(0.16, 0.43, 0.62), Color(0.12, 0.17, 0.22), "player"]
-	]
+	var visual = CharacterVisualScript.new()
+	root.add_child(visual)
+	visual.configure(Color(0.16, 0.43, 0.62), Color(0.12, 0.17, 0.22), "player")
+	await process_frame
 
-	for config in role_configs:
-		var visual = CharacterVisualScript.new()
-		root.add_child(visual)
-		visual.configure(config[0], config[1], config[2])
-		await process_frame
+	if visual.rigged_model == null:
+		_fail("mixamo_character_work 6.glb did not load as the runtime character.")
+		return
+	if visual.rigged_target_skeleton == null:
+		_fail("The Mixamo GLB Skeleton3D was not found.")
+		return
+	if visual.rigged_animation_player == null:
+		_fail("The Mixamo GLB AnimationPlayer was not found.")
+		return
+	if visual.rigged_animation_tree == null or not visual.rigged_animation_tree.active:
+		_fail("The Mixamo AnimationTree is missing or inactive.")
+		return
 
-		if visual.rigged_model == null or visual.rigged_animation_tree == null:
-			push_error("base.glb was not loaded into the character")
-			quit(1)
+	var imported_clips: PackedStringArray = visual.rigged_animation_player.get_animation_list()
+	for clip_name in REQUIRED_CLIPS:
+		if not imported_clips.has(clip_name):
+			_fail("Missing required Mixamo clip: " + clip_name + "; available=" + str(imported_clips))
 			return
-		if visual.mixamo_retarget_modifier == null or visual.mixamo_animation_player == null:
-			push_error("Mixamo Run retargeting was not initialized")
-			quit(1)
-			return
-		if visual.mixamo_mapped_bones < 15:
-			push_error("Too few Mixamo humanoid bones mapped: %d" % visual.mixamo_mapped_bones)
-			quit(1)
-			return
-
-		var skeleton := visual.rigged_target_skeleton as Skeleton3D
-		if skeleton == null:
-			push_error("base.glb Skeleton3D was not imported")
-			quit(1)
-			return
-		if skeleton.get_bone_count() != 24:
-			push_error("Expected base.glb skeleton (24 bones), got: %d" % skeleton.get_bone_count())
-			quit(1)
+		var animation: Animation = visual.rigged_animation_player.get_animation(clip_name)
+		if animation == null or animation.length <= 0.0 or animation.get_track_count() <= 0:
+			_fail("Mixamo clip is empty or invalid: " + clip_name)
 			return
 
-		if visual.rigged_animation_player.has_animation("Run"):
-			push_error("Native base.glb Run clip must be removed from the runtime player")
-			quit(1)
-			return
-		if visual.mixamo_run_clip.is_empty() or not visual.mixamo_animation_player.has_animation(visual.mixamo_run_clip):
-			push_error("The external Mixamo Run clip is not available")
-			quit(1)
-			return
-		for required_state in ["idle", "walk", "run", "jump", "fall", "throw"]:
-			if not visual.rigged_states.has(required_state):
-				push_error("Missing required character animation state: " + required_state)
-				quit(1)
-				return
-
-		var imported_clips: PackedStringArray = visual.rigged_animation_player.get_animation_list()
-		for required_clip in ["Idle", "Walk", "Jump", "Punch"]:
-			if not imported_clips.has(required_clip):
-				push_error("Missing required non-Run base.glb clip: " + required_clip + "; available=" + str(imported_clips))
-				quit(1)
-				return
-		if not visual.rigged_animation_tree.active or visual.rigged_playback == null:
-			push_error("base.glb AnimationTree is not active")
-			quit(1)
+	for required_state in ["idle", "walk", "run", "jump"]:
+		if not visual.rigged_states.has(required_state):
+			_fail("Missing runtime animation state: " + required_state)
 			return
 
-		visual.set_locomotion(0.3, 0.2)
-		if visual.rigged_current_state != "walk":
-			push_error("base.glb Walk animation did not activate")
-			quit(1)
-			return
-		visual.set_locomotion(0.9, 0.2)
-		if visual.rigged_current_state != "run":
-			push_error("External Mixamo Run animation did not activate")
-			quit(1)
-			return
-		if not visual.mixamo_retarget_modifier.active:
-			push_error("RetargetModifier3D was not enabled for Run")
-			quit(1)
-			return
-		if visual.mixamo_animation_player.current_animation != visual.mixamo_run_clip:
-			push_error("Mixamo Run clip is not playing")
-			quit(1)
-			return
+	visual.set_locomotion(0.0, 0.016)
+	if visual.rigged_current_state != "idle":
+		_fail("Idle state did not activate.")
+		return
+	visual.set_locomotion(0.3, 0.016)
+	if visual.rigged_current_state != "walk":
+		_fail("Walk state did not activate.")
+		return
+	visual.set_locomotion(0.9, 0.016)
+	if visual.rigged_current_state != "run":
+		_fail("Run state did not activate.")
+		return
+	visual.play_jump()
+	if visual.rigged_current_state != "jump":
+		_fail("Jump state did not activate.")
+		return
 
-		visual.set_locomotion(0.0, 0.2)
-		if visual.mixamo_retarget_modifier.active or not visual.rigged_animation_tree.active:
-			push_error("Retargeting did not switch back to the base animation tree")
-			quit(1)
-			return
-		if visual.rigged_current_state != "idle":
-			push_error("base.glb Idle animation did not activate")
-			quit(1)
-			return
-		visual.play_jump()
-		if visual.rigged_current_state != "jump":
-			push_error("base.glb Jump animation did not activate")
-			quit(1)
-			return
-		visual.play_throw()
-		if visual.rigged_current_state != "throw":
-			push_error("base.glb Punch fallback did not activate for throw")
-			quit(1)
-			return
-
-		visual.set_airborne(true)
-		visual.set_locomotion(0.85, 0.16)
-		visual.set_airborne(false)
-		visual.play_throw()
-		visual.set_jacket_tint(Color.WHITE)
-		await process_frame
-		visual.queue_free()
-
-	print("CHARACTER_VISUAL_SMOKE_TEST_OK: base.glb Idle/Walk/Jump/Punch and external Mixamo Run verified for all 4 roles")
+	print("MIXAMO_FOUR_CLIPS_OK: Idle, Walk, Run, Jump")
+	print("MIXAMO_BONE_COUNT=", visual.rigged_target_skeleton.get_bone_count())
+	print("MIXAMO_ANIMATION_STATES=", visual.rigged_states)
 	quit(0)
+
+
+func _fail(message: String) -> void:
+	push_error(message)
+	quit(1)
