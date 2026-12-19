@@ -226,6 +226,64 @@ func _run_test() -> void:
 		if player.is_on_floor():
 			break
 
+	var drop_high_body := StaticBody3D.new()
+	var drop_high_collision := CollisionShape3D.new()
+	var drop_high_shape := BoxShape3D.new()
+	drop_high_shape.size = Vector3(4.0, 1.0, 4.0)
+	drop_high_collision.shape = drop_high_shape
+	drop_high_body.add_child(drop_high_collision)
+	drop_high_body.position = Vector3(60.0, -0.5, 0.0)
+	scene.add_child(drop_high_body)
+
+	var drop_lower_body := StaticBody3D.new()
+	var drop_lower_collision := CollisionShape3D.new()
+	var drop_lower_shape := BoxShape3D.new()
+	drop_lower_shape.size = Vector3(4.0, 1.0, 4.0)
+	drop_lower_collision.shape = drop_lower_shape
+	drop_lower_body.add_child(drop_lower_collision)
+	drop_lower_body.position = Vector3(60.0, -1.5, -4.0)
+	scene.add_child(drop_lower_body)
+
+	player.global_position = Vector3(60.0, 0.0, -1.3)
+	player.velocity = Vector3.ZERO
+	for frame_index in range(120):
+		await physics_frame
+		if player.is_on_floor():
+			break
+	if not player.is_on_floor():
+		_fail("Player did not settle on the automatic-drop test platform.")
+		return
+	player.call("_try_automatic_drop", Vector3.FORWARD)
+	if not bool(player.get("auto_drop_active")) or String(player.get("jump_animation_name")) != "Jumping Down":
+		_fail("A safe low ledge did not start the low drop animation.")
+		return
+	if String(visual.get("rigged_current_state")) != String(assigned_states.get("Jumping Down", "")):
+		_fail("The low drop did not activate its assigned AnimationTree state.")
+		return
+	player.call("_on_landed")
+	for frame_index in range(240):
+		if not bool(visual.call("is_animation_action_locked")):
+			break
+		await physics_frame
+	drop_lower_body.position.y = -2.5
+	await physics_frame
+	player.call("_try_automatic_drop", Vector3.FORWARD)
+	if not bool(player.get("auto_drop_active")) or String(player.get("jump_animation_name")) != "Jumping Down (1)":
+		_fail("A safe high ledge did not start the high drop animation.")
+		return
+	if String(visual.get("rigged_current_state")) != String(assigned_states.get("Jumping Down (1)", "")):
+		_fail("The high drop did not activate its assigned AnimationTree state.")
+		return
+	player.call("_on_landed")
+	drop_high_body.queue_free()
+	drop_lower_body.queue_free()
+	player.global_position = Vector3(0.0, 0.0, 7.0)
+	player.velocity = Vector3.ZERO
+	for frame_index in range(120):
+		await physics_frame
+		if player.is_on_floor():
+			break
+
 	player.velocity = Vector3.ZERO
 	for frame_index in range(90):
 		await physics_frame
@@ -290,10 +348,26 @@ func _run_test() -> void:
 		_fail("Long jump did not activate its assigned AnimationTree state.")
 		return
 	player.call("end_jump_input")
+	for frame_index in range(180):
+		if player.is_on_floor() and not bool(visual.call("is_animation_action_locked")):
+			break
+		await physics_frame
+
+	var ammo_before_throw := int(player.get("snowballs"))
+	var scene_children_before_throw := scene.get_child_count()
+	player.call("throw_snowball")
+	if int(player.get("snowballs")) != ammo_before_throw - 1:
+		_fail("Throwing a snowball did not consume one snowball.")
+		return
+	if scene.get_child_count() <= scene_children_before_throw:
+		_fail("Throwing a snowball did not spawn a projectile.")
+		return
 
 	print("PLAYER_CONTROL_SIGNALS_OK")
 	print("PLAYER_CROUCH_COLLIDER_OK")
 	print("PLAYER_STRONG_HIT_DIRECTION_OK")
+	print("PLAYER_AUTOMATIC_DROPS_OK")
+	print("PLAYER_THROW_MECHANIC_OK")
 	print("PLAYER_JUMP_VARIANTS_OK")
 	quit(0)
 

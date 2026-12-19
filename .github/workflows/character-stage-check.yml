@@ -86,6 +86,8 @@ jobs:
         run: |
           set -euo pipefail
           godot --headless --path . --script res://tests/player_controls_smoke_test.gd 2>&1 | tee player-controls.log
+          grep -q 'PLAYER_AUTOMATIC_DROPS_OK' player-controls.log
+          grep -q 'PLAYER_THROW_MECHANIC_OK' player-controls.log
           grep -q 'PLAYER_JUMP_VARIANTS_OK' player-controls.log
           if grep -E 'SCRIPT ERROR:|Parse Error:|ERROR:' player-controls.log; then
             echo "Player controls smoke test reported an error."

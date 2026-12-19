@@ -35,4 +35,4 @@ The AnimationTree exposes these exact gameplay assignments:
 
 ## Validation
 
-GitHub Actions checks the embedded clip inventory, all 19 requested assignments plus the required fast `Run` clip, the explicit typo alias, preserved unassigned clips, AnimationTree state changes, control signal wiring, crouch collider size, jump variants, and directional strong-hit reaction. Headless checks do not replace a visual in-game review of retarget quality, root motion, mobile button placement, or collision behavior in varied level geometry.
+GitHub Actions checks all 24 embedded clips, the 19 requested assignments plus `Run`, exact aliases, preserved unassigned clips, AnimationTree playback nodes, mobile control wiring, crouch and slide colliders, quick-run obstacle and ledge safety, cover climbing, low and high automatic drops, uphill/downhill slope classification, jump variants, snowball throwing, and directional strong-hit reaction. Headless checks do not replace a visual in-game review of retarget quality, root motion, mobile button placement, or collision behavior in varied level geometry.
