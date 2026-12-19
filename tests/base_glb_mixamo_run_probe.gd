@@ -14,7 +14,7 @@ func _run_probe() -> void:
 	await process_frame
 
 	if visual.rigged_model == null or visual.rigged_target_skeleton == null:
-		_fail("The custom Mixamo character or its skeleton did not load.")
+		_fail("The combined Mixamo character or its skeleton did not load.")
 		return
 	if visual.rigged_animation_player == null:
 		_fail("The custom Mixamo AnimationPlayer did not load.")
@@ -23,10 +23,20 @@ func _run_probe() -> void:
 		if not visual.rigged_animation_player.has_animation(clip_name):
 			_fail("Required Mixamo animation is missing: " + clip_name)
 			return
+	var clips := visual.rigged_animation_player.get_animation_list()
+	if clips.size() < 24:
+		_fail("Combined GLB has fewer than 24 clips: " + str(clips))
+		return
+	var clip_states: Dictionary = visual.get_meta("animation_clip_states", {})
+	for clip_name in clips:
+		if not clip_states.has(String(clip_name)):
+			_fail("Clip missing AnimationTree state: " + String(clip_name))
+			return
 	if not visual.rigged_states.has("run"):
 		_fail("The Mixamo Run state is not mapped.")
 		return
 
+	print("MIXAMO_ALL_CLIPS_OK=", clips.size())
 	print("MIXAMO_FOUR_CLIPS_OK: Idle, Walk, Run, Jump")
 	print("MIXAMO_BONE_COUNT=", visual.rigged_target_skeleton.get_bone_count())
 	quit(0)
