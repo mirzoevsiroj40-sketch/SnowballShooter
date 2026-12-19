@@ -9,7 +9,7 @@ const RUN_ENTER_THRESHOLD := 0.78
 const RUN_EXIT_THRESHOLD := 0.70
 const THROW_ANGLE := 1.05
 const RUN_BOB_HEIGHT := 0.045
-const MIXAMO_CHARACTER_PATH := "res://assets/characters/mixamo_character_work 6.glb"
+const MIXAMO_CHARACTER_PATH := "res://assets/characters/mixamo_character_work.glb"
 
 var left_arm: Node3D
 var right_arm: Node3D
@@ -390,6 +390,23 @@ func _build_rigged_animation_tree() -> void:
 				var transition := AnimationNodeStateMachineTransition.new()
 				transition.xfade_time = 0.20
 				machine.add_transition(from_state, to_state, transition)
+	# Keep every clip in the imported GLB independently addressable.
+	# Gameplay locomotion continues to use the stable idle/walk/run/jump states.
+	var clip_state_by_name: Dictionary = {}
+	for clip_name in available_clips:
+		var clip_slug := String(clip_name).to_snake_case().replace("/", "_")
+		var clip_state := "clip_" + clip_slug
+		var suffix := 2
+		while machine.has_node(clip_state):
+			clip_state = "clip_" + clip_slug + "_" + str(suffix)
+			suffix += 1
+		var clip_node := AnimationNodeAnimation.new()
+		clip_node.animation = clip_name
+		machine.add_node(clip_state, clip_node)
+		clip_state_by_name[String(clip_name)] = clip_state
+		rigged_states.append(clip_state)
+	# Store original clip-name -> state mapping for buttons and scripted actions.
+	set_meta("animation_clip_states", clip_state_by_name)
 	var initial_state := "idle" if rigged_states.has("idle") else rigged_states[0]
 	var start_transition := AnimationNodeStateMachineTransition.new()
 	start_transition.xfade_time = 0.0
@@ -457,6 +474,17 @@ func _set_rigged_state(state_name: String) -> void:
 		return
 	rigged_current_state = state_name
 	rigged_playback.travel(state_name)
+
+
+func play_animation_clip(clip_name: String, lock_seconds: float = 0.6) -> bool:
+	# Plays an exact imported GLB clip name, e.g. "Running Slide".
+	var clip_states: Dictionary = get_meta("animation_clip_states", {})
+	if not clip_states.has(clip_name):
+		return false
+	var state_name: String = clip_states[clip_name]
+	rigged_action_lock = maxf(lock_seconds, 0.0)
+	_set_rigged_state(state_name)
+	return true
 
 
 func play_jump() -> void:
