@@ -20,7 +20,7 @@ jobs:
           ref: ${{ github.head_ref || github.ref }}
 
       - name: Build and commit the embedded Kenney animation GLB
-        if: github.event_name == 'pull_request'
+        if: github.event_name == 'pull_request' && hashFiles('assets/characters/character-medium.glb') != ''
         shell: bash
         env:
           PR_BRANCH: ${{ github.head_ref }}
