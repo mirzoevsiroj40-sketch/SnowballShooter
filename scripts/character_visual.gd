@@ -315,6 +315,7 @@ func _build_rigged_animation_tree() -> void:
 	var aliases := {
 		"idle": ["idle", "stand", "standing"],
 		"walk": ["walk", "walking"],
+		"run": ["run", "running", "sprint"],
 		"walk_backward": ["walk_backward", "walkbackward", "backward"],
 		"jump": ["jump", "jump_start"],
 		"fall": ["fall", "falling", "air"],
@@ -348,15 +349,16 @@ func _build_rigged_animation_tree() -> void:
 					break
 			if resolved.has(state_name):
 				break
-	# A rig without an idle clip cannot provide the required standing state.
-	# Keep the procedural character in that case; it has its own locomotion/idle motion.
-	if not resolved.has("idle"):
-		push_warning("KayKit Ranger has no idle/stand animation; using procedural character. Available clips: " + str(available_clips))
-		rigged_model.queue_free()
-		rigged_model = null
-		rigged_animation_player = null
-		_show_procedural_meshes(self)
+	# Keep the imported character visible if Blender renamed the Idle action.
+	# Use the first clip as a temporary idle fallback and log exact names for mapping.
+	if not resolved.has("idle") and not available_clips.is_empty():
+		push_warning("Mixamo GLB has no clip matching Idle. Using first clip as idle fallback. Available clips: " + str(available_clips))
+		resolved["idle"] = available_clips[0]
+	elif available_clips.is_empty():
+		push_warning("Mixamo GLB contains no animation clips.")
 		return
+	print("Mixamo GLB animation clips: ", available_clips)
+	print("Mixamo GLB resolved animation states: ", resolved)
 	# Locomotion clips must loop; imported GLB clips may default to one-shot.
 	for state_name in ["idle", "walk", "run"]:
 		if resolved.has(state_name):
@@ -372,7 +374,7 @@ func _build_rigged_animation_tree() -> void:
 		machine.add_node(state_name, anim_node)
 		rigged_states.append(state_name)
 	if rigged_states.is_empty():
-		push_warning("No supported animation names found in KayKit Ranger. Available clips: " + str(rigged_animation_player.get_animation_list()))
+		push_warning("No supported animation names found in Mixamo character. Available clips: " + str(rigged_animation_player.get_animation_list()))
 		rigged_model.queue_free()
 		rigged_model = null
 		rigged_animation_player = null
@@ -490,7 +492,11 @@ func set_locomotion(speed_ratio: float, delta: float) -> void:
 				# Keep the jump pose active until the landing transition fires.
 				return
 		if not rigged_states.has(next_state):
-			next_state = "idle" if rigged_states.has("idle") else rigged_states[0]
+			# Use Walk when Run is absent; never freeze a moving character in Idle.
+			if next_state == "run" and rigged_states.has("walk"):
+				next_state = "walk"
+			else:
+				next_state = "idle" if rigged_states.has("idle") else rigged_states[0]
 		_set_rigged_state(next_state)
 		return
 	locomotion_amount = move_toward(locomotion_amount, clampf(speed_ratio, 0.0, 1.0), delta * 5.5)
