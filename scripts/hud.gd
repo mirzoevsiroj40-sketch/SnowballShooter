@@ -77,7 +77,7 @@ func _ready() -> void:
 
 	quick_run_button = _make_button(
 		"БЕГ",
-		Vector2(18, -238),
+		Vector2(18, -302),
 		Vector2(144, 54),
 		Control.PRESET_BOTTOM_LEFT
 	)

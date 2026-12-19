@@ -704,9 +704,14 @@ func _is_moving_up_stairs(direction: Vector3) -> bool:
 		return false
 	if Vector2(velocity.x, velocity.z).length() < 0.2:
 		return false
-	var floor_angle: float = get_floor_normal().angle_to(Vector3.UP)
+	var floor_normal: Vector3 = get_floor_normal()
+	var floor_angle: float = floor_normal.angle_to(Vector3.UP)
 	if floor_angle > deg_to_rad(2.0) and floor_angle < floor_max_angle:
-		return velocity.dot(direction) > 0.2
+		var slope_direction := Vector3(floor_normal.x, 0.0, floor_normal.z)
+		return (
+			slope_direction.dot(direction.normalized()) < -0.1
+			and velocity.dot(direction) > 0.2
+		)
 
 	var space := get_world_3d().direct_space_state
 	var previous_height := global_position.y - 0.05

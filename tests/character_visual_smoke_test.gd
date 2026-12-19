@@ -54,7 +54,15 @@ func _run_test() -> void:
 			_fail("AnimationTree rejected assigned clip: " + clip_name)
 			return
 		if visual.rigged_current_state != visual.assigned_clip_states[clip_name]:
-			_fail("AnimationTree did not enter assigned state: " + clip_name)
+			_fail("AnimationTree did not request assigned state: " + clip_name)
+			return
+		var expected_state := String(visual.assigned_clip_states[clip_name])
+		for frame_index in range(30):
+			await process_frame
+			if visual.rigged_playback.get_current_node() == expected_state:
+				break
+		if visual.rigged_playback.get_current_node() != expected_state:
+			_fail("AnimationTree playback did not reach assigned node: " + clip_name)
 			return
 
 	for clip_name in PRESERVED_UNASSIGNED_CLIPS:

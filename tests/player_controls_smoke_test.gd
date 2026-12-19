@@ -42,6 +42,10 @@ func _run_test() -> void:
 			return
 
 	var climb_button := hud.get("climb_button") as Button
+	var quick_run_button := hud.get("quick_run_button") as Button
+	if quick_run_button.get_global_rect().intersects(climb_button.get_global_rect()):
+		_fail("The quick-run and dynamic climb buttons overlap.")
+		return
 	if climb_button.visible:
 		_fail("Climb button should start hidden away from obstacles.")
 		return
@@ -128,6 +132,27 @@ func _run_test() -> void:
 	if bool(player.get("auto_run")):
 		_fail("Automatic running continued into a cover obstacle.")
 		return
+	if not climb_button.visible:
+		_fail("The dynamic climb button did not appear at a suitable cover obstacle.")
+		return
+	player.call("try_climb")
+	if not bool(player.get("is_climbing")):
+		_fail("The player could not start the climb over the detected cover obstacle.")
+		return
+	var climbing_state := String(assigned_states.get("Climbing", ""))
+	if String(visual.get("rigged_current_state")) != climbing_state:
+		_fail("Climbing did not activate its assigned AnimationTree state.")
+		return
+	for frame_index in range(240):
+		await physics_frame
+		if not bool(player.get("is_climbing")):
+			break
+	if bool(player.get("is_climbing")):
+		_fail("The cover climb did not finish.")
+		return
+	if player.global_position.z > -2.75:
+		_fail("The climb did not move the player beyond the cover obstacle.")
+		return
 
 	var ledge_body := StaticBody3D.new()
 	var ledge_shape := CollisionShape3D.new()
@@ -159,6 +184,43 @@ func _run_test() -> void:
 	player.global_position = Vector3(0.0, 0.0, 7.0)
 	player.velocity = Vector3.ZERO
 	player.call("set_quick_run_enabled", false)
+	for frame_index in range(120):
+		await physics_frame
+		if player.is_on_floor():
+			break
+
+	var ramp_body := StaticBody3D.new()
+	var ramp_collision := CollisionShape3D.new()
+	var ramp_shape := BoxShape3D.new()
+	ramp_shape.size = Vector3(6.0, 0.2, 4.0)
+	ramp_collision.shape = ramp_shape
+	ramp_body.add_child(ramp_collision)
+	ramp_body.position = Vector3(50.0, 0.0, 0.0)
+	ramp_body.rotation.z = deg_to_rad(15.0)
+	scene.add_child(ramp_body)
+	player.global_position = Vector3(48.0, -0.43, 0.0)
+	player.velocity = Vector3.ZERO
+	for frame_index in range(120):
+		await physics_frame
+		if player.is_on_floor():
+			break
+	if not player.is_on_floor():
+		_fail("Player did not settle on the temporary stair ramp.")
+		return
+	player.velocity = Vector3.RIGHT
+	if not bool(player.call("_is_moving_up_stairs", Vector3.RIGHT)):
+		_fail("Ascending a walkable ramp did not select the stairs movement path.")
+		return
+	if String(player.call("_select_locomotion_clip", true, true, 1.0, true)) != "Running Up Stairs":
+		_fail("Ascending stairs did not select Running Up Stairs.")
+		return
+	player.velocity = Vector3.LEFT
+	if bool(player.call("_is_moving_up_stairs", Vector3.LEFT)):
+		_fail("Descending a walkable ramp incorrectly selected Running Up Stairs.")
+		return
+	ramp_body.queue_free()
+	player.global_position = Vector3(0.0, 0.0, 7.0)
+	player.velocity = Vector3.ZERO
 	for frame_index in range(120):
 		await physics_frame
 		if player.is_on_floor():
