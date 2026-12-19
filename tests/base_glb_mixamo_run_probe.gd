@@ -1,6 +1,7 @@
 extends SceneTree
 
 const CharacterVisualScript = preload("res://scripts/character_visual.gd")
+const REQUIRED_STATES := ["idle", "walk", "run", "jump"]
 
 
 func _initialize() -> void:
@@ -14,36 +15,46 @@ func _run_probe() -> void:
 	await process_frame
 
 	if visual.rigged_model == null:
-		_fail("The base.glb character did not load.")
+		_fail("The Mixamo GLB character did not load.")
 		return
-	if visual.mixamo_animation_player == null:
-		_fail("The Mixamo FBX AnimationPlayer did not load.")
+	if visual.rigged_target_skeleton == null:
+		_fail("The Mixamo GLB Skeleton3D did not load.")
 		return
-	if visual.mixamo_retarget_modifier == null:
-		_fail("The Mixamo RetargetModifier3D was not created.")
+	if visual.rigged_animation_player == null:
+		_fail("The Mixamo GLB AnimationPlayer did not load.")
 		return
-	if visual.mixamo_mapped_bones < 15:
-		_fail("Insufficient humanoid bone mapping: " + str(visual.mixamo_mapped_bones))
-		return
-	if visual.rigged_animation_player.has_animation("Run"):
-		_fail("The native base.glb Run clip is still present in the runtime AnimationPlayer.")
-		return
-	if visual.mixamo_run_clip.is_empty():
-		_fail("No Run clip was identified in the Mixamo FBX.")
+	if visual.rigged_animation_tree == null or visual.rigged_playback == null:
+		_fail("The Mixamo AnimationTree state machine did not initialize.")
 		return
 
-	var source_skeleton := visual.mixamo_source_skeleton as Skeleton3D
-	var target_skeleton := visual.rigged_target_skeleton as Skeleton3D
-	if source_skeleton == null or target_skeleton == null:
-		_fail("Source or target Skeleton3D is missing after setup.")
-		return
+	var available_clips := visual.rigged_animation_player.get_animation_list()
+	print("MIXAMO_AVAILABLE_CLIPS=", available_clips)
+	for state_name in REQUIRED_STATES:
+		if not visual.rigged_states.has(state_name):
+			_fail("Required Mixamo animation state is missing: " + state_name + ". Resolved states: " + str(visual.rigged_states))
+			return
+		var state_node := (visual.rigged_animation_tree.tree_root as AnimationNodeStateMachine).get_node(state_name) as AnimationNodeAnimation
+		if state_node == null:
+			_fail("AnimationTree node is missing for state: " + state_name)
+			return
+		var animation := visual.rigged_animation_player.get_animation(state_node.animation)
+		if animation == null or animation.length <= 0.0 or animation.get_track_count() == 0:
+			_fail("Animation clip is empty or invalid for state: " + state_name)
+			return
+		print("MIXAMO_STATE=", state_name, " CLIP=", state_node.animation, " TRACKS=", animation.get_track_count())
 
-	print("BASE_GLB_BONE_COUNT=", target_skeleton.get_bone_count())
-	print("MIXAMO_FBX_BONE_COUNT=", source_skeleton.get_bone_count())
-	print("MIXAMO_MAPPED_HUMANOID_BONES=", visual.mixamo_mapped_bones)
-	print("MIXAMO_RUN_CLIP=", visual.mixamo_run_clip)
-	print("BASE_GLB_NATIVE_RUN_REMOVED=true")
-	print("RETARGET_PROBE_COMPLETE: external Mixamo Run is wired to base.glb through RetargetModifier3D.")
+	for state_name in REQUIRED_STATES:
+		visual._set_rigged_state(state_name)
+		await process_frame
+		if visual.rigged_current_state != state_name:
+			_fail("Could not activate animation state: " + state_name)
+			return
+
+	print("MIXAMO_CHARACTER_LOADED=true")
+	print("MIXAMO_SKELETON_BONES=", visual.rigged_target_skeleton.get_bone_count())
+	print("MIXAMO_REQUIRED_ANIMATIONS=Idle,Walk,Run,Jump")
+	print("MIXAMO_ALL_FOUR_STATES_ACTIVATED=true")
+	print("RETARGET_PROBE_COMPLETE: embedded Mixamo character and four animations are wired.")
 	quit(0)
 
 
