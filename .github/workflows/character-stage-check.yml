@@ -59,12 +59,12 @@ jobs:
             exit 1
           fi
 
-      - name: Verify custom Mixamo character and four animations
+      - name: Verify assigned Mixamo animations and exact mappings
         shell: bash
         run: |
           set -euo pipefail
           godot --headless --path . --script res://tests/base_glb_mixamo_run_probe.gd 2>&1 | tee mixamo-probe.log
-          grep -q 'MIXAMO_FOUR_CLIPS_OK' mixamo-probe.log
+          grep -q 'MIXAMO_ASSIGNED_CLIPS_OK=20' mixamo-probe.log
           if grep -E 'SCRIPT ERROR:|Parse Error:|ERROR:' mixamo-probe.log; then
             echo "Mixamo GLB validation reported an error."
             exit 1
@@ -75,9 +75,20 @@ jobs:
         run: |
           set -euo pipefail
           godot --headless --path . --script res://tests/character_visual_smoke_test.gd 2>&1 | tee character-smoke.log
-          grep -q 'MIXAMO_FOUR_CLIPS_OK' character-smoke.log
+          grep -q 'MIXAMO_ASSIGNED_CLIPS_OK=20' character-smoke.log
           if grep -E 'SCRIPT ERROR:|Parse Error:|ERROR:' character-smoke.log; then
             echo "Character animation smoke test reported an error."
+            exit 1
+          fi
+
+      - name: Run player controls smoke test
+        shell: bash
+        run: |
+          set -euo pipefail
+          godot --headless --path . --script res://tests/player_controls_smoke_test.gd 2>&1 | tee player-controls.log
+          grep -q 'PLAYER_JUMP_VARIANTS_OK' player-controls.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|ERROR:' player-controls.log; then
+            echo "Player controls smoke test reported an error."
             exit 1
           fi
 

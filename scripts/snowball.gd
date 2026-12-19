@@ -66,7 +66,19 @@ func _on_body_entered(body: Node3D) -> void:
 	spent = true
 	set_deferred("monitoring", false)
 
-	if body.has_method("take_hit"):
+	if _is_strong_hit() and body.has_method("take_strong_hit"):
+		body.take_strong_hit(global_position)
+	elif body.has_method("take_hit"):
 		body.take_hit(global_position)
 
 	queue_free()
+
+
+func _is_strong_hit() -> bool:
+	# Sniper throws are the only current strong projectile; ordinary player and
+	# runner/tank snowballs continue to use the regular damage path.
+	return (
+		is_instance_valid(owner_player)
+		and owner_player.is_in_group("damageable")
+		and velocity.length() >= 15.0
+	)

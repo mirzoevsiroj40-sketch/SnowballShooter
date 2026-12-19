@@ -1,8 +1,9 @@
 extends SceneTree
 
 const CharacterVisualScript = preload("res://scripts/character_visual.gd")
-const REQUIRED_CLIPS := ["Idle", "Walk", "Run", "Jump"]
-const EXPECTED_CLIP_COUNT := 24
+const ASSIGNED_CLIPS := ["Breathing Idle","Climbing","Happy Idle","Idle (1)","Idle","Jump (1)","Jumping Down (1)","Jumping Down","Run Look Back","Running Arc","Running Jump","Running Slide","Running Up Stairs","Sad Idle","Jump","Slow Run","Sneak Walk","Walking","Standard React Large From Front","Run"]
+const PRESERVED_UNASSIGNED_CLIPS := ["Standard Walk","Warrior Idle","Walk","Action_Idle_To_Standing","Armature_001|mixamo_com|Layer0"]
+const EXPECTED_EMBEDDED_CLIPS := 24
 
 
 func _initialize() -> void:
@@ -29,52 +30,71 @@ func _run_test() -> void:
 		return
 
 	var imported_clips: PackedStringArray = visual.rigged_animation_player.get_animation_list()
-	for clip_name in REQUIRED_CLIPS:
-		if not imported_clips.has(clip_name):
-			_fail("Missing required Mixamo clip: " + clip_name + "; available=" + str(imported_clips))
-			return
-		var animation: Animation = visual.rigged_animation_player.get_animation(clip_name)
-		if animation == null or animation.length <= 0.0 or animation.get_track_count() <= 0:
-			_fail("Mixamo clip is empty or invalid: " + clip_name)
-			return
-
-	if imported_clips.size() < EXPECTED_CLIP_COUNT:
-		_fail("Expected at least %d clips in the combined GLB, found %d: %s" % [EXPECTED_CLIP_COUNT, imported_clips.size(), str(imported_clips)])
-		return
-	var clip_state_map: Dictionary = visual.get_meta("animation_clip_states", {})
+	var embedded_count := 0
 	for clip_name in imported_clips:
-		if not clip_state_map.has(String(clip_name)):
-			_fail("Clip is not addressable in AnimationTree: " + String(clip_name))
+		if not String(clip_name).begins_with("external/"):
+			embedded_count += 1
+	if embedded_count < EXPECTED_EMBEDDED_CLIPS:
+		_fail("Expected at least 24 embedded GLB clips, found %d: %s" % [embedded_count, str(imported_clips)])
+		return
+	if visual.assigned_clip_states.size() != ASSIGNED_CLIPS.size():
+		_fail("Not every assigned clip has a distinct AnimationTree state: " + str(visual.assigned_clip_states))
+		return
+
+	for clip_name in ASSIGNED_CLIPS:
+		if not visual.has_assigned_animation_clip(clip_name):
+			_fail("Missing gameplay assignment: " + clip_name)
 			return
-		var clip: Animation = visual.rigged_animation_player.get_animation(clip_name)
-		if clip == null or clip.length <= 0.0 or clip.get_track_count() <= 0:
-			_fail("Invalid animation clip: " + String(clip_name))
+		var source_name: String = visual.get_assigned_clip_source_name(clip_name)
+		var animation: Animation = visual.rigged_animation_player.get_animation(source_name)
+		if animation == null or animation.length <= 0.0 or animation.get_track_count() <= 0:
+			_fail("Assigned clip is empty or has no compatible track: " + clip_name + " -> " + source_name)
+			return
+		if not visual.play_assigned_clip(clip_name, 0.0):
+			_fail("AnimationTree rejected assigned clip: " + clip_name)
+			return
+		if visual.rigged_current_state != visual.assigned_clip_states[clip_name]:
+			_fail("AnimationTree did not enter assigned state: " + clip_name)
 			return
 
-	for required_state in ["idle", "walk", "run", "jump"]:
-		if not visual.rigged_states.has(required_state):
-			_fail("Missing runtime animation state: " + required_state)
+	for clip_name in PRESERVED_UNASSIGNED_CLIPS:
+		if not imported_clips.has(clip_name):
+			_fail("Imported clip was not preserved: " + clip_name)
 			return
+		if visual.has_assigned_animation_clip(clip_name):
+			_fail("Imported clip should remain unassigned: " + clip_name)
+			return
+
+	if visual.get_assigned_clip_source_name("Jumping Down (1)") != "Jumping Dowm (1)":
+		_fail("Jumping Down (1) must explicitly map to the verified GLB spelling.")
+		return
+	if visual.get_assigned_clip_source_name("Breathing Idle") != "external/breathing_idle":
+		_fail("Breathing Idle must be loaded from the external FBX library.")
+		return
 
 	visual.set_locomotion(0.0, 0.016)
 	if visual.rigged_current_state != "idle":
-		_fail("Idle state did not activate.")
+		_fail("Legacy idle state did not activate.")
 		return
-	visual.set_locomotion(0.3, 0.016)
-	if visual.rigged_current_state != "walk":
-		_fail("Walk state did not activate.")
+	visual.set_player_locomotion("Walking", 0.3, 0.016)
+	if visual.rigged_current_state != visual.assigned_clip_states["Walking"]:
+		_fail("Normal walking did not select Walking.fbx.")
 		return
-	visual.set_locomotion(0.9, 0.016)
-	if visual.rigged_current_state != "run":
-		_fail("Run state did not activate.")
+	visual.set_player_locomotion("Slow Run", 0.6, 0.016)
+	if visual.rigged_current_state != visual.assigned_clip_states["Slow Run"]:
+		_fail("Medium movement did not select Slow Run.fbx.")
 		return
-	visual.play_jump()
-	if visual.rigged_current_state != "jump":
-		_fail("Jump state did not activate.")
+	visual.set_player_locomotion("Run", 1.0, 0.016)
+	if visual.rigged_current_state != visual.assigned_clip_states["Run"]:
+		_fail("Fast movement did not select Run.")
+		return
+	visual.set_player_locomotion("Sneak Walk", 0.2, 0.016)
+	if visual.rigged_current_state != visual.assigned_clip_states["Sneak Walk"]:
+		_fail("Crouched movement did not select Sneak Walk.fbx.")
 		return
 
-	print("MIXAMO_ALL_CLIPS_OK=", imported_clips.size())
-	print("MIXAMO_FOUR_CLIPS_OK: Idle, Walk, Run, Jump")
+	print("MIXAMO_EMBEDDED_CLIPS_OK=", embedded_count)
+	print("MIXAMO_ASSIGNED_CLIPS_OK=%d" % ASSIGNED_CLIPS.size())
 	print("MIXAMO_BONE_COUNT=", visual.rigged_target_skeleton.get_bone_count())
 	print("MIXAMO_ANIMATION_STATES=", visual.rigged_states)
 	quit(0)

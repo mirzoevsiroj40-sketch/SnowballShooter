@@ -1,0 +1,237 @@
+extends SceneTree
+
+
+func _initialize() -> void:
+	_run_test.call_deferred()
+
+
+func _run_test() -> void:
+	if change_scene_to_file("res://scenes/main.tscn") != OK:
+		_fail("Could not open the main game scene.")
+		return
+	await process_frame
+	var scene := current_scene
+	if scene == null:
+		_fail("Main game scene did not become current.")
+		return
+	for enemy in get_nodes_in_group("damageable"):
+		enemy.queue_free()
+
+	var player := scene.get_node_or_null("Player") as CharacterBody3D
+	var hud := scene.get_node_or_null("HUD") as CanvasLayer
+	if player == null or hud == null:
+		_fail("Player or HUD is missing from the main scene.")
+		return
+
+	for connection in [
+		["jump_started", "begin_jump_input"],
+		["jump_released", "end_jump_input"],
+		["quick_run_toggled", "set_quick_run_enabled"],
+		["crouch_toggled", "set_crouch_enabled"],
+		["slide_requested", "request_slide"],
+		["climb_requested", "try_climb"]
+	]:
+		var signal_name := String(connection[0])
+		var method_name := String(connection[1])
+		if not hud.is_connected(signal_name, Callable(player, method_name)):
+			_fail("HUD action is not connected: " + signal_name + " -> " + method_name)
+			return
+
+	var climb_button := hud.get("climb_button") as Button
+	if climb_button.visible:
+		_fail("Climb button should start hidden away from obstacles.")
+		return
+
+	var grounded := false
+	for frame_index in range(120):
+		await physics_frame
+		if player.is_on_floor():
+			grounded = true
+			break
+	if not grounded:
+		_fail("Player did not settle onto the arena floor.")
+		return
+
+	var visual = player.get_node_or_null("CharacterVisual")
+	if visual == null:
+		_fail("Player CharacterVisual is missing.")
+		return
+	var assigned_states: Dictionary = visual.get("assigned_clip_states")
+	var react_state := String(assigned_states.get("Standard React Large From Front", ""))
+	player.call("take_strong_hit", player.global_position + Vector3.BACK)
+	if String(visual.get("rigged_current_state")) == react_state:
+		_fail("A strong hit from behind incorrectly played the front reaction.")
+		return
+	player.set("damage_cooldown", 0.0)
+	player.call("take_strong_hit", player.global_position + Vector3.FORWARD)
+	if String(visual.get("rigged_current_state")) != react_state:
+		_fail("A strong hit from the front did not play its assigned reaction.")
+		return
+	for frame_index in range(180):
+		if not bool(visual.call("is_animation_action_locked")):
+			break
+		await physics_frame
+
+	player.call("set_quick_run_enabled", true)
+	if not bool(player.get("quick_run_enabled")):
+		_fail("Quick run could not be enabled.")
+		return
+	if String(player.call("_select_locomotion_clip", true, false, 0.2, false)) != "Walking":
+		_fail("Small joystick movement did not select Walking.")
+		return
+	if String(player.call("_select_locomotion_clip", true, false, 0.6, false)) != "Slow Run":
+		_fail("Medium joystick movement did not select Slow Run.")
+		return
+	if String(player.call("_select_locomotion_clip", true, true, 0.9, false)) != "Run":
+		_fail("Fast joystick movement did not select Run.")
+		return
+
+	hud.set("active_touch", 41)
+	hud.set("move_vector", Vector2(0.0, -0.9))
+	for frame_index in range(3):
+		await physics_frame
+	if not bool(player.get("auto_run")):
+		_fail("Quick-run threshold did not activate automatic running.")
+		return
+	hud.set("active_touch", -1)
+	hud.set("move_vector", Vector2.ZERO)
+	for frame_index in range(3):
+		await physics_frame
+	if not bool(player.get("auto_run")):
+		_fail("Automatic running stopped when the joystick was released.")
+		return
+	hud.set("active_touch", 42)
+	hud.set("move_vector", Vector2(0.0, -0.3))
+	await physics_frame
+	if bool(player.get("auto_run")):
+		_fail("A new joystick touch did not return direction control to the player.")
+		return
+	hud.set("active_touch", -1)
+	hud.set("move_vector", Vector2.ZERO)
+	player.call("set_quick_run_enabled", true)
+	player.global_position = Vector3(5.0, 0.0, -0.2)
+	player.velocity = Vector3.ZERO
+	for frame_index in range(120):
+		await physics_frame
+		if player.is_on_floor():
+			break
+	if bool(player.call("_is_auto_run_path_safe", Vector3.FORWARD)):
+		_fail("Automatic running incorrectly treated a cover obstacle as safe.")
+		return
+	player.set("auto_run_direction", Vector3.FORWARD)
+	player.set("auto_run", true)
+	await physics_frame
+	if bool(player.get("auto_run")):
+		_fail("Automatic running continued into a cover obstacle.")
+		return
+
+	var ledge_body := StaticBody3D.new()
+	var ledge_shape := CollisionShape3D.new()
+	var ledge_platform := BoxShape3D.new()
+	ledge_platform.size = Vector3(4.0, 1.0, 4.0)
+	ledge_shape.shape = ledge_platform
+	ledge_body.add_child(ledge_shape)
+	ledge_body.position = Vector3(40.0, -0.5, 0.0)
+	scene.add_child(ledge_body)
+	player.global_position = Vector3(40.0, 0.0, -1.3)
+	player.velocity = Vector3.ZERO
+	for frame_index in range(120):
+		await physics_frame
+		if player.is_on_floor():
+			break
+	if not player.is_on_floor():
+		_fail("Player could not stand on the temporary ledge safety platform.")
+		return
+	if bool(player.call("_is_auto_run_path_safe", Vector3.FORWARD)):
+		_fail("Automatic running incorrectly treated an open ledge as safe.")
+		return
+	player.set("auto_run_direction", Vector3.FORWARD)
+	player.set("auto_run", true)
+	await physics_frame
+	if bool(player.get("auto_run")):
+		_fail("Automatic running continued past an open ledge.")
+		return
+	ledge_body.queue_free()
+	player.global_position = Vector3(0.0, 0.0, 7.0)
+	player.velocity = Vector3.ZERO
+	player.call("set_quick_run_enabled", false)
+	for frame_index in range(120):
+		await physics_frame
+		if player.is_on_floor():
+			break
+
+	player.velocity = Vector3.ZERO
+	for frame_index in range(90):
+		await physics_frame
+		if Vector2(player.velocity.x, player.velocity.z).length() < 0.12 and player.is_on_floor():
+			break
+	player.call("set_crouch_enabled", true)
+	var player_capsule: CapsuleShape3D = player.get("player_capsule")
+	if not bool(player.get("is_crouched")) or not is_equal_approx(player_capsule.height, 1.16):
+		_fail("Crouching did not lower the player capsule.")
+		return
+	var crouch_button := hud.get("crouch_button") as Button
+	if not crouch_button.button_pressed:
+		_fail("HUD did not reflect the crouched state.")
+		return
+	if String(player.call("_select_locomotion_clip", true, false, 0.4, false)) != "Sneak Walk":
+		_fail("Crouched movement did not select Sneak Walk.")
+		return
+	if String(player.call("_select_locomotion_clip", true, true, 0.9, false)) != "Running Arc":
+		_fail("Fast crouched movement did not select Running Arc.")
+		return
+	player.call("set_crouch_enabled", false)
+	if bool(player.get("is_crouched")) or not is_equal_approx(player_capsule.height, 2.1):
+		_fail("Standing up did not restore the player capsule.")
+		return
+
+	player.velocity = Vector3(0.0, 0.0, -6.0)
+	player.call("request_slide")
+	if not bool(player.get("is_sliding")) or not is_equal_approx(player_capsule.height, 0.96):
+		_fail("A running slide did not start with the lowered capsule.")
+		return
+	if String(visual.get("rigged_current_state")) != String(assigned_states.get("Running Slide", "")):
+		_fail("Slide did not activate its assigned animation.")
+		return
+	for frame_index in range(60):
+		await physics_frame
+		if not bool(player.get("is_sliding")):
+			break
+	if bool(player.get("is_sliding")):
+		_fail("Slide did not finish automatically.")
+		return
+	if not is_equal_approx(player_capsule.height, 2.1):
+		_fail("Slide did not restore the standing collider.")
+		return
+	for frame_index in range(180):
+		if not bool(visual.call("is_animation_action_locked")):
+			break
+		await physics_frame
+
+	player.call("begin_jump_input")
+	if not bool(player.get("jump_has_started")) or String(player.get("jump_animation_name")) != "Jump":
+		_fail("A jump from rest did not select the ordinary Jump clip.")
+		return
+	player.set("jump_was_running", true)
+	player.set("jump_direction", Vector3.FORWARD)
+	player.set("jump_long_triggered", false)
+	player.velocity = Vector3(0.0, 5.2, -6.0)
+	player.call("_try_long_jump")
+	if String(player.get("jump_animation_name")) != "Running Jump":
+		_fail("Holding jump while running did not select Running Jump.")
+		return
+	if String(visual.get("rigged_current_state")) != String(assigned_states.get("Running Jump", "")):
+		_fail("Long jump did not activate its assigned AnimationTree state.")
+		return
+	player.call("end_jump_input")
+
+	print("PLAYER_CONTROL_SIGNALS_OK")
+	print("PLAYER_CROUCH_COLLIDER_OK")
+	print("PLAYER_STRONG_HIT_DIRECTION_OK")
+	print("PLAYER_JUMP_VARIANTS_OK")
+	quit(0)
+
+
+func _fail(message: String) -> void:
+	push_error(message)
+	quit(1)
