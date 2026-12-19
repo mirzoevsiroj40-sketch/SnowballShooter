@@ -27,17 +27,18 @@ func _run_probe() -> void:
 		_fail("The Mixamo AnimationTree state machine did not initialize.")
 		return
 
-	var available_clips := visual.rigged_animation_player.get_animation_list()
+	var available_clips: PackedStringArray = visual.rigged_animation_player.get_animation_list()
 	print("MIXAMO_AVAILABLE_CLIPS=", available_clips)
 	for state_name in REQUIRED_STATES:
 		if not visual.rigged_states.has(state_name):
 			_fail("Required Mixamo animation state is missing: " + state_name + ". Resolved states: " + str(visual.rigged_states))
 			return
-		var state_node := (visual.rigged_animation_tree.tree_root as AnimationNodeStateMachine).get_node(state_name) as AnimationNodeAnimation
+		var state_machine: AnimationNodeStateMachine = visual.rigged_animation_tree.tree_root as AnimationNodeStateMachine
+		var state_node: AnimationNodeAnimation = state_machine.get_node(state_name) as AnimationNodeAnimation
 		if state_node == null:
 			_fail("AnimationTree node is missing for state: " + state_name)
 			return
-		var animation := visual.rigged_animation_player.get_animation(state_node.animation)
+		var animation: Animation = visual.rigged_animation_player.get_animation(state_node.animation)
 		if animation == null or animation.length <= 0.0 or animation.get_track_count() == 0:
 			_fail("Animation clip is empty or invalid for state: " + state_name)
 			return
