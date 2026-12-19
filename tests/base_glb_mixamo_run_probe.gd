@@ -23,7 +23,7 @@ func _run_probe() -> void:
 		if not visual.rigged_animation_player.has_animation(clip_name):
 			_fail("Required Mixamo animation is missing: " + clip_name)
 			return
-	var clips := visual.rigged_animation_player.get_animation_list()
+	var clips: PackedStringArray = visual.rigged_animation_player.get_animation_list()
 	if clips.size() < 24:
 		_fail("Combined GLB has fewer than 24 clips: " + str(clips))
 		return
@@ -36,6 +36,7 @@ func _run_probe() -> void:
 		_fail("The Mixamo Run state is not mapped.")
 		return
 
+	print("MIXAMO_CLIP_NAMES=", clips)
 	print("MIXAMO_ALL_CLIPS_OK=", clips.size())
 	print("MIXAMO_FOUR_CLIPS_OK: Idle, Walk, Run, Jump")
 	print("MIXAMO_BONE_COUNT=", visual.rigged_target_skeleton.get_bone_count())
