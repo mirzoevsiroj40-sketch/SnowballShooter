@@ -4,6 +4,9 @@ extends Node3D
 # CharacterBody3D and collision remain owned by player.gd / bot.gd.
 
 const WALK_SWING := 0.62
+const RUN_ANIMATION_SPEED := 0.88
+const RUN_ENTER_THRESHOLD := 0.78
+const RUN_EXIT_THRESHOLD := 0.70
 const THROW_ANGLE := 1.05
 const RUN_BOB_HEIGHT := 0.045
 const MIXAMO_CHARACTER_PATH := "res://assets/characters/mixamo_character_work 6.glb"
@@ -363,6 +366,8 @@ func _build_rigged_animation_tree() -> void:
 		if resolved.has(state_name):
 			var loop_clip := rigged_animation_player.get_animation(resolved[state_name])
 			loop_clip.loop_mode = Animation.LOOP_LINEAR
+	if resolved.has("run"):
+		_scale_animation_duration(rigged_animation_player.get_animation(resolved["run"]), RUN_ANIMATION_SPEED)
 	_add_idle_leg_stance_tracks(rigged_animation_player.get_animation(resolved["idle"]))
 	var machine := AnimationNodeStateMachine.new()
 	for state_name in aliases:
@@ -400,6 +405,16 @@ func _build_rigged_animation_tree() -> void:
 	rigged_playback.start(initial_state, true)
 	rigged_current_state = initial_state
 
+
+func _scale_animation_duration(animation: Animation, playback_speed: float) -> void:
+	if animation == null or playback_speed <= 0.0 or is_equal_approx(playback_speed, 1.0):
+		return
+	var time_multiplier := 1.0 / playback_speed
+	for track_index in range(animation.get_track_count()):
+		for key_index in range(animation.track_get_key_count(track_index)):
+			var key_time := animation.track_get_key_time(track_index, key_index)
+			animation.track_set_key_time(track_index, key_index, key_time * time_multiplier)
+	animation.length *= time_multiplier
 
 func _add_idle_leg_stance_tracks(animation: Animation) -> void:
 	if animation == null:
@@ -482,7 +497,10 @@ func set_locomotion(speed_ratio: float, delta: float) -> void:
 		rigged_action_lock = maxf(0.0, rigged_action_lock - delta)
 		if rigged_action_lock > 0.0:
 			return
-		var next_state := "run" if speed_ratio > 0.58 else "walk" if speed_ratio > 0.08 else "idle"
+		# Begin locomotion with Walk; enter Run only after the player has
+		# accelerated further. A small exit hysteresis prevents state flicker.
+		var run_threshold := RUN_EXIT_THRESHOLD if rigged_current_state == "run" else RUN_ENTER_THRESHOLD
+		var next_state := "run" if speed_ratio > run_threshold else "walk" if speed_ratio > 0.08 else "idle"
 		if is_airborne:
 			if rigged_states.has("fall"):
 				next_state = "fall"
