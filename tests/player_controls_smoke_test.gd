@@ -9,10 +9,14 @@ func _run_test() -> void:
 	if change_scene_to_file("res://scenes/main.tscn") != OK:
 		_fail("Could not open the main game scene.")
 		return
-	await process_frame
-	var scene := current_scene
+	var scene: Node = null
+	for frame_index in range(60):
+		await process_frame
+		if current_scene != null:
+			scene = current_scene
+			break
 	if scene == null:
-		_fail("Main game scene did not become current.")
+		_fail("Main game scene did not become current after loading.")
 		return
 	for enemy in get_nodes_in_group("damageable"):
 		enemy.queue_free()
