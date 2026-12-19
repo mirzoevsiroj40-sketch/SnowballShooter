@@ -170,6 +170,7 @@ func _try_load_rigged_model() -> void:
 		_fallback_to_procedural()
 		return
 
+	_import_external_fbx_animations()
 	_build_rigged_animation_tree()
 	if rigged_model == null or not rigged_states.has("idle"):
 		_fallback_to_procedural()
@@ -312,6 +313,105 @@ func _find_skeleton(node: Node) -> Skeleton3D:
 		if found != null:
 			return found
 	return null
+
+
+func _import_external_fbx_animations() -> void:
+	# Preserve embedded GLB clips and add FBX clips in a separate library.
+	var directory := DirAccess.open("res://assets/characters/animations")
+	if directory == null:
+		push_warning("External animation directory is missing; using embedded GLB clips only.")
+		return
+	var target_root := rigged_animation_player.get_node_or_null(rigged_animation_player.root_node)
+	if target_root == null:
+		push_warning("Could not resolve active AnimationPlayer root; FBX clips skipped.")
+		return
+	var target_skeleton_path := target_root.get_path_to(rigged_target_skeleton)
+	var library := AnimationLibrary.new()
+	var imported_count := 0
+	var skipped_count := 0
+	var files := PackedStringArray()
+	directory.list_dir_begin()
+	var file_name := directory.get_next()
+	while not file_name.is_empty():
+		if not directory.current_is_dir() and file_name.get_extension().to_lower() == "fbx":
+			files.append(file_name)
+		file_name = directory.get_next()
+	directory.list_dir_end()
+	files.sort()
+	for source_file in files:
+		var source_path := "res://assets/characters/animations".path_join(source_file)
+		var packed := load(source_path) as PackedScene
+		if packed == null:
+			push_warning("Could not load FBX scene: " + source_file)
+			skipped_count += 1
+			continue
+		var instance := packed.instantiate()
+		if instance == null:
+			skipped_count += 1
+			continue
+		add_child(instance)
+		var source_player := _find_animation_player(instance)
+		var source_skeleton := _find_skeleton(instance)
+		if source_player == null or source_skeleton == null:
+			push_warning("FBX missing AnimationPlayer/Skeleton3D: " + source_file)
+			instance.queue_free()
+			skipped_count += 1
+			continue
+		var source_root := source_player.get_node_or_null(source_player.root_node)
+		if source_root == null:
+			push_warning("FBX AnimationPlayer root unresolved: " + source_file)
+			instance.queue_free()
+			skipped_count += 1
+			continue
+		var clips := source_player.get_animation_list()
+		if clips.is_empty():
+			instance.queue_free()
+			skipped_count += 1
+			continue
+		var source_animation := source_player.get_animation(clips[0])
+		if source_animation == null:
+			instance.queue_free()
+			skipped_count += 1
+			continue
+		var copied := source_animation.duplicate(true) as Animation
+		if copied == null:
+			instance.queue_free()
+			skipped_count += 1
+			continue
+		var old_prefix := str(source_root.get_path_to(source_skeleton)) + ":"
+		var new_prefix := str(target_skeleton_path) + ":"
+		var remapped := 0
+		for track_index in copied.get_track_count():
+			var track_path := str(copied.track_get_path(track_index))
+			if track_path.begins_with(old_prefix):
+				copied.track_set_path(track_index, NodePath(new_prefix + track_path.substr(old_prefix.length())))
+				remapped += 1
+		if remapped == 0:
+			push_warning("No skeleton bone tracks in FBX: " + source_file)
+			instance.queue_free()
+			skipped_count += 1
+			continue
+		var slug := source_file.get_basename().to_snake_case()
+		var clip_key := StringName(slug)
+		if library.has_animation(clip_key):
+			clip_key = StringName(slug + "_" + str(imported_count))
+		copied.resource_name = String(clip_key)
+		if slug.contains("idle") or slug.contains("walk") or slug.contains("run"):
+			copied.loop_mode = Animation.LOOP_LINEAR
+		if library.add_animation(clip_key, copied) == OK:
+			imported_count += 1
+		else:
+			push_warning("Could not register FBX clip: " + source_file)
+			skipped_count += 1
+		instance.queue_free()
+	if imported_count > 0:
+		var error := rigged_animation_player.add_animation_library("external", library)
+		if error == OK:
+			print("EXTERNAL_FBX_ANIMATIONS_IMPORTED=", imported_count, " SKIPPED=", skipped_count)
+		else:
+			push_warning("Could not attach external animation library: " + str(error))
+	else:
+		push_warning("No FBX clips imported; embedded GLB clips remain active.")
 
 
 func _build_rigged_animation_tree() -> void:
