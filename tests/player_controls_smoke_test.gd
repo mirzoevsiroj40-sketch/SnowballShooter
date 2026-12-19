@@ -289,10 +289,14 @@ func _run_test() -> void:
 		await physics_frame
 		if Vector2(player.velocity.x, player.velocity.z).length() < 0.12 and player.is_on_floor():
 			break
+	for frame_index in range(300):
+		if not bool(visual.call("is_animation_action_locked")):
+			break
+		await physics_frame
 	player.call("set_crouch_enabled", true)
 	var player_capsule: CapsuleShape3D = player.get("player_capsule")
 	if not bool(player.get("is_crouched")) or not is_equal_approx(player_capsule.height, 1.16):
-		_fail("Crouching did not lower the player capsule.")
+		_fail("Crouching did not lower the player capsule after the previous action completed.")
 		return
 	var crouch_button := hud.get("crouch_button") as Button
 	if not crouch_button.button_pressed:
