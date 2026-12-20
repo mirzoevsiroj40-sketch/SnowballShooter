@@ -9,8 +9,24 @@ const RUN_ENTER_THRESHOLD := 0.78
 const RUN_EXIT_THRESHOLD := 0.70
 const THROW_ANGLE := 1.05
 const RUN_BOB_HEIGHT := 0.045
-const MIXAMO_CHARACTER_PATH := "res://assets/characters/mixamo_character_work 6.glb"
-
+const MIXAMO_CHARACTER_PATH := "res://assets/characters/mixamo_character_work.glb"
+const ASSIGNED_ANIMATION_CLIPS := [
+	"Breathing Idle", "Climbing", "Happy Idle", "Idle (1)", "Idle",
+	"Jump (1)", "Jumping Down (1)", "Jumping Down", "Run Look Back",
+	"Running Arc", "Running Jump", "Running Slide", "Running Up Stairs",
+	"Sad Idle", "Jump", "Slow Run", "Sneak Walk", "Walking",
+	"Standard React Large From Front"
+]
+const EXTRA_GAMEPLAY_CLIPS := ["Run"]
+const ASSIGNED_CLIP_ALIASES := {
+	"Breathing Idle": ["external/breathing_idle"],
+	"Jumping Down (1)": ["Jumping Down (1)", "Jumping Dowm (1)"]
+}
+const LOOPING_ANIMATION_CLIPS := [
+	"Breathing Idle", "Happy Idle", "Idle (1)", "Idle", "Run",
+	"Running Arc", "Running Up Stairs", "Sad Idle", "Slow Run",
+	"Sneak Walk", "Walking"
+]
 var left_arm: Node3D
 var right_arm: Node3D
 var left_leg: Node3D
@@ -32,6 +48,8 @@ var mixamo_mapped_bones := 0
 var rigged_animation_tree: AnimationTree
 var rigged_playback: AnimationNodeStateMachinePlayback
 var rigged_states: Array[String] = []
+var assigned_clip_states: Dictionary = {}
+var assigned_clip_sources: Dictionary = {}
 var rigged_current_state := ""
 var rigged_animation_library: AnimationLibrary
 var rigged_action_lock := 0.0
@@ -170,6 +188,7 @@ func _try_load_rigged_model() -> void:
 		_fallback_to_procedural()
 		return
 
+	_import_breathing_idle_fbx()
 	_build_rigged_animation_tree()
 	if rigged_model == null or not rigged_states.has("idle"):
 		_fallback_to_procedural()
@@ -192,6 +211,8 @@ func _fallback_to_procedural() -> void:
 	rigged_animation_tree = null
 	rigged_playback = null
 	rigged_states.clear()
+	assigned_clip_states.clear()
+	assigned_clip_sources.clear()
 	rigged_current_state = ""
 	_show_procedural_meshes(self)
 
@@ -314,86 +335,227 @@ func _find_skeleton(node: Node) -> Skeleton3D:
 	return null
 
 
+func _normalize_clip_name(clip_name: String) -> String:
+	var leaf := clip_name
+	if leaf.contains("/"):
+		var parts := leaf.split("/")
+		leaf = String(parts[parts.size() - 1])
+	if leaf.contains("|"):
+		var pipe_parts := leaf.split("|")
+		leaf = String(pipe_parts[pipe_parts.size() - 1])
+	return leaf.to_lower().strip_edges().replace(" ", "_").replace("-", "_").replace("(", "").replace(")", "")
+
+
+func _resolve_animation_clip(available: PackedStringArray, candidates: Array) -> String:
+	for candidate in candidates:
+		var exact_name := String(candidate)
+		if available.has(exact_name):
+			return exact_name
+	for candidate in candidates:
+		var normalized_candidate := _normalize_clip_name(String(candidate))
+		for actual_name in available:
+			if _normalize_clip_name(String(actual_name)) == normalized_candidate:
+				return String(actual_name)
+	return ""
+
+
+func _set_animation_loop(animation_name: String, should_loop: bool) -> void:
+	var animation := rigged_animation_player.get_animation(animation_name)
+	if animation != null:
+		animation.loop_mode = Animation.LOOP_LINEAR if should_loop else Animation.LOOP_NONE
+
+
+func _import_breathing_idle_fbx() -> bool:
+	const source_path := "res://assets/characters/animations/Breathing Idle.fbx"
+	if not ResourceLoader.exists(source_path):
+		push_warning("Breathing Idle FBX is missing; assigned breathing animation is unavailable.")
+		return false
+	var packed := load(source_path) as PackedScene
+	if packed == null:
+		push_warning("Could not load the Breathing Idle FBX scene.")
+		return false
+	var source_root := packed.instantiate()
+	if source_root == null:
+		push_warning("Could not instantiate the Breathing Idle FBX scene.")
+		return false
+	var source_player := _find_animation_player(source_root)
+	var source_skeleton := _find_skeleton(source_root)
+	if source_player == null or source_skeleton == null:
+		push_warning("Breathing Idle FBX has no AnimationPlayer or Skeleton3D.")
+		source_root.free()
+		return false
+	var source_clips: PackedStringArray = source_player.get_animation_list()
+	var source_clip_name := _resolve_animation_clip(source_clips, ["mixamo_com"])
+	if source_clip_name.is_empty():
+		push_warning("Breathing Idle FBX does not expose its verified take mixamo_com: " + str(source_clips))
+		source_root.free()
+		return false
+	var source_animation := source_player.get_animation(source_clip_name)
+	if source_animation == null or source_animation.length <= 0.0:
+		push_warning("Breathing Idle FBX contains an empty Breathing Idle clip.")
+		source_root.free()
+		return false
+	var target_animation_root := rigged_animation_player.get_node_or_null(rigged_animation_player.root_node)
+	var source_animation_root := source_player.get_node_or_null(source_player.root_node)
+	if target_animation_root == null or source_animation_root == null:
+		push_warning("Could not resolve the FBX or GLB AnimationPlayer root node.")
+		source_root.free()
+		return false
+	var copied := source_animation.duplicate(true) as Animation
+	if copied == null:
+		source_root.free()
+		return false
+	var old_prefix := str(source_animation_root.get_path_to(source_skeleton)) + ":"
+	var new_prefix := str(target_animation_root.get_path_to(rigged_target_skeleton)) + ":"
+	var remapped_tracks := 0
+	for track_index in range(copied.get_track_count() - 1, -1, -1):
+		var track_path := String(copied.track_get_path(track_index))
+		if not track_path.begins_with(old_prefix):
+			copied.remove_track(track_index)
+			continue
+		var source_bone := track_path.substr(old_prefix.length())
+		var target_bone := _find_compatible_bone(source_bone)
+		if target_bone.is_empty():
+			copied.remove_track(track_index)
+			continue
+		copied.track_set_path(track_index, NodePath(new_prefix + target_bone))
+		remapped_tracks += 1
+	source_root.free()
+	if remapped_tracks == 0:
+		push_warning("Breathing Idle FBX has no compatible bone tracks.")
+		return false
+	copied.resource_name = "Breathing Idle"
+	copied.loop_mode = Animation.LOOP_LINEAR
+	var library := AnimationLibrary.new()
+	var add_error := library.add_animation("breathing_idle", copied)
+	if add_error != OK:
+		push_warning("Could not register the Breathing Idle animation: " + str(add_error))
+		return false
+	var library_error := rigged_animation_player.add_animation_library("external", library)
+	if library_error != OK:
+		push_warning("Could not attach the Breathing Idle animation library: " + str(library_error))
+		return false
+	print("BREATHING_IDLE_FBX_IMPORTED=", source_clip_name, " remapped_bones=", remapped_tracks)
+	return true
+
+
+func _find_compatible_bone(source_name: String) -> String:
+	var exact_index := rigged_target_skeleton.find_bone(source_name)
+	if exact_index >= 0:
+		return rigged_target_skeleton.get_bone_name(exact_index)
+	var humanoid_name := _mixamo_bone_to_humanoid(source_name)
+	var humanoid_index := rigged_target_skeleton.find_bone(humanoid_name)
+	if humanoid_index >= 0:
+		return rigged_target_skeleton.get_bone_name(humanoid_index)
+	var normalized_source := source_name.to_lower().replace("mixamorig6:", "").replace("mixamorig:", "").replace("mixamorig6_", "").replace("mixamorig_", "").replace("_", "").replace(" ", "")
+	for bone_index in range(rigged_target_skeleton.get_bone_count()):
+		var candidate := rigged_target_skeleton.get_bone_name(bone_index)
+		var normalized_candidate := candidate.to_lower().replace("mixamorig6:", "").replace("mixamorig:", "").replace("mixamorig6_", "").replace("mixamorig_", "").replace("_", "").replace(" ", "")
+		if normalized_candidate == normalized_source:
+			return candidate
+	return ""
+
+
+func get_assigned_clip_source_name(logical_name: String) -> String:
+	return String(assigned_clip_sources.get(logical_name, ""))
+
+
+func has_assigned_animation_clip(logical_name: String) -> bool:
+	return assigned_clip_states.has(logical_name)
+
+
+func get_assigned_clip_duration(logical_name: String) -> float:
+	var source_name := get_assigned_clip_source_name(logical_name)
+	if source_name.is_empty() or rigged_animation_player == null:
+		return 0.0
+	var animation := rigged_animation_player.get_animation(source_name)
+	return animation.length if animation != null else 0.0
+
+
+func play_assigned_clip(logical_name: String, lock_seconds: float = -1.0) -> bool:
+	if not assigned_clip_states.has(logical_name) or rigged_playback == null:
+		return false
+	var duration := get_assigned_clip_duration(logical_name)
+	rigged_action_lock = maxf(duration if lock_seconds < 0.0 else lock_seconds, 0.0)
+	_set_rigged_state(String(assigned_clip_states[logical_name]))
+	return true
+
+
+func is_animation_action_locked() -> bool:
+	return rigged_action_lock > 0.0
+
 func _build_rigged_animation_tree() -> void:
-	var aliases := {
-		"idle": ["idle", "stand", "standing"],
-		"walk": ["walk", "walking"],
-		"run": ["run", "running", "sprint"],
-		"walk_backward": ["walk_backward", "walkbackward", "backward"],
-		"jump": ["jump", "jump_start"],
-		"fall": ["fall", "falling", "air"],
-		"land": ["land", "landing"],
-		"throw": ["throw", "snowball_throw", "throw_snowball", "shoot", "attack", "punch"],
-		"hit": ["hit", "hurt", "damage"],
-		"defeat": ["defeat", "death", "knockout"]
+	var available_clips: PackedStringArray = rigged_animation_player.get_animation_list()
+	var base_aliases := {
+		"idle": ["Idle"],
+		"walk": ["Walking"],
+		"run": ["Run"],
+		"jump": ["Jump"]
 	}
 	var resolved: Dictionary = {}
-	var available_clips := rigged_animation_player.get_animation_list()
-	for state_name in aliases:
-		# GLB importers often prefix clip names with an armature or scene path.
-		# Match the final clip token first, then use a conservative substring match.
-		for clip_name in available_clips:
-			var normalized := clip_name.to_lower().replace(" ", "_").replace("-", "_")
-			var tokens := normalized.replace("|", "/").split("/")
-			var clip_token: String = tokens[tokens.size() - 1]
-			for alias_name in aliases[state_name]:
-				if clip_token == alias_name:
-					resolved[state_name] = clip_name
-					break
-			if resolved.has(state_name):
-				break
-		if resolved.has(state_name):
-			continue
-		for clip_name in available_clips:
-			var normalized := clip_name.to_lower().replace(" ", "_").replace("-", "_")
-			for alias_name in aliases[state_name]:
-				if normalized.contains(alias_name):
-					resolved[state_name] = clip_name
-					break
-			if resolved.has(state_name):
-				break
-	# A rig without an idle clip cannot provide the required standing state.
-	# Keep the procedural character in that case; it has its own locomotion/idle motion.
+	for state_name in base_aliases:
+		var source_name := _resolve_animation_clip(available_clips, base_aliases[state_name])
+		if not source_name.is_empty():
+			resolved[state_name] = source_name
 	if not resolved.has("idle"):
-		push_warning("Mixamo character has no idle/stand animation; using procedural character. Available clips: " + str(available_clips))
-		rigged_model.queue_free()
-		rigged_model = null
-		rigged_animation_player = null
-		_show_procedural_meshes(self)
+		push_warning("Mixamo character has no exact Idle clip. Available clips: " + str(available_clips))
+		_fallback_to_procedural()
 		return
-	# Locomotion clips must loop; imported GLB clips may default to one-shot.
 	for state_name in ["idle", "walk", "run"]:
 		if resolved.has(state_name):
-			var loop_clip := rigged_animation_player.get_animation(resolved[state_name])
-			loop_clip.loop_mode = Animation.LOOP_LINEAR
+			_set_animation_loop(String(resolved[state_name]), true)
 	if resolved.has("run"):
 		_scale_animation_duration(rigged_animation_player.get_animation(resolved["run"]), RUN_ANIMATION_SPEED)
 	_add_idle_leg_stance_tracks(rigged_animation_player.get_animation(resolved["idle"]))
+
 	var machine := AnimationNodeStateMachine.new()
-	for state_name in aliases:
+	rigged_states.clear()
+	for state_name in base_aliases:
 		if not resolved.has(state_name):
 			continue
-		var anim_node := AnimationNodeAnimation.new()
-		anim_node.animation = resolved[state_name]
-		machine.add_node(state_name, anim_node)
+		var base_node := AnimationNodeAnimation.new()
+		base_node.animation = String(resolved[state_name])
+		machine.add_node(state_name, base_node)
 		rigged_states.append(state_name)
+
+	assigned_clip_states.clear()
+	assigned_clip_sources.clear()
+	var gameplay_clips: Array = ASSIGNED_ANIMATION_CLIPS.duplicate()
+	gameplay_clips.append_array(EXTRA_GAMEPLAY_CLIPS)
+	for logical_name in gameplay_clips:
+		var clip_name := String(logical_name)
+		var candidates: Array = ASSIGNED_CLIP_ALIASES.get(clip_name, [clip_name])
+		var source_name := _resolve_animation_clip(available_clips, candidates)
+		if source_name.is_empty():
+			push_warning("Assigned animation is missing from the GLB/FBX library: " + clip_name)
+			continue
+		var state_name := "clip_" + clip_name.to_snake_case()
+		var suffix := 2
+		while machine.has_node(state_name):
+			state_name = "clip_" + clip_name.to_snake_case() + "_" + str(suffix)
+			suffix += 1
+		var clip_node := AnimationNodeAnimation.new()
+		clip_node.animation = source_name
+		machine.add_node(state_name, clip_node)
+		rigged_states.append(state_name)
+		assigned_clip_states[clip_name] = state_name
+		assigned_clip_sources[clip_name] = source_name
+		_set_animation_loop(source_name, LOOPING_ANIMATION_CLIPS.has(clip_name))
+
+	set_meta("assigned_clip_states", assigned_clip_states)
 	if rigged_states.is_empty():
-		push_warning("No supported animation names found in Mixamo character. Available clips: " + str(rigged_animation_player.get_animation_list()))
-		rigged_model.queue_free()
-		rigged_model = null
-		rigged_animation_player = null
-		_show_procedural_meshes(self)
+		push_warning("No supported animation names found in Mixamo character.")
+		_fallback_to_procedural()
 		return
 	for from_state in rigged_states:
 		for to_state in rigged_states:
 			if from_state != to_state:
 				var transition := AnimationNodeStateMachineTransition.new()
-				transition.xfade_time = 0.20
+				transition.xfade_time = 0.18
 				machine.add_transition(from_state, to_state, transition)
-	var initial_state := "idle" if rigged_states.has("idle") else rigged_states[0]
 	var start_transition := AnimationNodeStateMachineTransition.new()
 	start_transition.xfade_time = 0.0
-	machine.add_transition("Start", initial_state, start_transition)
+	machine.add_transition("Start", "idle", start_transition)
 	rigged_animation_tree = AnimationTree.new()
 	rigged_animation_tree.name = "RiggedAnimationTree"
 	rigged_animation_tree.tree_root = machine
@@ -401,10 +563,8 @@ func _build_rigged_animation_tree() -> void:
 	rigged_animation_tree.anim_player = rigged_animation_tree.get_path_to(rigged_animation_player)
 	rigged_animation_tree.active = true
 	rigged_playback = rigged_animation_tree.get("parameters/playback") as AnimationNodeStateMachinePlayback
-	# Start explicitly: travel() may be ignored while the state machine is at Start.
-	rigged_playback.start(initial_state, true)
-	rigged_current_state = initial_state
-
+	rigged_playback.start("idle", true)
+	rigged_current_state = "idle"
 
 func _scale_animation_duration(animation: Animation, playback_speed: float) -> void:
 	if animation == null or playback_speed <= 0.0 or is_equal_approx(playback_speed, 1.0):
@@ -459,11 +619,11 @@ func _set_rigged_state(state_name: String) -> void:
 	rigged_playback.travel(state_name)
 
 
-func play_jump() -> void:
-	if rigged_model != null and rigged_states.has("jump"):
-		rigged_action_lock = 0.42
-		_set_rigged_state("jump")
+func play_animation_clip(clip_name: String, lock_seconds: float = -1.0) -> bool:
+	return play_assigned_clip(clip_name, lock_seconds)
 
+func play_jump() -> void:
+	play_assigned_clip("Jump")
 
 func play_throw() -> void:
 	if rigged_model != null and rigged_states.has("throw"):
@@ -492,25 +652,30 @@ func play_defeat() -> void:
 
 
 
+func set_player_locomotion(clip_name: String, speed_ratio: float, delta: float) -> void:
+	if rigged_model == null:
+		set_locomotion(speed_ratio, delta)
+		return
+	rigged_action_lock = maxf(0.0, rigged_action_lock - delta)
+	if rigged_action_lock > 0.0:
+		return
+	var state_name := ""
+	match clip_name:
+		"Idle": state_name = "idle"
+		"Walk", "Walking": state_name = "walk"
+		"Run": state_name = "run"
+		"Jump": state_name = "jump"
+	if state_name.is_empty():
+		state_name = String(assigned_clip_states.get(clip_name, ""))
+	if state_name.is_empty() or not rigged_states.has(state_name):
+		state_name = "run" if speed_ratio > RUN_ENTER_THRESHOLD else "walk" if speed_ratio > 0.08 else "idle"
+	if rigged_states.has(state_name):
+		_set_rigged_state(state_name)
+
 func set_locomotion(speed_ratio: float, delta: float) -> void:
 	if rigged_model != null:
-		rigged_action_lock = maxf(0.0, rigged_action_lock - delta)
-		if rigged_action_lock > 0.0:
-			return
-		# Begin locomotion with Walk; enter Run only after the player has
-		# accelerated further. A small exit hysteresis prevents state flicker.
-		var run_threshold := RUN_EXIT_THRESHOLD if rigged_current_state == "run" else RUN_ENTER_THRESHOLD
-		var next_state := "run" if speed_ratio > run_threshold else "walk" if speed_ratio > 0.08 else "idle"
-		if is_airborne:
-			if rigged_states.has("fall"):
-				next_state = "fall"
-			else:
-				# KayKit has a complete jump arc but no separate fall loop.
-				# Keep the jump pose active until the landing transition fires.
-				return
-		if not rigged_states.has(next_state):
-			next_state = "idle" if rigged_states.has("idle") else rigged_states[0]
-		_set_rigged_state(next_state)
+		var next_clip := "Idle" if speed_ratio <= 0.08 else "Run" if speed_ratio > RUN_ENTER_THRESHOLD else "Walking"
+		set_player_locomotion(next_clip, speed_ratio, delta)
 		return
 	locomotion_amount = move_toward(locomotion_amount, clampf(speed_ratio, 0.0, 1.0), delta * 5.5)
 	var amount := locomotion_amount

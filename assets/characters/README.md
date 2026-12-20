@@ -1,15 +1,38 @@
 # Character Models and Animations
 
-## Active character: Custom Mixamo winter character
+## Active character
 
-The runtime character is loaded from `mixamo_character_work 6.glb`. The GLB contains the winter character mesh, its Mixamo skeleton (65 joints), and four embedded animation clips:
+The runtime player and bot visual is loaded from `mixamo_character_work.glb`. It contains the shared 65-bone Mixamo skeleton and 24 embedded animation clips. Existing GLB, FBX, and animation assets remain in the repository.
 
-- `Idle` — standing / idle state.
-- `Walk` — normal movement.
-- `Run` — faster movement.
-- `Jump` — jump action.
+## Assigned gameplay clips
 
-The runtime maps these exact clips into the character AnimationTree state machine. Previous GLB models and animation assets are retained for rollback and comparison.
+The AnimationTree exposes these exact gameplay assignments:
 
-The procedural visual remains available as a fallback if the custom GLB, skeleton, AnimationPlayer, or required idle animation cannot be loaded. Snowball throwing continues to use the existing gameplay throw behavior; the four embedded clips are the locomotion/action set currently supplied by this GLB.
+| Clip | Use |
+|---|---|
+| `Breathing Idle` | After at least 30 seconds of continuous running and 10 seconds fully stopped. Imported from `animations/Breathing Idle.fbx`; its verified FBX take is `mixamo.com`, exposed by Godot as `mixamo_com`, and explicitly registered as `external/breathing_idle`. |
+| `Climbing` | Traversing a suitable low obstacle after the dynamic climb button appears. |
+| `Happy Idle` | Random idle action after 3–7 seconds when health is full. |
+| `Idle (1)` | Ready stance immediately after movement stops. |
+| `Idle` | Calm long idle after the short idle action finishes. |
+| `Jump (1)` | Short jump pressed while running. |
+| `Jumping Down (1)` | Automatic drop from a high ledge; the embedded source is spelled `Jumping Dowm (1)` and is mapped explicitly. |
+| `Jumping Down` | Automatic drop from a low ledge. |
+| `Run Look Back` | One-time glance after stopping a run when an enemy is behind the player. |
+| `Running Arc` | Fast crouched movement. |
+| `Running Jump` | Long jump after holding jump while running. |
+| `Running Slide` | Slide action while running. |
+| `Running Up Stairs` | Upward movement on detected stairs or sloped stair surfaces. |
+| `Sad Idle` | Idle action after multiple hits; takes priority over happy and calm idle. |
+| `Jump` | Ordinary jump from rest. |
+| `Slow Run` | Medium joystick movement. |
+| `Sneak Walk` | Crouched movement and crouched idle stance. |
+| `Walking` | Normal joystick movement. |
+| `Standard React Large From Front` | Strong hit from the front while stationary. |
+| `Run` | Fast movement when the quick-run toggle is active and the joystick crosses its run threshold. |
 
+`Standard Walk`, `Warrior Idle`, `Walk`, and all other imported clips stay in the source AnimationPlayer and are not assigned to gameplay states.
+
+## Validation
+
+GitHub Actions checks all 24 embedded clips, the 19 requested assignments plus `Run`, exact aliases, preserved unassigned clips, AnimationTree playback nodes, mobile control wiring, crouch and slide colliders, quick-run obstacle and ledge safety, cover climbing, low and high automatic drops, uphill/downhill slope classification, jump variants, snowball throwing, and directional strong-hit reaction. Headless checks do not replace a visual in-game review of retarget quality, root motion, mobile button placement, or collision behavior in varied level geometry.
