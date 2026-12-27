@@ -66,12 +66,15 @@ func _run_test() -> void:
 		return
 	var assigned_states: Dictionary = visual.get("assigned_clip_states")
 	var react_state := String(assigned_states.get("Standard React Large From Front", ""))
-	player.call("take_strong_hit", player.global_position + Vector3.BACK)
+	var facing: Vector3 = -visual.global_basis.z
+	facing.y = 0.0
+	facing = facing.normalized()
+	player.call("take_strong_hit", player.global_position - facing * 2.0)
 	if String(visual.get("rigged_current_state")) == react_state:
 		_fail("A strong hit from behind incorrectly played the front reaction.")
 		return
 	player.set("damage_cooldown", 0.0)
-	player.call("take_strong_hit", player.global_position + Vector3.FORWARD)
+	player.call("take_strong_hit", player.global_position + facing * 2.0)
 	if String(visual.get("rigged_current_state")) != react_state:
 		_fail("A strong hit from the front did not play its assigned reaction.")
 		return
