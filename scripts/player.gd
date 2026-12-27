@@ -203,14 +203,8 @@ func _physics_process(delta: float) -> void:
 	if hud and hud.active_touch != -1:
 		input_dir = hud.move_vector
 
-	var forward := -camera_yaw_pivot.global_basis.z
-	var right := camera_yaw_pivot.global_basis.x
-	forward.y = 0.0
-	right.y = 0.0
-	forward = forward.normalized()
-	right = right.normalized()
-	var direction := (right * input_dir.x + forward * -input_dir.y).limit_length(1.0)
-	var input_magnitude := input_dir.length()
+	var direction := _get_camera_relative_direction(input_dir)
+	var input_magnitude := clampf(input_dir.length(), 0.0, 1.0)
 	if direction.length() > 0.05:
 		last_move_direction = direction.normalized()
 
@@ -219,6 +213,9 @@ func _physics_process(delta: float) -> void:
 			auto_run = false
 		elif hud and hud.active_touch != -1:
 			# A fresh joystick touch gives the player control of the run direction.
+			auto_run = false
+		elif hud and input_dir.length() <= 0.05:
+			# Releasing the joystick must stop automatic sprint continuation.
 			auto_run = false
 		elif not _is_auto_run_path_safe(auto_run_direction):
 			auto_run = false
@@ -276,7 +273,7 @@ func _physics_process(delta: float) -> void:
 		_on_landed()
 	airborne = not is_on_floor()
 	was_airborne = airborne
-	visual.call("set_airborne", airborne)
+	visual.call("set_airborne", airborne, velocity.y <= -0.05 and not auto_drop_active)
 
 	var actual_speed := Vector2(velocity.x, velocity.z).length()
 	var moving := actual_speed > 0.14 and not is_climbing
@@ -293,6 +290,16 @@ func _physics_process(delta: float) -> void:
 	var speed_ratio := clampf(actual_speed / (SPEED * SPRINT_SPEED_MULTIPLIER), 0.0, 1.0)
 	visual.call("set_player_locomotion", locomotion_clip, speed_ratio, delta)
 	_update_climb_prompt(direction)
+
+func _get_camera_relative_direction(input_dir: Vector2) -> Vector3:
+	var forward := -camera_yaw_pivot.global_basis.z
+	var right := camera_yaw_pivot.global_basis.x
+	forward.y = 0.0
+	right.y = 0.0
+	forward = forward.normalized()
+	right = right.normalized()
+	return (right * input_dir.x + forward * -input_dir.y).limit_length(1.0)
+
 
 func _unhandled_input(event: InputEvent) -> void:
 	if health <= 0:
@@ -510,7 +517,7 @@ func request_slide() -> void:
 	is_sliding = true
 	slide_elapsed = 0.0
 	_set_capsule_height(SLIDE_CAPSULE_HEIGHT)
-	_play_assigned_action("Running Slide")
+	_play_assigned_action("Running Slide", SLIDE_DURATION)
 
 
 func _tick_slide(delta: float) -> void:
@@ -526,6 +533,8 @@ func _tick_slide(delta: float) -> void:
 func _finish_slide() -> void:
 	is_sliding = false
 	slide_elapsed = 0.0
+	if is_instance_valid(visual):
+		visual.call("cancel_animation_action")
 	var desired_height := CROUCH_CAPSULE_HEIGHT if is_crouched else STANDING_CAPSULE_HEIGHT
 	if not _capsule_clear_at(global_position, desired_height):
 		is_crouched = true
@@ -740,8 +749,13 @@ func _select_locomotion_clip(moving: bool, sprinting: bool, input_magnitude: flo
 		return "Climbing"
 	if is_sliding:
 		return "Running Slide"
-	if jump_has_started and not is_on_floor():
-		return jump_animation_name
+	if not is_on_floor():
+		if auto_drop_active:
+			return jump_animation_name
+		if jump_has_started and (velocity.y > 0.0 or bool(visual.call("is_animation_action_locked"))):
+			return jump_animation_name
+		if velocity.y <= 0.0 and not bool(visual.call("is_animation_action_locked")):
+			return "Falling"
 	if is_crouched:
 		if moving and sprinting:
 			return "Running Arc"

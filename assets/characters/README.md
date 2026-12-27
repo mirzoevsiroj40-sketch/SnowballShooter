@@ -33,6 +33,8 @@ The AnimationTree exposes these exact gameplay assignments:
 
 `Standard Walk`, `Warrior Idle`, `Walk`, and all other imported clips stay in the source AnimationPlayer and are not assigned to gameplay states.
 
+The player controller also exposes logical `Falling` and `Landing` phases. The GLB has no dedicated clips with those names, so `Falling` reuses the verified `Jumping Down` clip and `Landing` reuses `Idle (1)`; these are state aliases, not new imported animations. Locomotion playback speed is adjusted from measured horizontal character velocity so the cycle rate follows movement instead of remaining fixed. Releasing the joystick clears automatic sprint continuation and decelerates the player to a stop.
+
 ## Validation
 
 GitHub Actions checks all 24 embedded clips, the 19 requested assignments plus `Run`, exact aliases, preserved unassigned clips, AnimationTree playback nodes, mobile control wiring, crouch and slide colliders, quick-run obstacle and ledge safety, cover climbing, low and high automatic drops, uphill/downhill slope classification, jump variants, snowball throwing, and directional strong-hit reaction. Headless checks do not replace a visual in-game review of retarget quality, root motion, mobile button placement, or collision behavior in varied level geometry.

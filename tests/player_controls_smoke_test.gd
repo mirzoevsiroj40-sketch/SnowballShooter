@@ -66,12 +66,31 @@ func _run_test() -> void:
 		return
 	var assigned_states: Dictionary = visual.get("assigned_clip_states")
 	var react_state := String(assigned_states.get("Standard React Large From Front", ""))
-	player.call("take_strong_hit", player.global_position + Vector3.BACK)
+	if react_state.is_empty():
+		_fail("The assigned front-hit reaction state is missing.")
+		return
+	# Stabilize the test fixture before validating directional hit reactions.
+	player.set("auto_run", false)
+	player.set("jump_has_started", false)
+	player.set("is_sliding", false)
+	player.set("is_climbing", false)
+	player.set("damage_cooldown", 0.0)
+	player.set("velocity", Vector3.ZERO)
+	visual.call("cancel_animation_action")
+	for frame_index in range(3):
+		await physics_frame
+	player.set("velocity", Vector3.ZERO)
+	var facing: Vector3 = -visual.global_basis.z
+	facing.y = 0.0
+	facing = facing.normalized()
+	player.call("take_strong_hit", player.global_position - facing * 2.0)
 	if String(visual.get("rigged_current_state")) == react_state:
 		_fail("A strong hit from behind incorrectly played the front reaction.")
 		return
 	player.set("damage_cooldown", 0.0)
-	player.call("take_strong_hit", player.global_position + Vector3.FORWARD)
+	visual.call("cancel_animation_action")
+	player.set("velocity", Vector3.ZERO)
+	player.call("take_strong_hit", player.global_position + facing * 2.0)
 	if String(visual.get("rigged_current_state")) != react_state:
 		_fail("A strong hit from the front did not play its assigned reaction.")
 		return
@@ -93,6 +112,10 @@ func _run_test() -> void:
 	if String(player.call("_select_locomotion_clip", true, true, 0.9, false)) != "Run":
 		_fail("Fast joystick movement did not select Run.")
 		return
+	var diagonal_direction: Vector3 = player.call("_get_camera_relative_direction", Vector2(1.0, -1.0))
+	if not is_equal_approx(diagonal_direction.length(), 1.0):
+		_fail("Diagonal joystick input was not normalized to the same maximum speed.")
+		return
 
 	hud.set("active_touch", 41)
 	hud.set("move_vector", Vector2(0.0, -0.9))
@@ -103,10 +126,13 @@ func _run_test() -> void:
 		return
 	hud.set("active_touch", -1)
 	hud.set("move_vector", Vector2.ZERO)
-	for frame_index in range(3):
+	for frame_index in range(60):
 		await physics_frame
-	if not bool(player.get("auto_run")):
-		_fail("Automatic running stopped when the joystick was released.")
+	if bool(player.get("auto_run")):
+		_fail("Fast running continued after the joystick was released.")
+		return
+	if Vector2(player.velocity.x, player.velocity.z).length() > 0.15:
+		_fail("Player did not decelerate to a stop after joystick release.")
 		return
 	hud.set("active_touch", 42)
 	hud.set("move_vector", Vector2(0.0, -0.3))
@@ -331,11 +357,35 @@ func _run_test() -> void:
 	if not is_equal_approx(player_capsule.height, 2.1):
 		_fail("Slide did not restore the standing collider.")
 		return
+	if bool(visual.call("is_animation_action_locked")):
+		_fail("Slide action lock remained active after the physical slide ended.")
+		return
 	for frame_index in range(180):
 		if not bool(visual.call("is_animation_action_locked")):
 			break
 		await physics_frame
 
+	# Re-establish a deterministic grounded, idle fixture after the slide test.
+	player.set("auto_run", false)
+	player.set("jump_input_held", false)
+	player.set("jump_has_started", false)
+	player.set("auto_drop_active", false)
+	player.set("is_sliding", false)
+	player.set("is_climbing", false)
+	player.set("velocity", Vector3.ZERO)
+	player.global_position = Vector3(0.0, 0.0, 7.0)
+	visual.call("cancel_animation_action")
+	var jump_fixture_grounded := false
+	for frame_index in range(120):
+		await physics_frame
+		if player.is_on_floor():
+			jump_fixture_grounded = true
+			break
+	if not jump_fixture_grounded:
+		_fail("Jump-from-rest fixture could not settle on the arena floor.")
+		return
+	player.set("velocity", Vector3.ZERO)
+	visual.call("cancel_animation_action")
 	player.call("begin_jump_input")
 	if not bool(player.get("jump_has_started")) or String(player.get("jump_animation_name")) != "Jump":
 		_fail("A jump from rest did not select the ordinary Jump clip.")
