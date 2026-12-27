@@ -338,6 +338,9 @@ func _run_test() -> void:
 	if not is_equal_approx(player_capsule.height, 2.1):
 		_fail("Slide did not restore the standing collider.")
 		return
+	if bool(visual.call("is_animation_action_locked")):
+		_fail("Slide action lock remained active after the physical slide ended.")
+		return
 	for frame_index in range(180):
 		if not bool(visual.call("is_animation_action_locked")):
 			break
