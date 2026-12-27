@@ -105,9 +105,9 @@ func _run_test() -> void:
 		return
 
 	visual.set_player_locomotion("Walking", 0.15, 1.0)
-	var walk_animation_scale: float = visual.rigged_animation_player.speed_scale
+	var walk_animation_scale: float = float(visual.rigged_animation_tree.get("parameters/walk/Speed/scale"))
 	visual.set_player_locomotion("Run", 1.0, 1.0)
-	var fast_run_animation_scale: float = visual.rigged_animation_player.speed_scale
+	var fast_run_animation_scale: float = float(visual.rigged_animation_tree.get("parameters/run/Speed/scale"))
 	if fast_run_animation_scale <= walk_animation_scale:
 		_fail("Locomotion animation speed did not increase with actual movement speed.")
 		return
