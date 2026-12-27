@@ -604,7 +604,7 @@ func _make_animation_state(animation_name: String, use_speed_scale: bool) -> Ani
 	blend_tree.add_node("Speed", speed_node, Vector2.ZERO)
 	blend_tree.add_node("Animation", animation_node, Vector2(220.0, 0.0))
 	blend_tree.connect_node("Speed", 0, "Animation")
-	blend_tree.connect_node("Output", 0, "Speed")
+	blend_tree.connect_node("output", 0, "Speed")
 	return blend_tree
 
 
