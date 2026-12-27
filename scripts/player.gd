@@ -747,10 +747,13 @@ func _select_locomotion_clip(moving: bool, sprinting: bool, input_magnitude: flo
 		return "Climbing"
 	if is_sliding:
 		return "Running Slide"
-	if jump_has_started and not is_on_floor():
-		if auto_drop_active or velocity.y > 0.0 or bool(visual.call("is_animation_action_locked")):
+	if not is_on_floor():
+		if auto_drop_active:
 			return jump_animation_name
-		return "Falling"
+		if jump_has_started and (velocity.y > 0.0 or bool(visual.call("is_animation_action_locked"))):
+			return jump_animation_name
+		if velocity.y <= 0.0 and not bool(visual.call("is_animation_action_locked")):
+			return "Falling"
 	if is_crouched:
 		if moving and sprinting:
 			return "Running Arc"
