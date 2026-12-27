@@ -53,28 +53,27 @@ func _create_environment() -> void:
 	env.sky = Sky.new()
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color = Color(0.72, 0.82, 0.95)
-	env.ambient_light_energy = 0.35
-	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	env.ambient_light_energy = 0.8
 	world.environment = env
 	add_child(world)
 
 	var sun := DirectionalLight3D.new()
 	sun.rotation_degrees = Vector3(-55, -25, 0)
-	sun.light_energy = 0.72
+	sun.light_energy = 1.15
 	sun.shadow_enabled = true
 	add_child(sun)
 
 func _create_arena() -> void:
-	_add_box(Vector3(0, -0.5, 0), Vector3(32, 1, 32), Color(0.68, 0.79, 0.88), true)
+	_add_box(Vector3(0, -0.5, 0), Vector3(32, 1, 32), Color(0.88, 0.95, 1.0), true)
 	# Boundary walls
-	_add_box(Vector3(0, 1.0, -16), Vector3(32, 2, 0.5), Color(0.62, 0.76, 0.86), true)
-	_add_box(Vector3(0, 1.0, 16), Vector3(32, 2, 0.5), Color(0.62, 0.76, 0.86), true)
-	_add_box(Vector3(-16, 1.0, 0), Vector3(0.5, 2, 32), Color(0.62, 0.76, 0.86), true)
-	_add_box(Vector3(16, 1.0, 0), Vector3(0.5, 2, 32), Color(0.62, 0.76, 0.86), true)
+	_add_box(Vector3(0, 1.0, -16), Vector3(32, 2, 0.5), Color(0.78, 0.9, 0.98), true)
+	_add_box(Vector3(0, 1.0, 16), Vector3(32, 2, 0.5), Color(0.78, 0.9, 0.98), true)
+	_add_box(Vector3(-16, 1.0, 0), Vector3(0.5, 2, 32), Color(0.78, 0.9, 0.98), true)
+	_add_box(Vector3(16, 1.0, 0), Vector3(0.5, 2, 32), Color(0.78, 0.9, 0.98), true)
 
 	# Simple cover blocks
 	for p in [Vector3(-5, 0.65, 1), Vector3(5, 0.65, -2), Vector3(0, 0.65, -6), Vector3(-8, 0.65, -7), Vector3(8, 0.65, 7)]:
-		_add_box(p, Vector3(2.4, 1.3, 1.5), Color(0.50, 0.68, 0.80), true)
+		_add_box(p, Vector3(2.4, 1.3, 1.5), Color(0.65, 0.84, 0.96), true)
 
 	# Stylized pine trees
 	for p in [Vector3(-11, 0, -10), Vector3(11, 0, -10), Vector3(-12, 0, 10), Vector3(12, 0, 10)]:
