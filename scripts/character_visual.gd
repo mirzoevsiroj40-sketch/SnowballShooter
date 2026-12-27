@@ -522,7 +522,7 @@ func _build_rigged_animation_tree() -> void:
 	for state_name in base_aliases:
 		if not resolved.has(state_name):
 			continue
-		var uses_speed_scale := state_name in ["walk", "run"]
+		var uses_speed_scale: bool = state_name in ["walk", "run"]
 		var base_node := _make_animation_state(String(resolved[state_name]), uses_speed_scale)
 		machine.add_node(state_name, base_node)
 		rigged_states.append(state_name)
@@ -545,7 +545,7 @@ func _build_rigged_animation_tree() -> void:
 		while machine.has_node(state_name):
 			state_name = "clip_" + clip_name.to_snake_case() + "_" + str(suffix)
 			suffix += 1
-		var uses_speed_scale := clip_name in ["Walking", "Slow Run", "Sneak Walk", "Running Arc", "Running Up Stairs"]
+		var uses_speed_scale: bool = clip_name in ["Walking", "Slow Run", "Sneak Walk", "Running Arc", "Running Up Stairs"]
 		var clip_node := _make_animation_state(source_name, uses_speed_scale)
 		machine.add_node(state_name, clip_node)
 		rigged_states.append(state_name)
