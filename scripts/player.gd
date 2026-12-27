@@ -533,6 +533,8 @@ func _tick_slide(delta: float) -> void:
 func _finish_slide() -> void:
 	is_sliding = false
 	slide_elapsed = 0.0
+	if is_instance_valid(visual):
+		visual.call("cancel_animation_action")
 	var desired_height := CROUCH_CAPSULE_HEIGHT if is_crouched else STANDING_CAPSULE_HEIGHT
 	if not _capsule_clear_at(global_position, desired_height):
 		is_crouched = true
