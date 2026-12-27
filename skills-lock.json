@@ -8,6 +8,15 @@
       "source": "addyosmani/agent-skills",
       "sourceType": "github"
     },
+    "addy-performance-optimization": {
+      "commit": "702dac3bb2282d8c88c003acb15070e21331cd08",
+      "computedHash": "d39494143ad8d9947d4946dd257bc5d7eaf64da453c2445f1952376f9bef29d5",
+      "installMode": "copy",
+      "skillName": "performance-optimization",
+      "skillPath": "skills/performance-optimization/SKILL.md",
+      "source": "addyosmani/agent-skills",
+      "sourceType": "github"
+    },
     "ai-behavior-trees-utility-ai": {
       "commit": "2edd54a2af7234030770e862b155057df79988be",
       "computedHash": "cf907aa8e339ca034ebd30a868148f7fa678dd3058f17636002772835612724a",
@@ -441,11 +450,11 @@
       "sourceType": "github"
     },
     "performance-optimization": {
-      "commit": "702dac3bb2282d8c88c003acb15070e21331cd08",
-      "computedHash": "64374f391b405b10ade944ee223c1145942f1dd3ef088d5502da5c7d0d6a0a97",
+      "commit": "2edd54a2af7234030770e862b155057df79988be",
+      "computedHash": "a879f5955e9513726289759e6c79b888c733ceafbe0a3f94c4297812ef16949c",
       "installMode": "copy",
-      "skillPath": "skills/performance-optimization/SKILL.md",
-      "source": "addyosmani/agent-skills",
+      "skillPath": "skills/disciplines/performance-optimization/SKILL.md",
+      "source": "gamedev-skills/awesome-gamedev-agent-skills",
       "sourceType": "github"
     },
     "phaser-arcade-physics": {

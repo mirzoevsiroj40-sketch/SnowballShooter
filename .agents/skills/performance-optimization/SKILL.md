@@ -1,267 +1,218 @@
 ---
 name: performance-optimization
-description: Optimizes application performance across frontend, backend, queries, and databases. Use when performance requirements exist, when you suspect performance regressions, when Core Web Vitals or load times need improvement, when N+1 query patterns need fixing, or when profiling reveals bottlenecks. Use when asked why code is slow or how to make it fast, even when the code is pasted inline and the fix looks obvious.
+description: >
+  Finds and fixes game frame-rate problems by measurement in Godot, Unity, Unreal or Roblox: CPU-
+  vs GPU-bound, then the biggest fix (draw calls, pooling, GC spikes). Use for low FPS, stutter, a
+  first-use hitch, or requests to optimize or profile. Not for build size (`unity-build-size`),
+  physics jitter (`physics-tuning`) or network lag (`roblox-networking`, `godot-multiplayer`).
 ---
 
-# Performance Optimization
+# Performance optimization
 
-## Overview
+The loop: **set a budget, measure, find the one bottleneck, fix it, measure again, report the
+numbers.** Reproduce the slow moment and find where the frame time goes before changing
+anything. Keep what helps the player. The user can describe the symptom in their own words.
 
-Measure before optimizing. Performance work without measurement is guessing — and guessing leads to premature optimization that adds complexity without improving what matters. Profile first, identify the actual bottleneck, fix it, measure again. Optimize only what measurements prove matters.
+## When to use
 
-## When to Use
+- The frame rate is low or uneven, or a target (60 FPS desktop, 30 or 60 on mobile) is missed.
+- Hitches: first-time effects, loading mid-game, periodic GC pauses, big fights.
+- Choosing what to optimize, setting budgets, or adding a performance check to CI.
 
-- Performance requirements exist in the spec (load time budgets, response time SLAs)
-- Users or monitoring report slow behavior
-- Core Web Vitals scores are below thresholds
-- You suspect a change introduced a regression
-- Building features that handle large datasets or high traffic
+**Not this skill:** physics stability (`physics-tuning`), install or download size
+(`unity-build-size`), network latency (`roblox-networking`, `godot-multiplayer`), shader maths
+(`shader-programming`).
 
-**When NOT to use:** Don't optimize before you have evidence of a problem. Premature optimization adds complexity that costs more than the performance it gains.
+## Core workflow
 
-## Core Web Vitals Targets
+1. **Turn the complaint into a number.** Target FPS gives the budget: 60 FPS is 16.67 ms, 30 is
+   33.3 ms, 120 is 8.33 ms. Find a repeatable worst-case scene and save it (a test level, a
+   recorded input, a fixed seed).
+2. **Record the real baseline.** A 4 ms frame and a 15 ms frame can both show 60 FPS.
+   For a second diagnostic run on desktop, compare with caps and VSync off if supported.
+   Use Godot `--disable-vsync --max-fps 0`, Unity `QualitySettings.vSyncCount = 0` and
+   `Application.targetFrameRate = -1` or Unreal `r.VSync 0` and `t.MaxFPS 0`. Restore
+   the player's settings and verify the result at the intended cap.
+3. **Profile a release-like build on target hardware.** Editor and debug builds add overhead
+   and skip compiler optimization; use a Godot release export, a Unity Development build with
+   the profiler attached, or an Unreal Development or Test build.
+4. **Separate time spent working from time spent waiting.** Look at CPU and GPU timelines,
+   including synchronization, stalls, frame caps and the cost of presenting. Timing one
+   function on the CPU says little about GPU load. Fixing the side that isn't limiting
+   changes nothing.
+5. **Fix the single biggest cost**, preferring doing less work (cache, partition space,
+   run less often) over polishing a hot line. Test one explanation at a time. For example,
+   hold the particle count constant and cut the screen area each covers. If GPU time drops,
+   inspect blending and overdraw. Next try fewer particles with similar coverage.
+6. **Re-measure the same route on the same machine**, at least three runs each, and keep
+   or revert on the numbers. A change smaller than the spread between runs is noise.
+   For “keep the look”, capture before and after at play size. Compare the brightest
+   accent, the player's outline and the busy moment in motion. Use `game-visuals` to
+   find a cheaper treatment if the effect lost its character.
+7. **Set budgets** per subsystem (Pattern 1) and per asset ([asset budgets](references/profiling-and-budgets.md#7-asset-budgets-prevent-regressions-at-the-source)) so the fix stays fixed, and add
+   the frame-time check to CI where the engine allows it (Pattern 3 in Godot).
+8. **Report** the hardware, build, scene, before and after typical frame time and slow
+   frames (p95 or p99), the bottleneck and the fix. Say what was measured headless or in
+   the editor and what still needs the user's device.
 
-| Metric | Good | Needs Improvement | Poor |
-|--------|------|-------------------|------|
-| **LCP** (Largest Contentful Paint) | ≤ 2.5s | ≤ 4.0s | > 4.0s |
-| **INP** (Interaction to Next Paint) | ≤ 200ms | ≤ 500ms | > 500ms |
-| **CLS** (Cumulative Layout Shift) | ≤ 0.1 | ≤ 0.25 | > 0.25 |
+## Patterns
 
-## The Optimization Workflow
+### 1. Frame budget split
 
-```
-1. MEASURE  → Establish baseline with real data
-2. IDENTIFY → Find the actual bottleneck (not assumed)
-3. FIX      → Address the specific bottleneck
-4. VERIFY   → Measure again; keep or revert
-5. GUARD    → Add monitoring or tests to prevent regression
-```
-
-### Step 1: Measure
-
-Two complementary approaches — use both:
-
-- **Synthetic (Lighthouse, DevTools Performance tab):** Controlled conditions, reproducible. Best for CI regression detection and isolating specific issues.
-- **RUM (web-vitals library, CrUX):** Real user data in real conditions. Required to validate that a fix actually improved user experience.
-
-**Frontend:**
-```javascript
-// Synthetic: Lighthouse in Chrome DevTools (or CI)
-// Chrome DevTools → Performance tab → Record
-// Chrome DevTools MCP → Performance trace
-
-// RUM: Web Vitals library in code
-import { onLCP, onINP, onCLS } from 'web-vitals';
-
-onLCP(console.log);
-onINP(console.log);
-onCLS(console.log);
-```
-
-**Backend:**
-```javascript
-// Response time logging
-// Application Performance Monitoring (APM)
-// Database query logging with timing
-
-// Simple timing
-console.time('db-query');
-const result = await db.query(...);
-console.timeEnd('db-query');
+```text
+@60 FPS = 16.67 ms. The slower of CPU frame and GPU frame sets the frame rate.
+Example sub-budgets: gameplay/scripts ~5 ms · physics ~3 ms · render submit ~4 ms · UI ~2 ms · slack.
+Mobile: keep 20-30% headroom so the game survives thermal throttling.
 ```
 
-### Where to Start Measuring
+### 2. Where each engine reports the split
 
-Use the symptom to decide what to measure first:
-
-```
-What is slow?
-├── First page load
-│   ├── Large bundle? --> Measure bundle size, check code splitting
-│   ├── Slow server response? --> Measure TTFB in DevTools Network waterfall
-│   │   ├── DNS long? --> Add dns-prefetch / preconnect for known origins
-│   │   ├── TCP/TLS long? --> Enable HTTP/2, check edge deployment, keep-alive
-│   │   └── Waiting (server) long? --> Profile backend, check queries and caching
-│   └── Render-blocking resources? --> Check network waterfall for CSS/JS blocking
-├── Interaction feels sluggish
-│   ├── UI freezes on click? --> Profile main thread, look for long tasks (>50ms)
-│   ├── Form input lag? --> Check re-renders, controlled component overhead
-│   └── Animation jank? --> Check layout thrashing, forced reflows
-├── Page after navigation
-│   ├── Data loading? --> Measure API response times, check for waterfalls
-│   └── Client rendering? --> Profile component render time, check for N+1 fetches
-└── Backend / API
-    ├── Single endpoint slow? --> Profile database queries, check indexes
-    ├── All endpoints slow? --> Check connection pool, memory, CPU
-    └── Intermittent slowness? --> Check for lock contention, GC pauses, external deps
+```text
+Godot 4.8     : Debugger > Profiler (script and physics), Visual Profiler (CPU vs GPU render time
+                per pass), Monitors (FPS, draw calls, memory, pipeline compilations).
+                Performance.get_monitor(TIME_PROCESS) is the worst frame of the last second in
+                SECONDS, refreshed once a second; time frames yourself for per-frame spikes.
+Unity 6.3 LTS : Profiler window + Frame Debugger. ProfilerRecorder on "CPU Main Thread Frame Time"
+                and "GPU Frame Time" (release players need Frame Timing Stats in Player Settings).
+Unreal 5.9    : stat unit (Frame / Game / Draw / RHIT / GPU), stat scenerendering (draw calls),
+                Unreal Insights; `csvprofile frames=600` writes a CSV capture you can read.
+Roblox        : MicroProfiler (Ctrl+F6 in Studio and the desktop client; mobile via its web UI).
+# Game and Draw are CPU threads. Frame near Game or Draw points at that thread. GPU time
+# tracks Frame anyway, so with Game and Draw well under Frame, suspect the GPU.
 ```
 
-### Step 2: Identify the Bottleneck
+**Roblox:** profile on a mid-range phone, because a capped desktop hides the problem. With
+Studio Assistant, Roblox's built-in `rbx-perf-profiling` (reads MicroProfiler captures) and
+`rbx-scene-analysis` (rendering cost, memory, leaked instances) give real data; use
+`roblox-studio-workflow` to run checks in Studio, `roblox-physics` for assembly and simulation
+cost, and `roblox-networking` when "lag" means network delay rather than frame time.
 
-Common bottlenecks by category:
+### 3. Check a steady workload in Godot
 
-**Frontend:**
+Copy [frame_stats.gd](assets/frame_stats.gd) into a disposable test project with the
+representative scene. Import it first. Keep a seed and input trace constant.
 
-| Symptom | Likely Cause | Investigation |
-|---------|-------------|---------------|
-| Slow LCP | Large images, render-blocking resources, slow server | Check network waterfall, image sizes |
-| High CLS | Images without dimensions, late-loading content, font shifts | Check layout shift attribution |
-| Poor INP | Heavy JavaScript on main thread, large DOM updates | Check long tasks in Performance trace |
-| Slow initial load | Large bundle, many network requests | Check bundle size, code splitting |
-
-**Backend:**
-
-| Symptom | Likely Cause | Investigation |
-|---------|-------------|---------------|
-| Slow API responses | N+1 queries, missing indexes, unoptimized queries | Check database query log |
-| Memory growth | Leaked references, unbounded caches, large payloads | Heap snapshot analysis |
-| CPU spikes | Synchronous heavy computation, regex backtracking | CPU profiling |
-| High latency | Missing caching, redundant computation, network hops | Trace requests through the stack |
-
-### Step 3: Fix the Bottleneck
-
-Fix the one thing Step 2 identified, nothing else. The anti-patterns below are the usual suspects; each entry gives the rule and the signature to recognize it, and links to a worked fix in [references/optimization-patterns.md](references/optimization-patterns.md). Open the one you need when you reach that code, not before.
-
-**Backend**
-
-- **N+1 queries.** One query per row is the most common backend bottleneck. Fetch the relation in the same query (join/include) instead of in the loop. [Pattern](references/optimization-patterns.md#n1-queries-backend).
-- **Unbounded data fetching.** Every list endpoint paginates with a limit and a stable order. [Pattern](references/optimization-patterns.md#unbounded-data-fetching).
-- **Queries that ignore their index.** "Add an index" is the guess; `EXPLAIN ANALYZE` is the measurement. A `Seq Scan` where you expected an index, a `rows=` estimate off by an order of magnitude, and a `Sort` node above the scan each call for a different fix; a bad `rows=` estimate means stale statistics, so run `ANALYZE` rather than adding an index. Index for the shape of the query (equality columns first, then the range or sort column). A plain index will not help a query on a low-selectivity dominant value (a partial index serves the rare value), a leading wildcard (needs trigram or full-text), or a function applied to the column (index the expression, as in `WHERE lower(email) = ?`), and every index taxes every write. Re-run the plan afterwards; an index that did not change it is a revert. [Pattern](references/optimization-patterns.md#queries-that-ignore-their-index).
-- **Connection pool exhaustion.** Signature: *every* endpoint slows at once, time is spent waiting for a connection rather than executing, and the database shows mostly idle sessions. One pool per process, sized so `instances × max` stays under the database's connection ceiling. Bigger is not faster; it relocates the queue to the database where it is harder to see. With unbounded instance counts (serverless, autoscaling), multiplex through a proxy (pgbouncer, RDS Proxy) instead of raising `max`. [Pattern](references/optimization-patterns.md#connection-pool-exhaustion).
-- **Missing caching.** Cache what is expensive to produce and read far more often than it changes; caching an already-fast query adds a network hop and a staleness bug in exchange for nothing. Pick the layer deliberately (in-process, shared, CDN). Every input that changes the response belongs in the key (tenant, locale, permissions, feature flags): a key that omits the viewer is how one user's data gets served to another. Choose one invalidation strategy (TTL, event or tag based, versioned keys) and state the acceptable staleness window explicitly. Guard hot keys against the stampede: serve stale while one request recomputes, or coalesce concurrent misses behind a single in-flight promise. Never cache what must be fresh (balances, permissions, inventory at checkout). [Pattern](references/optimization-patterns.md#missing-caching-backend); request coalescing, write strategies, and negative caching in `references/shared/performance-checklist.md`.
-
-**Frontend**
-
-- **Missing image optimization.** Every image declares `width` and `height` (CLS). The LCP image gets `fetchpriority="high"`, modern formats (AVIF, WebP) through `<picture>`, and `srcset`/`sizes` for resolution switching; below-the-fold images get `loading="lazy"` and `decoding="async"`. [Pattern](references/optimization-patterns.md#missing-image-optimization-frontend).
-- **Unnecessary re-renders.** An object or function created in render is a new reference every time and re-renders every child that receives it. Hoist constants; reserve `React.memo` and `useMemo` for work the profile shows is expensive, since overuse is its own cost. [Pattern](references/optimization-patterns.md#unnecessary-re-renders-react).
-- **Large bundle size.** Modern bundlers tree-shake ESM named imports on their own; the real gains are route-level code splitting and lazy-loading heavy, rarely-used features behind `Suspense`. Profile before changing import styles. [Pattern](references/optimization-patterns.md#large-bundle-size).
-
-### Step 4: Verify (Keep or Revert)
-
-A fix is a hypothesis until you re-measure. This step decides whether it survives.
-
-**Re-measure the way you measured the baseline:** same command, same conditions, same fixed budget (wall-clock, sample count, or request count). A baseline taken on a cold cache against a result taken on a warm one measures the cache, not your change.
-
-**Change one thing at a time.** Three optimizations landed together produce one number, and you cannot attribute it. If they must ship together, measure each in isolation first.
-
-**Beat the noise, not just the mean.** Repeat the measurement and compare the delta against run-to-run variance. A 3% gain inside ±5% variance is not a gain; it is a different sample.
-
-Then decide, strictly:
-
-| Result vs. baseline | Action |
-|---|---|
-| Past the threshold, tests green | **Keep.** Commit with the before/after numbers in the message. |
-| Within noise (no measurable change) | **Revert.** |
-| Worse | **Revert.** |
-| Improved, but a test went red | **Revert.** A regression wearing a win's clothing. |
-
-**"Neutral" is a revert, not a keep.** This is the step teams skip: the change is already written, throwing it away feels wasteful, so it lands unmeasured, and the codebase accretes complexity that never bought anything. Code you keep, you maintain forever. Make it pay for itself.
-
-**Correctness gates the metric.** The suite stays green *and* the number moves. An "optimization" that wins by dropping work the product needed (skipping a validation, caching something that must be fresh, removing an `await` that was load-bearing) is a regression, not a win.
-
-#### Log every attempt, including the reverted ones
-
-Reverted work leaves no trace in git history, which is exactly why the same dead idea gets tried again next quarter. Keep a short ledger so a discarded idea stays discarded:
-
-| Idea | Baseline → Result | Verdict | Why |
-|---|---|---|---|
-| Memoize the row component | INP 240ms → 235ms | reverted | Inside noise (±15ms). Rows weren't the bottleneck. |
-| Virtualize the list | INP 240ms → 90ms | kept | Long tasks gone from the trace. |
-| Preconnect to the API origin | LCP 2.8s → 2.8s | reverted | Already same-origin. |
-
-A section in the PR description or a `PERF.md` in the repo both work. What matters is that the next person (or the next agent) reads it before proposing an experiment, and doesn't re-run one that already failed.
-
-### Step 5: Guard Against Regression
-
-Guard the metric the user actually feels, not every available number. Use the
-same LCP, INP, p95 latency, or other primary metric that justified the fix.
-
-Use two complementary layers when the surface is user-facing:
-
-- **Synthetic CI gate:** Catch reproducible regressions before merge with a
-  performance budget. Repeat noisy measurements or compare a median/trend so
-  normal run-to-run variance does not turn the gate into a flaky check.
-- **Field monitoring:** Alert on a meaningful p75 movement in RUM data. Use
-  attributed `web-vitals` data to locate the cause; treat CrUX's rolling window
-  as confirmation rather than an immediate alert.
-
-When either guard fires, return to Step 1 and establish a fresh baseline before
-proposing another fix.
-
-**Set budgets and enforce them:**
-
-```
-JavaScript bundle: < 200KB gzipped (initial load)
-CSS: < 50KB gzipped
-Images: < 200KB per image (above the fold)
-Fonts: < 100KB total
-API response time: < 200ms (p95)
-Time to Interactive: < 3.5s on 4G
-Lighthouse Performance score: ≥ 90
+```sh
+godot --headless --path . --import
+godot --headless --fixed-fps 60 --path . --script res://frame_stats.gd -- res://levels/worst.tscn 600 16.67
 ```
 
-**Enforce in CI:**
-```bash
-# Bundle size check
-npx bundlesize --config bundlesize.config.json
+`--fixed-fps 60` advances **simulation** by 1/60 s per step. The script still measures
+wall time between process frames. It ignores 60 warm-up frames and takes the requested
+sample count, then prints a `FRAME` summary. Exit 1 means p95 is over the ms budget, so
+the script can gate CI. Exit 2 signals a bad argument or scene setup. Treat missing
+output, errors in the log or an early exit as an incomplete run. Match the actual scene
+workload. A menu or idle character can be much cheaper than an active level. On a shared
+or busy machine, compare runs on that one machine only. In CI, set the budget well above
+the local p95 so it catches big regressions, and re-measure locally when it fails.
 
-# Lighthouse CI. The CLI package is @lhci/cli; unscoped `lhci` on npm is not it.
-npx --package=@lhci/cli lhci autorun
+This headless test catches changes in script and physics cost. It cannot establish GPU
+time, first-use hitches or real frame pacing. For those, run a release export with
+`--disable-vsync --max-fps 0 --print-fps` for frame times, and run the same scene from the
+editor with the Visual Profiler for CPU and GPU ms. Record any target you couldn't test.
+
+### 4. Object pooling (stop allocating and freeing in hot loops)
+
+```gdscript
+var _pool: Array[Node2D] = []                     # Node3D for 3D; both have `visible`
+func acquire() -> Node2D:
+    var n: Node2D = _pool.pop_back() if not _pool.is_empty() else bullet_scene.instantiate()
+    n.set_process(true); n.visible = true
+    return n
+func release(n: Node2D) -> void:
+    n.set_process(false); n.visible = false       # disable + hide; don't free
+    _pool.append(n)
+# Pre-warm at load. Also reset velocity, timers and signal connections on release.
 ```
 
-## See Also
+### 5. Cut draw calls and state changes
 
-For detailed performance checklists, optimization commands, and anti-pattern reference, see `references/shared/performance-checklist.md`.
+```text
+- Atlas textures and share materials so sprites and meshes batch.
+- Identical meshes: GPU instancing (Unity; under URP/HDRP the SRP Batcher or GPU Resident Drawer
+  takes over), MultiMesh/MultiMeshInstance (Godot), Instanced Static Mesh (Unreal).
+- Static geometry: static batching (off by default in new Unity 6.7 projects; turn it on
+  in Player Settings) or baking. Bake lighting that does not move.
+- Overdraw: fewer large overlapping transparent and particle layers.
+- Fill-rate bound: lower render resolution or scale (2x pixel ratio is 4x the pixels).
+Measure main thread, render thread, draw calls and GPU ms. A win on one need not change all four.
+```
 
+### 6. Kill per-frame allocations (GC spikes are periodic hitches)
 
-## Common Rationalizations
+```csharp
+// Unity 6.3 LTS. Steady state should be 0 B "GC Allocated In Frame".
+void Update() {
+    _hits = Physics.RaycastNonAlloc(ray, _hitBuffer);   // reuse a preallocated array
+    for (int i = 0; i < _hits; i++) { /* ... */ }
+}   // hit order is undefined and a full buffer may miss the nearest hit: size it, sort if needed
+// No LINQ, string building or FindObjectsByType in Update. Cache references once.
+// GDScript: reuse Arrays/Dictionaries instead of building new ones each _process.
+```
 
-| Rationalization | Reality |
-|---|---|
-| "We'll optimize later" | Performance debt compounds. Fix obvious anti-patterns now, defer micro-optimizations. |
-| "It's fast on my machine" | Your machine isn't the user's. Profile on representative hardware and networks. |
-| "This optimization is obvious" | If you didn't measure, you don't know. Profile first. |
-| "Users won't notice 100ms" | Research shows 100ms delays impact conversion rates. Users notice more than you think. |
-| "The framework handles performance" | Frameworks prevent some issues but can't fix N+1 queries or oversized bundles. |
-| "The query is slow, add an index" | Read the plan first. The index may already exist and be unusable, and every index taxes writes forever. |
-| "Just cache it" | Caching an already-cheap call buys nothing and adds a staleness bug. Cache what is expensive *and* re-read far more than written. |
-| "Raise the pool size, we're running out of connections" | A pool bigger than the database can serve moves the queue somewhere less visible. Find what holds connections. |
-| "It didn't help much, but it doesn't hurt" | Neutral changes are a revert. You pay maintenance on them forever and got nothing back. |
-| "We already wrote it, may as well keep it" | Sunk cost. The measurement doesn't care how long the change took to write. |
-| "The improvement is obvious, no need to re-measure" | Then re-measuring is cheap and proves it. Unmeasured wins are how neutral complexity lands. |
+## Gotchas
 
-## Red Flags
+- **A fixed FPS reading hides changes.** Check work and wait time in ms on the same target.
+- **Reading `TIME_PROCESS` every frame in Godot.** It is the worst frame of the last second,
+  updated once a second, so per-frame samples repeat one value. Time frames directly.
+- **Shader and pipeline compile hitches** the first time an effect, enemy or material appears,
+  often gone on the second run because the driver cached it. Godot 4.4+: watch the pipeline
+  compilation monitors, load features early and keep hidden instances of spawned effects in the
+  scene. Unity 6: trace and warm PSOs with `GraphicsStateCollection` (experimental) or warm
+  shader variants on older APIs. Unreal: PSO precaching and a bundled PSO cache.
+- **A phone starts smooth and degrades.** Compare a sustained session on the same device
+  against its first minute. Check thermal state, memory growth and work accumulating per round.
+  An emulated phone viewport cannot establish thermal behavior.
+- **Unity Android and iOS run at 30 FPS by default** (`targetFrameRate = -1`). Set
+  `Application.targetFrameRate` deliberately before calling it a performance problem.
+- **Fixing the wrong side.** CPU micro-optimizations do nothing for a GPU-bound frame, and the
+  reverse.
+- **Pooling everything.** Confirm that allocation or destruction costs matter first. A pool
+  retains memory. Disable physics, callbacks and timers while instances are idle.
+- **Unity "Enable GPU Instancing" with no effect** under URP/HDRP: the SRP Batcher takes
+  precedence for compatible shaders. Check the Frame Debugger; for many identical meshes use the
+  GPU Resident Drawer (Forward+, compute-capable APIs, not OpenGL ES).
+- **Deep Profile or editor numbers reported as results.** Both distort timings; quote a build.
+- **No budgets.** Without per-subsystem ms and asset ceilings, performance regresses quietly.
+- **Optimizing a prototype** before it is fun or measured adds complexity that may be thrown away.
 
-- Optimization without profiling data to justify it
-- N+1 query patterns in data fetching
-- An index added without a query plan before and after to justify it
-- A cache key that omits an input the response depends on (tenant, locale, viewer)
-- A cache with no stated staleness window and no invalidation strategy
-- Connection pool size raised in response to exhaustion, without finding what holds connections
-- List endpoints without pagination
-- Images without dimensions, lazy loading, or responsive sizes
-- Bundle size growing without review
-- No performance monitoring in production
-- `React.memo` and `useMemo` everywhere (overusing is as bad as underusing)
-- Optimizations kept without a re-measurement that justifies them
-- Several optimizations bundled into one measurement, so no single change can be attributed
-- A "win" that required a test to be changed, skipped, or deleted
-- The same failed optimization attempted more than once because nobody recorded the first attempt
+## References
 
-## Verification
+- `references/profiling-and-budgets.md`: read when you need a per-engine profiler walkthrough,
+  the CPU-vs-GPU triage steps, a generic pool with prewarm and overflow policy, batching and
+  instancing rules per engine, allocation rules for C# and GDScript, do-less techniques (LOD,
+  culling, time-slicing) or starting asset budgets.
 
-After any performance-related change:
+## Related skills
 
-- [ ] Before and after measurements exist (specific numbers)
-- [ ] The result was re-measured the same way as the baseline (same command, same conditions)
-- [ ] The improvement exceeds run-to-run variance, not just the mean
-- [ ] Changes that didn't beat the baseline were reverted, not kept as neutral
-- [ ] Attempts are logged, kept and reverted alike, so a dead idea isn't re-run
-- [ ] The specific bottleneck is identified and addressed
-- [ ] Core Web Vitals are within "Good" thresholds
-- [ ] Bundle size hasn't increased significantly
-- [ ] No N+1 queries in new data fetching code
-- [ ] Any new index is justified by a query plan before and after, and its write cost was considered
-- [ ] Any new cache states what it keys on and how it goes stale
-- [ ] The measured user-facing metric has a synthetic budget or field monitor that can detect regression
-- [ ] Existing tests still pass (optimization didn't break behavior)
+- `physics-tuning`: fixed-step cost, sleeping bodies, broadphase layers.
+- `shader-programming`: per-pixel cost of an effect; `godot-shaders` for Godot shader compiles.
+- `godot-export`, `unity-build-pipeline`, `unreal-packaging`: building the release build you
+  should profile.
+- `procedural-gen`, `game-ai`: common CPU hotspots (generation, pathfinding) to defer or slice.
+
+## Version notes
+
+Godot and Unreal documentation reviewed 2026-12-14.
+
+- Godot 4.8: `TIME_PROCESS` and `TIME_PHYSICS_PROCESS` are per-second maxima set in
+  `main/main.cpp`; headless sleeps `low_processor_usage_mode_sleep_usec` per frame
+  (`core/os/os.cpp`); CLI `--disable-vsync`, `--max-fps`, `--print-fps`. Pipeline
+  precompilation and its monitors arrived in 4.4, the shader baker in 4.5
+  (https://docs.godotengine.org/en/4.8/tutorials/performance/pipeline_compilations.html).
+  The frame-time script was run on 4.7.2 and 4.8 headless.
+- Unity 6.3: `targetFrameRate` defaults and the 30 FPS mobile default
+  (https://docs.unity.com/en-us/engine/6000.3/script-reference/unityengine/application/targetframerate);
+  `GraphicsStateCollection` is experimental
+  (https://docs.unity.com/en-us/engine/6000.3/manual/materials-and-shaders/shaders/shader-troubleshooting/shader-reduce-stalling/shader-prevent-stutter/shader-pso-trace-warming/shader-pso-introduction).
+- Unreal: `stat unit` reading (https://dev.epicgames.com/documentation/unreal-engine/stat-commands-in-unreal-engine);
+  PSO precaching (https://dev.epicgames.com/documentation/unreal-engine/pso-precaching-for-unreal-engine);
+  `csvprofile` (https://dev.epicgames.com/documentation/unreal-engine/csv-profiler?application_version=4.27;
+  the page has no 5.x version, and `CsvProfile` is still listed in
+  https://dev.epicgames.com/documentation/en-us/unreal-engine/unreal-engine-console-commands-reference?application_version=5.9).
+- Roblox: MicroProfiler shortcuts and mobile web UI
+  (https://create.roblox.com/docs/performance-optimization/microprofiler.md); built-in
+  Assistant skills `rbx-perf-profiling` and `rbx-scene-analysis`
+  (https://create.roblox.com/docs/assistant/skills.md).
+- RenderDoc 1.47 (2026-10-31), Tracy 0.15.0 (2026-11-05), Unity Project Auditor package 3.2.0
+  (2026-11-03): GitHub releases and the Unity package registry.
