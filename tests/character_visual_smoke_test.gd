@@ -100,6 +100,26 @@ func _run_test() -> void:
 	if visual.rigged_current_state != visual.assigned_clip_states["Sneak Walk"]:
 		_fail("Crouched movement did not select Sneak Walk.fbx.")
 		return
+	if not visual.rigged_states.has("fall") or not visual.rigged_states.has("land"):
+		_fail("Logical Falling/Landing states were not created from verified source clips.")
+		return
+
+	visual.set_player_locomotion("Walking", 0.15, 1.0)
+	var walk_animation_scale: float = visual.rigged_animation_player.speed_scale
+	visual.set_player_locomotion("Run", 1.0, 1.0)
+	var fast_run_animation_scale: float = visual.rigged_animation_player.speed_scale
+	if fast_run_animation_scale <= walk_animation_scale:
+		_fail("Locomotion animation speed did not increase with actual movement speed.")
+		return
+
+	visual.set_airborne(true, true)
+	if visual.rigged_current_state != "fall":
+		_fail("Descending movement did not activate the Falling state.")
+		return
+	visual.set_airborne(false)
+	if visual.rigged_current_state != "land":
+		_fail("Landing did not activate the Landing state.")
+		return
 
 	print("MIXAMO_EMBEDDED_CLIPS_OK=", embedded_count)
 	print("MIXAMO_ASSIGNED_CLIPS_OK=%d" % ASSIGNED_CLIPS.size())
