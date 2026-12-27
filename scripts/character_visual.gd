@@ -834,7 +834,8 @@ func _apply_rigged_material_tint() -> void:
 func _refresh_rigged_material_tint(tint: Color) -> void:
 	for index in rigged_material_instances.size():
 		# White is the neutral tint: it must preserve imported material colors.
-		rigged_material_instances[index].albedo_color = rigged_material_base_colors[index].lerp(jacket_base_color, 0.32) * tint
+		# Keep each imported surface's own material and texture color; only apply explicit runtime tint.
+		rigged_material_instances[index].albedo_color = rigged_material_base_colors[index] * tint
 
 
 func set_jacket_tint(tint: Color) -> void:
