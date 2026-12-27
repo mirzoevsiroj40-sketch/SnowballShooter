@@ -833,12 +833,14 @@ func _apply_rigged_material_tint() -> void:
 
 func _refresh_rigged_material_tint(tint: Color) -> void:
 	for index in rigged_material_instances.size():
-		rigged_material_instances[index].albedo_color = rigged_material_base_colors[index].lerp(jacket_base_color, 0.32).lerp(tint, 0.42)
+		# White is the neutral tint: it must preserve imported material colors.
+		rigged_material_instances[index].albedo_color = rigged_material_base_colors[index].lerp(jacket_base_color, 0.32) * tint
 
 
 func set_jacket_tint(tint: Color) -> void:
 	if is_instance_valid(jacket_material):
-		jacket_material.albedo_color = jacket_base_color.lerp(tint, 0.42)
+		# Apply damage/death tint multiplicatively so Color.WHITE restores the original jacket color.
+		jacket_material.albedo_color = jacket_base_color * tint
 	_refresh_rigged_material_tint(tint)
 
 
