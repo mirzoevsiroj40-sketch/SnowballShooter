@@ -35,6 +35,21 @@ jobs:
             git push origin "HEAD:${PR_BRANCH}"
           fi
 
+      - name: Validate project agent-skill routing and Godot version policy
+        shell: bash
+        run: python3 tests/agent_skills_compatibility_check.py
+
+      - name: Report Kenney animation build eligibility
+        if: github.event_name == 'pull_request'
+        shell: bash
+        run: |
+          set -euo pipefail
+          if test -s assets/characters/character-medium.glb; then
+            echo 'KENNEY_BUILD_ELIGIBLE=assets/characters/character-medium.glb is present'
+          else
+            echo 'KENNEY_BUILD_SKIPPED=assets/characters/character-medium.glb is absent; no Kenney source model was supplied in this checkout'
+          fi
+
       - name: Install Godot 4.7.2
         shell: bash
         run: |
