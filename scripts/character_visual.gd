@@ -488,6 +488,10 @@ func play_assigned_clip(logical_name: String, lock_seconds: float = -1.0) -> boo
 func is_animation_action_locked() -> bool:
 	return rigged_action_lock > 0.0
 
+
+func cancel_animation_action() -> void:
+	rigged_action_lock = 0.0
+
 func _build_rigged_animation_tree() -> void:
 	var available_clips: PackedStringArray = rigged_animation_player.get_animation_list()
 	var base_aliases := {
