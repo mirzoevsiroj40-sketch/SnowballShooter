@@ -52,6 +52,7 @@ var rigged_playback: AnimationNodeStateMachinePlayback
 var rigged_states: Array[String] = []
 var assigned_clip_states: Dictionary = {}
 var assigned_clip_sources: Dictionary = {}
+var locomotion_speed_parameter_paths: Dictionary = {}
 var rigged_current_state := ""
 var rigged_animation_library: AnimationLibrary
 var rigged_action_lock := 0.0
@@ -215,6 +216,7 @@ func _fallback_to_procedural() -> void:
 	rigged_states.clear()
 	assigned_clip_states.clear()
 	assigned_clip_sources.clear()
+	locomotion_speed_parameter_paths.clear()
 	rigged_current_state = ""
 	_show_procedural_meshes(self)
 
@@ -479,8 +481,6 @@ func play_assigned_clip(logical_name: String, lock_seconds: float = -1.0) -> boo
 		return false
 	var duration := get_assigned_clip_duration(logical_name)
 	rigged_action_lock = maxf(duration if lock_seconds < 0.0 else lock_seconds, 0.0)
-	if rigged_animation_player != null:
-		rigged_animation_player.speed_scale = 1.0
 	_set_rigged_state(String(assigned_clip_states[logical_name]))
 	return true
 
@@ -517,13 +517,16 @@ func _build_rigged_animation_tree() -> void:
 	for state_name in base_aliases:
 		if not resolved.has(state_name):
 			continue
-		var base_node := AnimationNodeAnimation.new()
-		base_node.animation = String(resolved[state_name])
+		var uses_speed_scale := state_name in ["walk", "run"]
+		var base_node := _make_animation_state(String(resolved[state_name]), uses_speed_scale)
 		machine.add_node(state_name, base_node)
 		rigged_states.append(state_name)
+		if uses_speed_scale:
+			locomotion_speed_parameter_paths[state_name] = "parameters/%s/Speed/scale" % state_name
 
 	assigned_clip_states.clear()
 	assigned_clip_sources.clear()
+	locomotion_speed_parameter_paths.clear()
 	var gameplay_clips: Array = ASSIGNED_ANIMATION_CLIPS.duplicate()
 	gameplay_clips.append_array(EXTRA_GAMEPLAY_CLIPS)
 	for logical_name in gameplay_clips:
@@ -538,12 +541,14 @@ func _build_rigged_animation_tree() -> void:
 		while machine.has_node(state_name):
 			state_name = "clip_" + clip_name.to_snake_case() + "_" + str(suffix)
 			suffix += 1
-		var clip_node := AnimationNodeAnimation.new()
-		clip_node.animation = source_name
+		var uses_speed_scale := clip_name in ["Walking", "Slow Run", "Sneak Walk", "Running Arc", "Running Up Stairs"]
+		var clip_node := _make_animation_state(source_name, uses_speed_scale)
 		machine.add_node(state_name, clip_node)
 		rigged_states.append(state_name)
 		assigned_clip_states[clip_name] = state_name
 		assigned_clip_sources[clip_name] = source_name
+		if uses_speed_scale:
+			locomotion_speed_parameter_paths[state_name] = "parameters/%s/Speed/scale" % state_name
 		_set_animation_loop(source_name, LOOPING_ANIMATION_CLIPS.has(clip_name))
 
 	# The source GLB has no dedicated Falling or Landing clips. Reuse verified
@@ -584,6 +589,20 @@ func _build_rigged_animation_tree() -> void:
 	rigged_playback = rigged_animation_tree.get("parameters/playback") as AnimationNodeStateMachinePlayback
 	rigged_playback.start("idle", true)
 	rigged_current_state = "idle"
+
+func _make_animation_state(animation_name: String, use_speed_scale: bool) -> AnimationRootNode:
+	var animation_node := AnimationNodeAnimation.new()
+	animation_node.animation = animation_name
+	if not use_speed_scale:
+		return animation_node
+	var blend_tree := AnimationNodeBlendTree.new()
+	var speed_node := AnimationNodeTimeScale.new()
+	blend_tree.add_node("Speed", speed_node, Vector2.ZERO)
+	blend_tree.add_node("Animation", animation_node, Vector2(220.0, 0.0))
+	blend_tree.connect_node("Speed", 0, "Animation")
+	blend_tree.connect_node("Output", 0, "Speed")
+	return blend_tree
+
 
 func _scale_animation_duration(animation: Animation, playback_speed: float) -> void:
 	if animation == null or playback_speed <= 0.0 or is_equal_approx(playback_speed, 1.0):
@@ -690,14 +709,12 @@ func set_player_locomotion(clip_name: String, speed_ratio: float, delta: float) 
 		state_name = String(assigned_clip_states.get(clip_name, ""))
 	if state_name.is_empty() or not rigged_states.has(state_name):
 		state_name = "run" if speed_ratio > RUN_ENTER_THRESHOLD else "walk" if speed_ratio > 0.08 else "idle"
-	if state_name in ["fall", "land"]:
-		rigged_animation_player.speed_scale = 1.0
-	elif state_name in ["walk", "run"] or clip_name in ["Walking", "Slow Run", "Sneak Walk", "Running Arc", "Running Up Stairs"]:
+	var speed_parameter_path := String(locomotion_speed_parameter_paths.get(state_name, ""))
+	if not speed_parameter_path.is_empty():
+		var current_scale: float = float(rigged_animation_tree.get(speed_parameter_path))
 		var target_scale := _get_locomotion_speed_scale(clip_name, speed_ratio)
 		var blend_weight := 1.0 - exp(-LOCOMOTION_SPEED_SMOOTHING * delta)
-		rigged_animation_player.speed_scale = lerpf(rigged_animation_player.speed_scale, target_scale, blend_weight)
-	else:
-		rigged_animation_player.speed_scale = 1.0
+		rigged_animation_tree.set(speed_parameter_path, lerpf(current_scale, target_scale, blend_weight))
 	if rigged_states.has(state_name):
 		_set_rigged_state(state_name)
 
@@ -764,14 +781,12 @@ func set_airborne(value: bool, descending: bool = false) -> void:
 		if value:
 			is_airborne = true
 			if descending and rigged_action_lock <= 0.0 and rigged_states.has("fall"):
-				rigged_animation_player.speed_scale = 1.0
 				_set_rigged_state("fall")
 		else:
 			if not is_airborne:
 				return
 			is_airborne = false
 			if rigged_states.has("land"):
-				rigged_animation_player.speed_scale = 1.0
 				_set_rigged_state("land")
 				rigged_action_lock = LANDING_ACTION_LOCK
 		return
