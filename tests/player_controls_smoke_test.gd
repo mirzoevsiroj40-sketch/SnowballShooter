@@ -93,6 +93,10 @@ func _run_test() -> void:
 	if String(player.call("_select_locomotion_clip", true, true, 0.9, false)) != "Run":
 		_fail("Fast joystick movement did not select Run.")
 		return
+	var diagonal_direction: Vector3 = player.call("_get_camera_relative_direction", Vector2(1.0, -1.0))
+	if not is_equal_approx(diagonal_direction.length(), 1.0):
+		_fail("Diagonal joystick input was not normalized to the same maximum speed.")
+		return
 
 	hud.set("active_touch", 41)
 	hud.set("move_vector", Vector2(0.0, -0.9))
@@ -103,10 +107,13 @@ func _run_test() -> void:
 		return
 	hud.set("active_touch", -1)
 	hud.set("move_vector", Vector2.ZERO)
-	for frame_index in range(3):
+	for frame_index in range(60):
 		await physics_frame
-	if not bool(player.get("auto_run")):
-		_fail("Automatic running stopped when the joystick was released.")
+	if bool(player.get("auto_run")):
+		_fail("Fast running continued after the joystick was released.")
+		return
+	if Vector2(player.velocity.x, player.velocity.z).length() > 0.15:
+		_fail("Player did not decelerate to a stop after joystick release.")
 		return
 	hud.set("active_touch", 42)
 	hud.set("move_vector", Vector2(0.0, -0.3))
