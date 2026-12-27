@@ -512,6 +512,7 @@ func _build_rigged_animation_tree() -> void:
 		_scale_animation_duration(rigged_animation_player.get_animation(resolved["run"]), RUN_ANIMATION_SPEED)
 	_add_idle_leg_stance_tracks(rigged_animation_player.get_animation(resolved["idle"]))
 
+	locomotion_speed_parameter_paths.clear()
 	var machine := AnimationNodeStateMachine.new()
 	rigged_states.clear()
 	for state_name in base_aliases:
@@ -526,7 +527,6 @@ func _build_rigged_animation_tree() -> void:
 
 	assigned_clip_states.clear()
 	assigned_clip_sources.clear()
-	locomotion_speed_parameter_paths.clear()
 	var gameplay_clips: Array = ASSIGNED_ANIMATION_CLIPS.duplicate()
 	gameplay_clips.append_array(EXTRA_GAMEPLAY_CLIPS)
 	for logical_name in gameplay_clips:
