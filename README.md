@@ -20,7 +20,7 @@ Godot 4.7.2 third-person snowball game prototype with desktop and mobile control
 - The arena and cover are still a prototype blockout. Player and bot characters use imported Mixamo assets.
 - Online multiplayer is not implemented. It needs an authoritative server, lobby/matchmaking, and network replication.
 - Mobile touch controls need a physical Android check and may need layout tuning for different aspect ratios.
-- GitHub Actions runs Godot import, animation and control smoke tests, a headless main-scene check, and a web export. These checks do not replace visual animation review or device testing.
+- GitHub Actions runs Godot 4.7.2 import, animation and control smoke tests, a headless main-scene check, and a web export. It also checks the agent-skill version policy and reports whether the optional Kenney source model is present. These checks do not replace visual animation review or device testing.
 
 ## Next milestone
 
@@ -28,4 +28,4 @@ Review character retargeting and movement visually, tune touch controls on Andro
 
 ## Character animations
 
-The runtime character is `assets/characters/mixamo_character_work.glb`. It contains 24 embedded clips; the gameplay assignments and external `Breathing Idle` source are documented in [`assets/characters/README.md`](assets/characters/README.md). The Kenney animation helper remains in `tools/`, but the runtime player currently loads the Mixamo GLB.
+The runtime character is `assets/characters/mixamo_character_work.glb`. It contains 24 embedded clips; the gameplay assignments and external `Breathing Idle` source are documented in [`assets/characters/README.md`](assets/characters/README.md). The Kenney animation helper remains in `tools/`, but the runtime player currently loads the Mixamo GLB. The optional CI merge step runs only when `assets/characters/character-medium.glb` exists; otherwise CI explicitly reports that the Kenney build was skipped because its source model is absent.
