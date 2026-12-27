@@ -2,7 +2,7 @@
 
 ## Contents
 
-- [Engine skills](#engine-skills): [Godot](#godot-skillsgodot-target-godot-48--read-after-projectgodot-is-detected) ·
+- [Engine skills](#engine-skills): [Godot](#godot-skillsgodot-target-godot-472--read-after-projectgodot-is-detected) ·
   [Unity](#unity-skillsunity-target-unity-67-lts--60007-existing-projects-63-lts) ·
   [Unreal](#unreal-skillsunreal-target-ue-59) ·
   [Ebitengine](#ebitengine-skillsebitengine-target-v2107--go-125) ·
@@ -23,7 +23,9 @@ part of the work comes up.
 
 ## Engine skills
 
-### Godot (`skills/godot/`, target Godot 4.8) — read after `project.godot` is detected
+### Godot (`skills/godot/`, target Godot 4.7.2 in this repository) — read after `project.godot` is detected
+
+Before using any Godot specialist below, read `.agents/skills/godot-project-compatibility/SKILL.md`. Some upstream skill snapshots were verified against Godot 4.8; those notes are historical upstream provenance, not the supported runtime for this repository. The compatibility skill defines the required 4.7.2 API verification gate.
 
 | Skill | Pick it when the request says / file signal |
 |-------|---------------------------------------------|
