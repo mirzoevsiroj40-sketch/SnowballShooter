@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   godot-check:
@@ -16,39 +16,10 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
-        with:
-          ref: ${{ github.head_ref || github.ref }}
-
-      - name: Build and commit the embedded Kenney animation GLB
-        if: github.event_name == 'pull_request' && hashFiles('assets/characters/character-medium.glb') != ''
-        shell: bash
-        env:
-          PR_BRANCH: ${{ github.head_ref }}
-        run: |
-          set -euo pipefail
-          python3 tools/merge_kenney_glb.py
-          git add assets/characters/kenney-character-animated.glb
-          if ! git diff --cached --quiet; then
-            git config user.name "github-actions[bot]"
-            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git commit -m "Build combined Kenney character animations"
-            git push origin "HEAD:${PR_BRANCH}"
-          fi
 
       - name: Validate project agent-skill routing and Godot version policy
         shell: bash
         run: python3 tests/agent_skills_compatibility_check.py
-
-      - name: Report Kenney animation build eligibility
-        if: github.event_name == 'pull_request'
-        shell: bash
-        run: |
-          set -euo pipefail
-          if test -s assets/characters/character-medium.glb; then
-            echo 'KENNEY_BUILD_ELIGIBLE=assets/characters/character-medium.glb is present'
-          else
-            echo 'KENNEY_BUILD_SKIPPED=assets/characters/character-medium.glb is absent; no Kenney source model was supplied in this checkout'
-          fi
 
       - name: Install Godot 4.7.2
         shell: bash
