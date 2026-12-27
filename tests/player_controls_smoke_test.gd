@@ -365,6 +365,27 @@ func _run_test() -> void:
 			break
 		await physics_frame
 
+	# Re-establish a deterministic grounded, idle fixture after the slide test.
+	player.set("auto_run", false)
+	player.set("jump_input_held", false)
+	player.set("jump_has_started", false)
+	player.set("auto_drop_active", false)
+	player.set("is_sliding", false)
+	player.set("is_climbing", false)
+	player.set("velocity", Vector3.ZERO)
+	player.global_position = Vector3(0.0, 0.0, 7.0)
+	visual.call("cancel_animation_action")
+	var jump_fixture_grounded := false
+	for frame_index in range(120):
+		await physics_frame
+		if player.is_on_floor():
+			jump_fixture_grounded = true
+			break
+	if not jump_fixture_grounded:
+		_fail("Jump-from-rest fixture could not settle on the arena floor.")
+		return
+	player.set("velocity", Vector3.ZERO)
+	visual.call("cancel_animation_action")
 	player.call("begin_jump_input")
 	if not bool(player.get("jump_has_started")) or String(player.get("jump_animation_name")) != "Jump":
 		_fail("A jump from rest did not select the ordinary Jump clip.")
