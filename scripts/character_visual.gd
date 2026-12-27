@@ -9,6 +9,8 @@ const RUN_ENTER_THRESHOLD := 0.78
 const RUN_EXIT_THRESHOLD := 0.70
 const THROW_ANGLE := 1.05
 const RUN_BOB_HEIGHT := 0.045
+const LANDING_ACTION_LOCK := 0.20
+const LOCOMOTION_SPEED_SMOOTHING := 12.0
 const MIXAMO_CHARACTER_PATH := "res://assets/characters/mixamo_character_work.glb"
 const ASSIGNED_ANIMATION_CLIPS := [
 	"Breathing Idle", "Climbing", "Happy Idle", "Idle (1)", "Idle",
@@ -477,6 +479,8 @@ func play_assigned_clip(logical_name: String, lock_seconds: float = -1.0) -> boo
 		return false
 	var duration := get_assigned_clip_duration(logical_name)
 	rigged_action_lock = maxf(duration if lock_seconds < 0.0 else lock_seconds, 0.0)
+	if rigged_animation_player != null:
+		rigged_animation_player.speed_scale = 1.0
 	_set_rigged_state(String(assigned_clip_states[logical_name]))
 	return true
 
@@ -541,6 +545,21 @@ func _build_rigged_animation_tree() -> void:
 		assigned_clip_states[clip_name] = state_name
 		assigned_clip_sources[clip_name] = source_name
 		_set_animation_loop(source_name, LOOPING_ANIMATION_CLIPS.has(clip_name))
+
+	# The source GLB has no dedicated Falling or Landing clips. Reuse verified
+	# imported clips as logical phase states without inventing animation names.
+	var falling_source := String(assigned_clip_sources.get("Jumping Down", ""))
+	if not falling_source.is_empty():
+		var falling_node := AnimationNodeAnimation.new()
+		falling_node.animation = falling_source
+		machine.add_node("fall", falling_node)
+		rigged_states.append("fall")
+	var landing_source := String(assigned_clip_sources.get("Idle (1)", ""))
+	if not landing_source.is_empty():
+		var landing_node := AnimationNodeAnimation.new()
+		landing_node.animation = landing_source
+		machine.add_node("land", landing_node)
+		rigged_states.append("land")
 
 	set_meta("assigned_clip_states", assigned_clip_states)
 	if rigged_states.is_empty():
@@ -669,8 +688,35 @@ func set_player_locomotion(clip_name: String, speed_ratio: float, delta: float) 
 		state_name = String(assigned_clip_states.get(clip_name, ""))
 	if state_name.is_empty() or not rigged_states.has(state_name):
 		state_name = "run" if speed_ratio > RUN_ENTER_THRESHOLD else "walk" if speed_ratio > 0.08 else "idle"
+	if state_name in ["fall", "land"]:
+		rigged_animation_player.speed_scale = 1.0
+	elif state_name in ["walk", "run"] or clip_name in ["Walking", "Slow Run", "Sneak Walk", "Running Arc", "Running Up Stairs"]:
+		var target_scale := _get_locomotion_speed_scale(clip_name, speed_ratio)
+		var blend_weight := 1.0 - exp(-LOCOMOTION_SPEED_SMOOTHING * delta)
+		rigged_animation_player.speed_scale = lerpf(rigged_animation_player.speed_scale, target_scale, blend_weight)
+	else:
+		rigged_animation_player.speed_scale = 1.0
 	if rigged_states.has(state_name):
 		_set_rigged_state(state_name)
+
+
+func _get_locomotion_speed_scale(clip_name: String, speed_ratio: float) -> float:
+	var ratio := clampf(speed_ratio, 0.0, 1.0)
+	match clip_name:
+		"Walking":
+			return lerpf(0.65, 1.0, clampf(ratio / 0.32, 0.0, 1.0))
+		"Slow Run":
+			return lerpf(0.78, 1.0, clampf((ratio - 0.30) / 0.52, 0.0, 1.0))
+		"Run":
+			return lerpf(0.92, 1.18, clampf((ratio - 0.78) / 0.22, 0.0, 1.0))
+		"Sneak Walk":
+			return lerpf(0.70, 0.92, ratio)
+		"Running Arc":
+			return lerpf(0.88, 1.08, ratio)
+		"Running Up Stairs":
+			return lerpf(0.82, 1.05, ratio)
+		_:
+			return 1.0
 
 func set_locomotion(speed_ratio: float, delta: float) -> void:
 	if rigged_model != null:
@@ -711,19 +757,25 @@ func set_locomotion(speed_ratio: float, delta: float) -> void:
 		right_arm.rotation.x = lerpf(right_arm.rotation.x, secondary_arm, 1.0 - exp(-13.0 * delta))
 
 
-func set_airborne(value: bool) -> void:
+func set_airborne(value: bool, descending: bool = false) -> void:
+	if rigged_model != null:
+		if value:
+			is_airborne = true
+			if descending and rigged_action_lock <= 0.0 and rigged_states.has("fall"):
+				rigged_animation_player.speed_scale = 1.0
+				_set_rigged_state("fall")
+		else:
+			if not is_airborne:
+				return
+			is_airborne = false
+			if rigged_states.has("land"):
+				rigged_animation_player.speed_scale = 1.0
+				_set_rigged_state("land")
+				rigged_action_lock = LANDING_ACTION_LOCK
+		return
 	if value == is_airborne:
 		return
 	is_airborne = value
-	if rigged_model != null:
-		if value:
-			if rigged_action_lock <= 0.0 and rigged_states.has("fall"):
-				_set_rigged_state("fall")
-		else:
-			if rigged_states.has("land"):
-				_set_rigged_state("land")
-				rigged_action_lock = 0.18
-		return
 	if is_airborne:
 		position.y = 0.0
 		rotation.z = 0.0
