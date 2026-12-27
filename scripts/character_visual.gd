@@ -684,6 +684,8 @@ func set_player_locomotion(clip_name: String, speed_ratio: float, delta: float) 
 		"Walk", "Walking": state_name = "walk"
 		"Run": state_name = "run"
 		"Jump": state_name = "jump"
+		"Falling": state_name = "fall"
+		"Landing": state_name = "land"
 	if state_name.is_empty():
 		state_name = String(assigned_clip_states.get(clip_name, ""))
 	if state_name.is_empty() or not rigged_states.has(state_name):
