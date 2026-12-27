@@ -1,6 +1,6 @@
 # Animation Library
 
-Place the compatible Mixamo FBX animation files in this folder. Keep the active character model at `assets/characters/mixamo_character_work 6.glb`.
+The runtime character model is `assets/characters/mixamo_character_work.glb`, loaded by `scripts/character_visual.gd`. It contains 24 embedded clips. The older `mixamo_character_work 6.glb` export is not the model loaded by the current player script.
 
 ## Animation files to import
 
@@ -43,5 +43,5 @@ Place the compatible Mixamo FBX animation files in this folder. Keep the active 
 - Import the FBX files into Godot without renaming the source files.
 - Inspect each clip in motion before assigning it to a gameplay state.
 - Classify clips as idle, walk, run, start/stop, jump/landing, reaction, or extra movement.
-- Do not replace the active character GLB or its four working embedded clips (Idle, Walk, Run, Jump) during the import stage.
-- The FBX files are source assets; this folder does not mean they are already imported or wired into the runtime AnimationTree.
+- The runtime AnimationTree uses the exact clip mappings listed in `../README.md`.
+- `Breathing Idle.fbx` is loaded as an external clip. The other FBX files in this folder are source assets and are not automatically wired into the runtime AnimationTree.
