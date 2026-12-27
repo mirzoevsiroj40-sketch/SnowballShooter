@@ -52,9 +52,7 @@ a whole repository. In a monorepo, the **target** matters more than the first ma
 | Python importing `pygame` | pygame |
 | `.rbxl`, `.rbxlx` or a Rojo project | Roblox |
 
-Keep the existing version unless asked to migrate. Check local metadata or the lockfile
-before choosing APIs. A newer version may require checking release notes. For ambiguous
-files, mixed dependencies and version locations, consult [engine detection](references/engine-detection.md).
+Keep the existing version unless asked to migrate. Check local metadata and CI pins before choosing APIs. A newer version may require checking release notes. For this repository, `project.godot` identifies the Godot 4.7 feature line and `.github/workflows/character-stage-check.yml` pins the exact editor to Godot 4.7.2. Before opening any Godot specialist, read `.agents/skills/godot-project-compatibility/SKILL.md`; it is the mandatory compatibility override for upstream skill notes that target 4.8 or later. Route Godot tasks to `godot-*` specialists only; do not select Unity, Unreal, Roblox, or another engine's specialist unless the actual target files belong to that engine. For ambiguous files, mixed dependencies and version locations, consult [engine detection](references/engine-detection.md).
 
 ## Gotchas
 
