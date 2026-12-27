@@ -66,6 +66,20 @@ func _run_test() -> void:
 		return
 	var assigned_states: Dictionary = visual.get("assigned_clip_states")
 	var react_state := String(assigned_states.get("Standard React Large From Front", ""))
+	if react_state.is_empty():
+		_fail("The assigned front-hit reaction state is missing.")
+		return
+	# Stabilize the test fixture before validating directional hit reactions.
+	player.set("auto_run", false)
+	player.set("jump_has_started", false)
+	player.set("is_sliding", false)
+	player.set("is_climbing", false)
+	player.set("damage_cooldown", 0.0)
+	player.set("velocity", Vector3.ZERO)
+	visual.call("cancel_animation_action")
+	for frame_index in range(3):
+		await physics_frame
+	player.set("velocity", Vector3.ZERO)
 	var facing: Vector3 = -visual.global_basis.z
 	facing.y = 0.0
 	facing = facing.normalized()
@@ -74,6 +88,8 @@ func _run_test() -> void:
 		_fail("A strong hit from behind incorrectly played the front reaction.")
 		return
 	player.set("damage_cooldown", 0.0)
+	visual.call("cancel_animation_action")
+	player.set("velocity", Vector3.ZERO)
 	player.call("take_strong_hit", player.global_position + facing * 2.0)
 	if String(visual.get("rigged_current_state")) != react_state:
 		_fail("A strong hit from the front did not play its assigned reaction.")
