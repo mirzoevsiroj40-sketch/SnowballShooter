@@ -340,6 +340,7 @@ func _run_test() -> void:
 	if String(player.call("_select_locomotion_clip", true, true, 0.9, false)) != "Running Arc":
 		_fail("Fast crouched movement did not select Running Arc.")
 		return
+	visual.call("play_assigned_clip", "Happy Idle")
 	player.call("set_crouch_enabled", false)
 	for frame_index in range(36):
 		await physics_frame

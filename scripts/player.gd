@@ -291,7 +291,7 @@ func _physics_process(delta: float) -> void:
 	var moving := actual_speed > 0.14 and not is_climbing
 	var running_now := sprinting and actual_speed >= SPEED * 0.72 and not is_crouched and moving
 	_update_run_timers(delta, running_now)
-	_update_idle_animation(delta, moving or airborne or is_sliding or is_climbing)
+	_update_idle_animation(delta, moving or airborne or is_sliding or is_climbing or is_crouched)
 
 	var locomotion_clip := _select_locomotion_clip(
 		moving,
@@ -475,10 +475,20 @@ func set_quick_run_enabled(enabled: bool) -> void:
 
 
 func set_crouch_enabled(enabled: bool) -> void:
-	if health <= 0 or is_sliding or is_climbing or jump_has_started or bool(visual.call("is_animation_action_locked")):
+	if health <= 0 or is_sliding or is_climbing or jump_has_started:
 		_sync_crouch_button()
 		return
+	if bool(visual.call("is_animation_action_locked")) and not _idle_action_can_yield():
+		_sync_crouch_button()
+		return
+	if bool(visual.call("is_animation_action_locked")):
+		visual.call("cancel_animation_action")
 	_set_crouched(enabled)
+
+
+func _idle_action_can_yield() -> bool:
+	var state := String(visual.get("rigged_current_state"))
+	return state in ["clip_happy_idle", "clip_sad_idle", "clip_breathing_idle", "clip_idle", "idle", "clip_idle_(1)", "crouch_idle"]
 
 
 func _set_crouched(enabled: bool) -> bool:
