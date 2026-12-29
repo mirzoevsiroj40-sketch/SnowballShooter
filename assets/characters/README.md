@@ -20,7 +20,6 @@ The AnimationTree exposes these exact gameplay assignments:
 | `Jump (1)` | Short jump pressed while running. |
 | `Jumping Down (1)` | Automatic drop from a high ledge; the embedded source is spelled `Jumping Dowm (1)` and is mapped explicitly. |
 | `Jumping Down` | Automatic drop from a low ledge. |
-| `Run Look Back` | One-time glance after stopping a run when an enemy is behind the player. |
 | `Running Arc` | Fast crouched movement. |
 | `Running Jump` | Long jump after holding jump while running. |
 | `Running Slide` | Slide action while running. |
@@ -28,16 +27,17 @@ The AnimationTree exposes these exact gameplay assignments:
 | `Sad Idle` | Idle action after multiple hits; takes priority over happy and calm idle. |
 | `Jump` | Ordinary jump from rest. |
 | `Slow Run` | Medium joystick movement. |
-| `Sneak Walk` | Crouched movement and crouched idle stance. |
+| `Sneak Walk` | Crouched movement. Speed-matched to horizontal travel. |
+| Crouch idle | Runtime pose built from a planted Sneak Walk frame. Used when crouched and not moving. |
 | `Walking` | Normal joystick movement. |
 | `Standard React Large From Front` | Strong hit from the front while stationary. |
 | `Run` | Fast movement when the quick-run toggle is active and the joystick crosses its run threshold. |
 | `Throw` | Snowball throw. Played at 1.5x speed with a short hold; jump, slide, and climb can interrupt it. |
 
-`Standard Walk`, `Warrior Idle`, `Walk`, and all other imported clips stay in the source AnimationPlayer and are not assigned to gameplay states.
+`Standard Walk`, `Warrior Idle`, `Walk`, `Run Look Back`, and all other imported clips stay in the source AnimationPlayer and are not assigned to gameplay states.
 
-The player controller also exposes logical `Falling` and `Landing` phases. The GLB has no dedicated clips with those names, so `Falling` reuses the verified `Jumping Down` clip and `Landing` reuses `Idle (1)`; these are state aliases, not new imported animations. Locomotion playback speed is adjusted from measured horizontal character velocity so the cycle rate follows movement instead of remaining fixed. Releasing the joystick clears automatic sprint continuation and decelerates the player to a stop.
+The player controller also exposes logical `Falling` and `Landing` phases. The GLB has no dedicated clips with those names, so `Falling` holds a looping airborne pose sampled from `Jump` and `Landing` reuses `Idle (1)`; these are state aliases, not new imported animations. Locomotion playback speed is the character's horizontal speed divided by each clip's native ground speed, measured from the original hips root-motion distance before in-place pinning. Releasing the joystick clears automatic sprint continuation and decelerates the player to a stop.
 
 ## Validation
 
-GitHub Actions checks the embedded clips (the suite currently requires at least 24; this GLB now has 25 including `Throw`), the 19 requested assignments plus `Run`, exact aliases, preserved unassigned clips, AnimationTree playback nodes, mobile control wiring, crouch and slide colliders, quick-run obstacle and ledge safety, cover climbing, low and high automatic drops, uphill/downhill slope classification, jump variants, snowball throwing, and directional strong-hit reaction. Headless checks do not replace a visual in-game review of retarget quality, root motion, mobile button placement, or collision behavior in varied level geometry.
+GitHub Actions checks the embedded clips (the suite currently requires at least 24; this GLB now has 25 including `Throw`), the 18 requested assignments plus `Run`, exact aliases, preserved unassigned clips, AnimationTree playback nodes, mobile control wiring, crouch and slide colliders, quick-run obstacle and ledge safety, cover climbing, low and high automatic drops, uphill/downhill slope classification, jump variants, snowball throwing, directional strong-hit reaction, facing that follows velocity, locomotion speed matching, and crouched idle. Headless checks do not replace a visual in-game review of retarget quality, root motion, mobile button placement, or collision behavior in varied level geometry.

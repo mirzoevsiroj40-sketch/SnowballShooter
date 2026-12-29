@@ -22,7 +22,9 @@ const CAMERA_MIN_PITCH := -0.65
 const CAMERA_MAX_PITCH := 0.35
 const MAX_HEALTH := 5
 const MAX_CAMERA_DRAG_PIXELS := 60.0
-const CHARACTER_TURN_SMOOTHING := 11.0
+const CHARACTER_TURN_SMOOTHING := 14.0
+const JUMP_TAKEOFF_LOCK := 0.48
+const SLIDE_EXIT_BLEND := 0.20
 const JOYSTICK_WALK_LIMIT := 0.42
 const JOYSTICK_RUN_THRESHOLD := 0.82
 const SPRINT_SPEED_MULTIPLIER := 1.34
@@ -37,7 +39,6 @@ const LONG_JUMP_HOLD_SECONDS := 0.38
 const LONG_JUMP_HORIZONTAL_BOOST := 3.8
 const MAX_SAFE_AUTO_DROP := 3.5
 const LOW_DROP_HEIGHT := 1.35
-const RUN_LOOK_BACK_DISTANCE := 9.0
 
 var gravity: float = ProjectSettings.get_setting("physics/3d/default_gravity")
 var camera_yaw_pivot: Node3D
@@ -86,7 +87,6 @@ var run_duration := 0.0
 var breathing_pending := false
 var was_running := false
 var run_just_stopped := false
-var run_look_back_checked := false
 var idle_sequence_active := false
 var idle_elapsed := 0.0
 var idle_happy_delay := 5.0
@@ -97,6 +97,8 @@ var idle_happy_played := false
 var idle_sad_played := false
 var idle_breathing_played := false
 var idle_long_played := false
+var throw_release_pending := false
+var throw_release_elapsed := 0.0
 
 
 func _ready() -> void:
@@ -118,6 +120,8 @@ func _build_character() -> void:
 	player_collision.shape = player_capsule
 	player_collision.position.y = STANDING_CAPSULE_HEIGHT * 0.5
 	add_child(player_collision)
+	floor_snap_length = 0.18
+	safe_margin = 0.02
 	standing_probe_capsule = CapsuleShape3D.new()
 	standing_probe_capsule.radius = player_capsule.radius
 	standing_probe_capsule.height = STANDING_CAPSULE_HEIGHT
@@ -177,6 +181,7 @@ func _process(delta: float) -> void:
 func _physics_process(delta: float) -> void:
 	throw_timer = maxf(0.0, throw_timer - delta)
 	damage_cooldown = maxf(0.0, damage_cooldown - delta)
+	_tick_throw_release(delta)
 
 	if health <= 0:
 		auto_run = false
@@ -254,11 +259,6 @@ func _physics_process(delta: float) -> void:
 		velocity.x = horizontal_velocity.x
 		velocity.z = horizontal_velocity.z
 
-		if direction.length() > 0.05:
-			var desired_visual_yaw := atan2(-direction.x, -direction.z)
-			var turn_weight := 1.0 - exp(-CHARACTER_TURN_SMOOTHING * delta)
-			visual.rotation.y = lerp_angle(visual.rotation.y, desired_visual_yaw, turn_weight)
-
 		if is_on_floor() and direction.length() > 0.1 and not jump_has_started:
 			_try_automatic_drop(direction.normalized())
 		if is_climbing:
@@ -276,6 +276,7 @@ func _physics_process(delta: float) -> void:
 	visual.call("set_airborne", airborne, velocity.y <= -0.05 and not auto_drop_active)
 
 	var actual_speed := Vector2(velocity.x, velocity.z).length()
+	_update_visual_facing(delta, actual_speed)
 	var moving := actual_speed > 0.14 and not is_climbing
 	var running_now := sprinting and actual_speed >= SPEED * 0.72 and not is_crouched and moving
 	_update_run_timers(delta, running_now)
@@ -288,8 +289,17 @@ func _physics_process(delta: float) -> void:
 		_is_moving_up_stairs(direction)
 	)
 	var speed_ratio := clampf(actual_speed / (SPEED * SPRINT_SPEED_MULTIPLIER), 0.0, 1.0)
-	visual.call("set_player_locomotion", locomotion_clip, speed_ratio, delta)
+	visual.call("set_player_locomotion", locomotion_clip, speed_ratio, delta, actual_speed)
 	_update_climb_prompt(direction)
+
+func _update_visual_facing(delta: float, actual_speed: float) -> void:
+	if not is_instance_valid(visual):
+		return
+	var face_velocity := Vector3(velocity.x, 0.0, velocity.z)
+	if is_sliding and slide_direction.length() > 0.05:
+		face_velocity = slide_direction * maxf(actual_speed, 0.2)
+	if actual_speed > 0.12 or is_sliding:
+		visual.call("face_horizontal_velocity", face_velocity, delta)
 
 func _get_camera_relative_direction(input_dir: Vector2) -> Vector3:
 	var forward := -camera_yaw_pivot.global_basis.z
@@ -376,7 +386,7 @@ func _start_jump() -> bool:
 		jump_direction = last_move_direction
 	jump_animation_name = "Jump (1)" if jump_was_running else "Jump"
 	velocity.y = JUMP_VELOCITY
-	_play_assigned_action(jump_animation_name)
+	_play_assigned_action(jump_animation_name, JUMP_TAKEOFF_LOCK)
 	return true
 
 
@@ -393,7 +403,7 @@ func _try_long_jump() -> void:
 	velocity.x = horizontal.x
 	velocity.z = horizontal.z
 	jump_animation_name = "Running Jump"
-	_play_assigned_action(jump_animation_name)
+	_play_assigned_action(jump_animation_name, JUMP_TAKEOFF_LOCK)
 
 func take_hit(source_position: Vector3 = Vector3.ZERO) -> void:
 	_apply_player_hit(source_position, false)
@@ -526,6 +536,8 @@ func _tick_slide(delta: float) -> void:
 	var slide_speed := lerpf(SLIDE_SPEED, SPEED * 0.65, progress)
 	velocity.x = slide_direction.x * slide_speed
 	velocity.z = slide_direction.z * slide_speed
+	if slide_elapsed >= SLIDE_DURATION - SLIDE_EXIT_BLEND and is_instance_valid(visual):
+		visual.call("begin_slide_exit")
 	if (is_on_wall() and get_slide_collision_count() > 0) or slide_elapsed >= SLIDE_DURATION or not is_on_floor():
 		_finish_slide()
 
@@ -534,7 +546,7 @@ func _finish_slide() -> void:
 	is_sliding = false
 	slide_elapsed = 0.0
 	if is_instance_valid(visual):
-		visual.call("cancel_animation_action")
+		visual.call("begin_slide_exit")
 	var desired_height := CROUCH_CAPSULE_HEIGHT if is_crouched else STANDING_CAPSULE_HEIGHT
 	if not _capsule_clear_at(global_position, desired_height):
 		is_crouched = true
@@ -563,10 +575,14 @@ func _update_climb_prompt(direction: Vector3) -> void:
 
 func _find_climb_candidate(direction: Vector3) -> Dictionary:
 	var space := get_world_3d().direct_space_state
-	var chest := global_position + Vector3.UP * 0.92
-	var obstacle_query := PhysicsRayQueryParameters3D.create(chest, chest + direction * 1.15)
-	obstacle_query.exclude = [get_rid()]
-	var obstacle_hit: Dictionary = space.intersect_ray(obstacle_query)
+	var obstacle_hit: Dictionary = {}
+	for probe_height in [0.92, 0.38]:
+		var probe: Vector3 = global_position + Vector3.UP * float(probe_height)
+		var obstacle_query := PhysicsRayQueryParameters3D.create(probe, probe + direction * 1.15)
+		obstacle_query.exclude = [get_rid()]
+		obstacle_hit = space.intersect_ray(obstacle_query)
+		if not obstacle_hit.is_empty():
+			break
 	if obstacle_hit.is_empty():
 		return {}
 	var collider: Object = obstacle_hit.get("collider")
@@ -629,21 +645,37 @@ func try_climb() -> void:
 		climb_candidate.clear()
 		return
 	climb_start = global_position
-	climb_duration = clampf(float(visual.call("get_assigned_clip_duration", "Climbing")), 0.6, 3.5)
+	var clip_duration := clampf(float(visual.call("get_assigned_clip_duration", "Climbing")), 0.6, 3.5)
+	var height_ratio := clampf(climb_height / 1.3, 0.62, 1.0)
+	climb_duration = clip_duration * height_ratio
 	climb_elapsed = 0.0
 	is_climbing = true
 	auto_run = false
 	velocity = Vector3.ZERO
-	_play_assigned_action("Climbing", climb_duration)
+	if visual.has_method("begin_climb_playback"):
+		visual.call("begin_climb_playback", climb_height, climb_duration)
+	else:
+		_play_assigned_action("Climbing", climb_duration)
 	climb_candidate.clear()
 
 
 func _tick_climb(delta: float) -> void:
 	climb_elapsed += delta
 	var progress := clampf(climb_elapsed / climb_duration, 0.0, 1.0)
+	if visual.has_method("set_climb_progress"):
+		visual.call("set_climb_progress", progress)
 	var desired := climb_start.lerp(climb_target, progress)
-	desired.y += sin(progress * PI) * (climb_height + 0.35)
-	move_and_collide(desired - global_position)
+	var scaled_rise := 0.0
+	if visual.has_method("get_climb_scaled_rise"):
+		scaled_rise = float(visual.call("get_climb_scaled_rise", progress))
+	else:
+		scaled_rise = sin(progress * PI) * (climb_height + 0.12)
+	desired.y = climb_start.y + scaled_rise
+	if progress >= 0.98:
+		desired.y = climb_target.y
+	# Raise first so the capsule clears the obstacle before moving across it.
+	move_and_collide(Vector3(0.0, desired.y - global_position.y, 0.0))
+	move_and_collide(Vector3(desired.x - global_position.x, 0.0, desired.z - global_position.z))
 	if progress >= 1.0:
 		if _capsule_clear_at(climb_target, STANDING_CAPSULE_HEIGHT):
 			global_position = climb_target
@@ -655,6 +687,8 @@ func _finish_climb() -> void:
 	climb_elapsed = 0.0
 	velocity = Vector3.ZERO
 	climb_candidate.clear()
+	if is_instance_valid(visual) and visual.has_method("end_climb_playback"):
+		visual.call("end_climb_playback")
 	if resume_crouch_after_climb:
 		_set_crouched(true)
 	resume_crouch_after_climb = false
@@ -752,11 +786,13 @@ func _select_locomotion_clip(moving: bool, sprinting: bool, input_magnitude: flo
 	if not is_on_floor():
 		if auto_drop_active:
 			return jump_animation_name
-		if jump_has_started and (velocity.y > 0.0 or bool(visual.call("is_animation_action_locked"))):
+		if jump_has_started and velocity.y > 0.12:
 			return jump_animation_name
-		if velocity.y <= 0.0 and not bool(visual.call("is_animation_action_locked")):
+		if velocity.y <= 0.12:
 			return "Falling"
 	if is_crouched:
+		if not moving:
+			return "Crouch Idle"
 		if moving and sprinting:
 			return "Running Arc"
 		return "Sneak Walk"
@@ -784,14 +820,12 @@ func _update_run_timers(delta: float, running_now: bool) -> void:
 		run_duration += delta
 		if run_duration >= 30.0:
 			breathing_pending = true
-		run_look_back_checked = false
 		run_just_stopped = false
 	elif run_duration < 30.0:
 		run_duration = 0.0
 		breathing_pending = false
 	if was_running and not running_now:
 		run_just_stopped = true
-		run_look_back_checked = false
 	was_running = running_now
 
 
@@ -815,14 +849,6 @@ func _update_idle_animation(delta: float, busy: bool) -> void:
 	idle_elapsed += delta
 	if bool(visual.call("is_animation_action_locked")):
 		return
-	if run_just_stopped and not run_look_back_checked:
-		run_look_back_checked = true
-		run_just_stopped = false
-		if _enemy_is_behind():
-			_play_assigned_action("Run Look Back")
-			idle_default_clip = "Idle"
-			idle_happy_played = true
-			return
 	if health < MAX_HEALTH and hit_count >= 3 and not idle_sad_played and idle_elapsed >= idle_sad_delay:
 		idle_sad_played = _play_assigned_action("Sad Idle")
 		if idle_sad_played:
@@ -845,26 +871,14 @@ func _update_idle_animation(delta: float, busy: bool) -> void:
 		idle_default_clip = "Idle"
 
 
-func _enemy_is_behind() -> bool:
-	var facing: Vector3 = -visual.global_basis.z
-	facing.y = 0.0
-	facing = facing.normalized()
-	for enemy in get_tree().get_nodes_in_group("damageable"):
-		if enemy == self or not is_instance_valid(enemy) or not enemy is Node3D:
-			continue
-		var offset: Vector3 = enemy.global_position - global_position
-		offset.y = 0.0
-		if offset.length() <= RUN_LOOK_BACK_DISTANCE and facing.dot(offset.normalized()) < -0.25:
-			return true
-	return false
-
-
 func _on_landed() -> void:
 	if not jump_has_started:
 		return
 	jump_has_started = false
 	auto_drop_active = false
 	jump_long_triggered = false
+	velocity.y = 0.0
+	apply_floor_snap()
 	if resume_crouch_after_jump:
 		_set_crouched(true)
 	resume_crouch_after_jump = false
@@ -879,10 +893,33 @@ func throw_snowball() -> void:
 	throw_timer = THROW_COOLDOWN
 	snowballs -= 1
 	_play_throw_animation()
+	var hud = get_tree().get_first_node_in_group("hud")
+	if hud:
+		hud.set_ammo(snowballs)
+	if visual != null and visual.has_method("get_right_hand_global_position") and visual.get("rigged_model") != null:
+		throw_release_pending = true
+		throw_release_elapsed = 0.0
+	else:
+		_release_snowball()
 
-	var ball = SnowballScript.new()
-	ball.owner_player = self
-	get_tree().current_scene.add_child(ball)
+	await get_tree().create_timer(1.4).timeout
+	if is_instance_valid(self):
+		snowballs = mini(snowballs + 1, 8)
+		if is_instance_valid(hud):
+			hud.set_ammo(snowballs)
+
+func _tick_throw_release(delta: float) -> void:
+	if not throw_release_pending:
+		return
+	throw_release_elapsed += delta
+	var released := throw_release_elapsed >= 0.28
+	if visual != null and visual.has_method("is_throw_release_ready"):
+		released = bool(visual.call("is_throw_release_ready")) or throw_release_elapsed >= 0.40
+	if released:
+		throw_release_pending = false
+		_release_snowball()
+
+func _get_throw_aim_point() -> Vector3:
 	var hud = get_tree().get_first_node_in_group("hud")
 	var aim_screen_position := get_viewport().get_visible_rect().size * 0.5
 	if hud:
@@ -895,24 +932,38 @@ func throw_snowball() -> void:
 	)
 	ray_query.exclude = [get_rid()]
 	var hit := get_world_3d().direct_space_state.intersect_ray(ray_query)
-	var aim_point: Vector3 = hit.get("position", ray_origin + ray_direction * AIM_DISTANCE)
-	var spawn_position := global_position + Vector3.UP * 1.45 + ray_direction * 0.85
+	return hit.get("position", ray_origin + ray_direction * AIM_DISTANCE)
+
+func _get_throw_spawn_position(aim_point: Vector3) -> Vector3:
+	var fallback := global_position + Vector3.UP * 1.45
+	var hand := Vector3.INF
+	if visual != null and visual.has_method("get_right_hand_global_position"):
+		hand = visual.call("get_right_hand_global_position")
+	var spawn_position := fallback if hand == Vector3.INF else hand
+	var direction := (aim_point - spawn_position).normalized()
+	if direction.length() < 0.05:
+		direction = -global_basis.z
+	return spawn_position + direction * 0.05
+
+func _release_snowball() -> void:
+	var ball = SnowballScript.new()
+	ball.owner_player = self
+	get_tree().current_scene.add_child(ball)
+	var aim_point := _get_throw_aim_point()
+	var spawn_position := _get_throw_spawn_position(aim_point)
 	var displacement := aim_point - spawn_position
 	var flight_time := maxf(displacement.length() / SNOWBALL_SPEED, 0.08)
 	var gravity_vector := Vector3.DOWN * 9.8
 	var launch_velocity := displacement / flight_time - 0.5 * gravity_vector * flight_time
 	ball.global_position = spawn_position
 	ball.previous_position = spawn_position
+	ball.start_position = spawn_position
+	ball.release_hand_position = spawn_position
+	if visual != null and visual.has_method("get_right_hand_global_position"):
+		var hand: Vector3 = visual.call("get_right_hand_global_position")
+		if hand != Vector3.INF:
+			ball.release_hand_position = hand
 	ball.velocity = launch_velocity
-
-	if hud:
-		hud.set_ammo(snowballs)
-
-	await get_tree().create_timer(1.4).timeout
-	if is_instance_valid(self):
-		snowballs = mini(snowballs + 1, 8)
-		if is_instance_valid(hud):
-			hud.set_ammo(snowballs)
 
 
 func _play_throw_animation() -> void:

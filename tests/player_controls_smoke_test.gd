@@ -279,6 +279,10 @@ func _run_test() -> void:
 	if not player.is_on_floor():
 		_fail("Player did not settle on the automatic-drop test platform.")
 		return
+	for frame_index in range(90):
+		if not bool(visual.call("is_animation_action_locked")):
+			break
+		await physics_frame
 	player.call("_try_automatic_drop", Vector3.FORWARD)
 	if not bool(player.get("auto_drop_active")) or String(player.get("jump_animation_name")) != "Jumping Down":
 		_fail("A safe low ledge did not start the low drop animation.")
@@ -413,8 +417,28 @@ func _run_test() -> void:
 	if int(player.get("snowballs")) != ammo_before_throw - 1:
 		_fail("Throwing a snowball did not consume one snowball.")
 		return
-	if scene.get_child_count() <= scene_children_before_throw:
+	var spawned := false
+	for frame_index in range(40):
+		await physics_frame
+		if scene.get_child_count() > scene_children_before_throw:
+			spawned = true
+			break
+	if not spawned:
 		_fail("Throwing a snowball did not spawn a projectile.")
+		return
+	var visual_for_throw = player.get_node("CharacterVisual")
+	var hand_position: Vector3 = visual_for_throw.call("get_right_hand_global_position")
+	var spawned_ball: Node3D = null
+	for child in scene.get_children():
+		if child.get_script() == load("res://scripts/snowball.gd"):
+			spawned_ball = child as Node3D
+	if spawned_ball == null:
+		_fail("The released snowball node was not found.")
+		return
+	var spawn_point: Vector3 = spawned_ball.get("start_position")
+	var release_hand: Vector3 = spawned_ball.get("release_hand_position")
+	if release_hand != Vector3.ZERO and spawn_point.distance_to(release_hand) > 0.15:
+		_fail("The snowball did not spawn near the right hand.")
 		return
 
 	print("PLAYER_CONTROL_SIGNALS_OK")
