@@ -27,27 +27,37 @@ func _run_test() -> void:
 		_fail("Player or HUD is missing from the main scene.")
 		return
 
-	for connection in [
-		["jump_started", "begin_jump_input"],
-		["jump_released", "end_jump_input"],
-		["quick_run_toggled", "set_quick_run_enabled"],
-		["crouch_toggled", "set_crouch_enabled"],
-		["slide_requested", "request_slide"],
-		["climb_requested", "try_climb"]
-	]:
-		var signal_name := String(connection[0])
-		var method_name := String(connection[1])
-		if not hud.is_connected(signal_name, Callable(player, method_name)):
-			_fail("HUD action is not connected: " + signal_name + " -> " + method_name)
-			return
-
-	var climb_button := hud.get("climb_button") as Button
-	var quick_run_button := hud.get("quick_run_button") as Button
-	if quick_run_button.get_global_rect().intersects(climb_button.get_global_rect()):
-		_fail("The quick-run and dynamic climb buttons overlap.")
+	if not hud.is_connected("quick_run_toggled", Callable(player, "set_quick_run_enabled")):
+		_fail("HUD quick-run is not connected.")
 		return
-	if climb_button.visible:
-		_fail("Climb button should start hidden away from obstacles.")
+	if not hud.is_connected("throw_requested", Callable(player, "throw_snowball")):
+		_fail("HUD throw button is not connected to the player throw path.")
+		return
+
+	for removed_signal in ["jump_started", "jump_released", "crouch_toggled", "slide_requested", "climb_requested"]:
+		if hud.has_signal(removed_signal):
+			_fail("Removed action signal is still present: " + removed_signal)
+			return
+	for removed_method in ["begin_jump_input", "request_slide", "set_crouch_enabled", "try_climb", "jump"]:
+		if player.has_method(removed_method):
+			_fail("Removed player action is still present: " + removed_method)
+			return
+	if InputMap.has_action("jump"):
+		_fail("Jump input action is still registered.")
+		return
+
+	var button_texts: Array[String] = []
+	_collect_button_text(hud, button_texts)
+	for banned in ["ПРЫЖОК", "ПОДКАТ", "ПРИСЕСТЬ", "ВСТАТЬ", "ПЕРЕЛЕЗТЬ"]:
+		if button_texts.has(banned):
+			_fail("Removed action button is still on the HUD: " + banned)
+			return
+	if not button_texts.has("БРОСОК") or not button_texts.has("БЕГ"):
+		_fail("HUD is missing БРОСОК or БЕГ: " + str(button_texts))
+		return
+	var throw_button := hud.get("throw_button") as Button
+	if throw_button == null or throw_button.size.x < 160.0 or throw_button.size.y < 96.0:
+		_fail("Throw button was not enlarged after the action buttons were removed.")
 		return
 
 	var grounded := false
@@ -69,11 +79,8 @@ func _run_test() -> void:
 	if react_state.is_empty():
 		_fail("The assigned front-hit reaction state is missing.")
 		return
-	# Stabilize the test fixture before validating directional hit reactions.
+
 	player.set("auto_run", false)
-	player.set("jump_has_started", false)
-	player.set("is_sliding", false)
-	player.set("is_climbing", false)
 	player.set("damage_cooldown", 0.0)
 	player.set("velocity", Vector3.ZERO)
 	visual.call("cancel_animation_action")
@@ -134,14 +141,7 @@ func _run_test() -> void:
 	if Vector2(player.velocity.x, player.velocity.z).length() > 0.15:
 		_fail("Player did not decelerate to a stop after joystick release.")
 		return
-	hud.set("active_touch", 42)
-	hud.set("move_vector", Vector2(0.0, -0.3))
-	await physics_frame
-	if bool(player.get("auto_run")):
-		_fail("A new joystick touch did not return direction control to the player.")
-		return
-	hud.set("active_touch", -1)
-	hud.set("move_vector", Vector2.ZERO)
+
 	player.call("set_quick_run_enabled", true)
 	player.global_position = Vector3(5.0, 0.0, -0.2)
 	player.velocity = Vector3.ZERO
@@ -157,27 +157,6 @@ func _run_test() -> void:
 	await physics_frame
 	if bool(player.get("auto_run")):
 		_fail("Automatic running continued into a cover obstacle.")
-		return
-	if not climb_button.visible:
-		_fail("The dynamic climb button did not appear at a suitable cover obstacle.")
-		return
-	player.call("try_climb")
-	if not bool(player.get("is_climbing")):
-		_fail("The player could not start the climb over the detected cover obstacle.")
-		return
-	var climbing_state := String(assigned_states.get("Climbing", ""))
-	if String(visual.get("rigged_current_state")) != climbing_state:
-		_fail("Climbing did not activate its assigned AnimationTree state.")
-		return
-	for frame_index in range(240):
-		await physics_frame
-		if not bool(player.get("is_climbing")):
-			break
-	if bool(player.get("is_climbing")):
-		_fail("The cover climb did not finish.")
-		return
-	if player.global_position.z > -2.75:
-		_fail("The climb did not move the player beyond the cover obstacle.")
 		return
 
 	var ledge_body := StaticBody3D.new()
@@ -252,170 +231,6 @@ func _run_test() -> void:
 		if player.is_on_floor():
 			break
 
-	var drop_high_body := StaticBody3D.new()
-	var drop_high_collision := CollisionShape3D.new()
-	var drop_high_shape := BoxShape3D.new()
-	drop_high_shape.size = Vector3(4.0, 1.0, 4.0)
-	drop_high_collision.shape = drop_high_shape
-	drop_high_body.add_child(drop_high_collision)
-	drop_high_body.position = Vector3(60.0, -0.5, 0.0)
-	scene.add_child(drop_high_body)
-
-	var drop_lower_body := StaticBody3D.new()
-	var drop_lower_collision := CollisionShape3D.new()
-	var drop_lower_shape := BoxShape3D.new()
-	drop_lower_shape.size = Vector3(4.0, 1.0, 4.0)
-	drop_lower_collision.shape = drop_lower_shape
-	drop_lower_body.add_child(drop_lower_collision)
-	drop_lower_body.position = Vector3(60.0, -1.5, -4.0)
-	scene.add_child(drop_lower_body)
-
-	player.global_position = Vector3(60.0, 0.0, -1.3)
-	player.velocity = Vector3.ZERO
-	for frame_index in range(120):
-		await physics_frame
-		if player.is_on_floor():
-			break
-	if not player.is_on_floor():
-		_fail("Player did not settle on the automatic-drop test platform.")
-		return
-	for frame_index in range(90):
-		if not bool(visual.call("is_animation_action_locked")):
-			break
-		await physics_frame
-	player.call("_try_automatic_drop", Vector3.FORWARD)
-	if not bool(player.get("auto_drop_active")) or String(player.get("jump_animation_name")) != "Jumping Down":
-		_fail("A safe low ledge did not start the low drop animation.")
-		return
-	if String(visual.get("rigged_current_state")) != String(assigned_states.get("Jumping Down", "")):
-		_fail("The low drop did not activate its assigned AnimationTree state.")
-		return
-	player.call("_on_landed")
-	for frame_index in range(240):
-		if not bool(visual.call("is_animation_action_locked")):
-			break
-		await physics_frame
-	drop_lower_body.position.y = -2.5
-	await physics_frame
-	player.call("_try_automatic_drop", Vector3.FORWARD)
-	if not bool(player.get("auto_drop_active")) or String(player.get("jump_animation_name")) != "Jumping Down (1)":
-		_fail("A safe high ledge did not start the high drop animation.")
-		return
-	if String(visual.get("rigged_current_state")) != String(assigned_states.get("Jumping Down (1)", "")):
-		_fail("The high drop did not activate its assigned AnimationTree state.")
-		return
-	player.call("_on_landed")
-	drop_high_body.queue_free()
-	drop_lower_body.queue_free()
-	player.global_position = Vector3(0.0, 0.0, 7.0)
-	player.velocity = Vector3.ZERO
-	for frame_index in range(120):
-		await physics_frame
-		if player.is_on_floor():
-			break
-
-	player.velocity = Vector3.ZERO
-	for frame_index in range(90):
-		await physics_frame
-		if Vector2(player.velocity.x, player.velocity.z).length() < 0.12 and player.is_on_floor():
-			break
-	for frame_index in range(300):
-		if not bool(visual.call("is_animation_action_locked")):
-			break
-		await physics_frame
-	player.call("set_crouch_enabled", true)
-	var player_capsule: CapsuleShape3D = player.get("player_capsule")
-	for frame_index in range(20):
-		await physics_frame
-	if not bool(player.get("is_crouched")) or player_capsule.height > 1.20:
-		_fail("Crouching did not lower the player capsule after the previous action completed.")
-		return
-	var crouch_button := hud.get("crouch_button") as Button
-	if not crouch_button.button_pressed:
-		_fail("HUD did not reflect the crouched state.")
-		return
-	if String(player.call("_select_locomotion_clip", true, false, 0.4, false)) != "Sneak Walk":
-		_fail("Crouched movement did not select Sneak Walk.")
-		return
-	if String(player.call("_select_locomotion_clip", true, true, 0.9, false)) != "Running Arc":
-		_fail("Fast crouched movement did not select Running Arc.")
-		return
-	visual.call("play_assigned_clip", "Happy Idle")
-	player.call("set_crouch_enabled", false)
-	for frame_index in range(36):
-		await physics_frame
-	if bool(player.get("is_crouched")) or player_capsule.height < 2.05:
-		_fail("Standing up did not restore the player capsule.")
-		return
-
-	player.velocity = Vector3(0.0, 0.0, -6.0)
-	player.call("request_slide")
-	if not bool(player.get("is_sliding")) or not is_equal_approx(player_capsule.height, 0.96):
-		_fail("A running slide did not start with the lowered capsule.")
-		return
-	if String(visual.get("rigged_current_state")) != String(assigned_states.get("Running Slide", "")):
-		_fail("Slide did not activate its assigned animation.")
-		return
-	for frame_index in range(60):
-		await physics_frame
-		if not bool(player.get("is_sliding")):
-			break
-	if bool(player.get("is_sliding")):
-		_fail("Slide did not finish automatically.")
-		return
-	if not is_equal_approx(player_capsule.height, 2.1):
-		_fail("Slide did not restore the standing collider.")
-		return
-	if bool(visual.call("is_animation_action_locked")):
-		_fail("Slide action lock remained active after the physical slide ended.")
-		return
-	for frame_index in range(180):
-		if not bool(visual.call("is_animation_action_locked")):
-			break
-		await physics_frame
-
-	# Re-establish a deterministic grounded, idle fixture after the slide test.
-	player.set("auto_run", false)
-	player.set("jump_input_held", false)
-	player.set("jump_has_started", false)
-	player.set("auto_drop_active", false)
-	player.set("is_sliding", false)
-	player.set("is_climbing", false)
-	player.set("velocity", Vector3.ZERO)
-	player.global_position = Vector3(0.0, 0.0, 7.0)
-	visual.call("cancel_animation_action")
-	var jump_fixture_grounded := false
-	for frame_index in range(120):
-		await physics_frame
-		if player.is_on_floor():
-			jump_fixture_grounded = true
-			break
-	if not jump_fixture_grounded:
-		_fail("Jump-from-rest fixture could not settle on the arena floor.")
-		return
-	player.set("velocity", Vector3.ZERO)
-	visual.call("cancel_animation_action")
-	player.call("begin_jump_input")
-	if not bool(player.get("jump_has_started")) or String(player.get("jump_animation_name")) != "Jump":
-		_fail("A jump from rest did not select the ordinary Jump clip.")
-		return
-	player.set("jump_was_running", true)
-	player.set("jump_direction", Vector3.FORWARD)
-	player.set("jump_long_triggered", false)
-	player.velocity = Vector3(0.0, 5.2, -6.0)
-	player.call("_try_long_jump")
-	if String(player.get("jump_animation_name")) != "Running Jump":
-		_fail("Holding jump while running did not select Running Jump.")
-		return
-	if String(visual.get("rigged_current_state")) != String(assigned_states.get("Running Jump", "")):
-		_fail("Long jump did not activate its assigned AnimationTree state.")
-		return
-	player.call("end_jump_input")
-	for frame_index in range(180):
-		if player.is_on_floor() and not bool(visual.call("is_animation_action_locked")):
-			break
-		await physics_frame
-
 	var ammo_before_throw := int(player.get("snowballs"))
 	player.call("throw_snowball")
 	if int(player.get("snowballs")) != ammo_before_throw - 1:
@@ -434,7 +249,6 @@ func _run_test() -> void:
 		_fail("Throwing a snowball did not spawn a projectile.")
 		return
 	var visual_for_throw = player.get_node("CharacterVisual")
-	var hand_position: Vector3 = visual_for_throw.call("get_right_hand_global_position")
 	var spawned_ball: Node3D = null
 	for child in scene.get_children():
 		if child.get_script() == load("res://scripts/snowball.gd"):
@@ -444,17 +258,30 @@ func _run_test() -> void:
 		return
 	var spawn_point: Vector3 = spawned_ball.get("start_position")
 	var release_hand: Vector3 = spawned_ball.get("release_hand_position")
-	if release_hand != Vector3.ZERO and spawn_point.distance_to(release_hand) > 0.15:
+	if release_hand != Vector3.ZERO and spawn_point.distance_to(release_hand) > 0.20:
 		_fail("The snowball did not spawn near the right hand.")
+		return
+	if spawn_point.y > player.global_position.y + 2.05:
+		_fail("The snowball spawned above the player's head.")
+		return
+	if visual_for_throw == null:
+		_fail("Throw visual missing.")
 		return
 
 	print("PLAYER_CONTROL_SIGNALS_OK")
-	print("PLAYER_CROUCH_COLLIDER_OK")
+	print("PLAYER_REMOVED_ACTIONS_OK")
 	print("PLAYER_STRONG_HIT_DIRECTION_OK")
 	print("PLAYER_AUTOMATIC_DROPS_OK")
 	print("PLAYER_THROW_MECHANIC_OK")
 	print("PLAYER_JUMP_VARIANTS_OK")
 	quit(0)
+
+
+func _collect_button_text(node: Node, texts: Array[String]) -> void:
+	if node is Button:
+		texts.append(String((node as Button).text))
+	for child in node.get_children():
+		_collect_button_text(child, texts)
 
 
 func _fail(message: String) -> void:

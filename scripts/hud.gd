@@ -1,13 +1,7 @@
 extends CanvasLayer
 
 signal throw_requested
-signal jump_requested
-signal jump_started
-signal jump_released
 signal quick_run_toggled(enabled: bool)
-signal crouch_toggled(enabled: bool)
-signal slide_requested
-signal climb_requested
 
 var move_vector := Vector2.ZERO
 var status_label: Label
@@ -25,8 +19,7 @@ var camera_sensitivity_multiplier := 1.5
 var sensitivity_slider: HSlider
 var sensitivity_value_label: Label
 var quick_run_button: Button
-var crouch_button: Button
-var climb_button: Button
+var throw_button: Button
 var ui_action_buttons: Array[Control] = []
 var settings_panel: Panel
 const SETTINGS_PATH := "user://snowball_shooter_settings.cfg"
@@ -42,25 +35,25 @@ func _ready() -> void:
 
 	status_label = Label.new()
 	status_label.position = Vector2(20, 18)
-	status_label.add_theme_font_size_override("font_size", 22)
+	status_label.add_theme_font_size_override("font_size", 28)
 	status_label.text = "SNOWBALL SHOOTER"
 	root.add_child(status_label)
 
 	score_label = Label.new()
 	score_label.position = Vector2(20, 52)
-	score_label.add_theme_font_size_override("font_size", 20)
+	score_label.add_theme_font_size_override("font_size", 26)
 	score_label.text = "Очки: 0"
 	root.add_child(score_label)
 
 	health_label = Label.new()
-	health_label.position = Vector2(20, 82)
-	health_label.add_theme_font_size_override("font_size", 18)
+	health_label.position = Vector2(20, 88)
+	health_label.add_theme_font_size_override("font_size", 24)
 	health_label.text = "Здоровье: 5/5"
 	root.add_child(health_label)
 
 	ammo_label = Label.new()
-	ammo_label.position = Vector2(20, 112)
-	ammo_label.add_theme_font_size_override("font_size", 18)
+	ammo_label.position = Vector2(20, 122)
+	ammo_label.add_theme_font_size_override("font_size", 24)
 	ammo_label.text = "Снежки: 8"
 	root.add_child(ammo_label)
 
@@ -75,8 +68,8 @@ func _ready() -> void:
 
 	quick_run_button = _make_button(
 		"БЕГ",
-		Vector2(18, -302),
-		Vector2(144, 54),
+		Vector2(18, -168),
+		Vector2(156, 64),
 		Control.PRESET_BOTTOM_LEFT
 	)
 	quick_run_button.toggle_mode = true
@@ -84,38 +77,11 @@ func _ready() -> void:
 	root.add_child(quick_run_button)
 	ui_action_buttons.append(quick_run_button)
 
-	# Two compact columns stay within narrow mobile viewports.
-	var action_button_size := Vector2(112, 54)
-	var left_action_x := -242.0
-	var right_action_x := -122.0
-	var throw_button := _make_button("БРОСОК", Vector2(left_action_x, -108), action_button_size)
-	throw_button.pressed.connect(func(): throw_requested.emit())
+	throw_button = _make_button("БРОСОК", Vector2(-196, -148), Vector2(176, 112))
+	throw_button.add_theme_font_size_override("font_size", 28)
+	throw_button.button_down.connect(func(): throw_requested.emit())
 	root.add_child(throw_button)
 	ui_action_buttons.append(throw_button)
-
-	var crouch_button_offset := Vector2(right_action_x, -108)
-	crouch_button = _make_button("ПРИСЕСТЬ", crouch_button_offset, action_button_size)
-	crouch_button.toggle_mode = true
-	crouch_button.toggled.connect(_on_crouch_toggled)
-	root.add_child(crouch_button)
-	ui_action_buttons.append(crouch_button)
-
-	var jump_button := _make_button("ПРЫЖОК", Vector2(left_action_x, -170), action_button_size)
-	jump_button.button_down.connect(_on_jump_button_down)
-	jump_button.button_up.connect(_on_jump_button_up)
-	root.add_child(jump_button)
-	ui_action_buttons.append(jump_button)
-
-	var slide_button := _make_button("ПОДКАТ", Vector2(right_action_x, -170), action_button_size)
-	slide_button.pressed.connect(func(): slide_requested.emit())
-	root.add_child(slide_button)
-	ui_action_buttons.append(slide_button)
-
-	climb_button = _make_button("ПЕРЕЛЕЗТЬ", Vector2(left_action_x, -232), action_button_size)
-	climb_button.visible = false
-	climb_button.pressed.connect(func(): climb_requested.emit())
-	root.add_child(climb_button)
-	ui_action_buttons.append(climb_button)
 
 	var hint := Label.new()
 	hint.text = "Слева — движение | Справа — камера"
@@ -141,9 +107,9 @@ func _save_settings() -> void:
 
 
 func _create_settings_ui(root: Control) -> void:
-	var settings_button := _make_button("⚙", Vector2(-76, 18), Vector2(58, 48))
+	var settings_button := _make_button("МЕНЮ", Vector2(-108, 18), Vector2(90, 48))
 	settings_button.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	settings_button.add_theme_font_size_override("font_size", 24)
+	settings_button.add_theme_font_size_override("font_size", 20)
 	settings_button.pressed.connect(_toggle_settings)
 	root.add_child(settings_button)
 
@@ -253,7 +219,7 @@ func _make_button(
 	button.size = size_value
 	button.position = button_offset
 	button.set_anchors_preset(anchor_preset)
-	button.add_theme_font_size_override("font_size", 20)
+	button.add_theme_font_size_override("font_size", 24)
 	return button
 
 func _input(event: InputEvent) -> void:
@@ -283,23 +249,9 @@ func _touch_hits_action_ui(position: Vector2) -> bool:
 	return false
 
 
-func _on_jump_button_down() -> void:
-	jump_started.emit()
-
-
-func _on_jump_button_up() -> void:
-	jump_released.emit()
-	jump_requested.emit()
-
-
 func _on_quick_run_toggled(enabled: bool) -> void:
 	quick_run_button.text = "БЕГ ✓" if enabled else "БЕГ"
 	quick_run_toggled.emit(enabled)
-
-
-func _on_crouch_toggled(enabled: bool) -> void:
-	crouch_button.text = "ВСТАТЬ" if enabled else "ПРИСЕСТЬ"
-	crouch_toggled.emit(enabled)
 
 
 func set_quick_run_active(enabled: bool) -> void:
@@ -308,17 +260,6 @@ func set_quick_run_active(enabled: bool) -> void:
 	quick_run_button.set_pressed_no_signal(enabled)
 	quick_run_button.text = "БЕГ ✓" if enabled else "БЕГ"
 
-
-func set_crouch_active(enabled: bool) -> void:
-	if not is_instance_valid(crouch_button):
-		return
-	crouch_button.set_pressed_no_signal(enabled)
-	crouch_button.text = "ВСТАТЬ" if enabled else "ПРИСЕСТЬ"
-
-
-func set_climb_available(enabled: bool) -> void:
-	if is_instance_valid(climb_button):
-		climb_button.visible = enabled
 
 func _update_joystick(pos: Vector2) -> void:
 	var offset := pos - joystick_center

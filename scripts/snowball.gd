@@ -1,6 +1,6 @@
 extends Area3D
 
-const GRAVITY := 9.8
+const GRAVITY := 16.0
 const HURTBOX_LAYER_BIT := 2
 
 var velocity := Vector3.ZERO
@@ -55,26 +55,55 @@ func _physics_process(delta: float) -> void:
 	release_elapsed += delta
 	velocity.y -= GRAVITY * delta
 	var next_position := global_position + velocity * delta
-	var query := PhysicsRayQueryParameters3D.create(previous_position, next_position)
-	query.collide_with_bodies = true
-	query.collide_with_areas = true
-	query.collision_mask = 1 | HURTBOX_LAYER_BIT
-	if is_instance_valid(owner_player):
-		query.exclude = [owner_player.get_rid(), get_rid()]
-		if owner_player.has_method("get_hurtbox_rid"):
-			query.exclude.append(owner_player.call("get_hurtbox_rid"))
-	var hit := get_world_3d().direct_space_state.intersect_ray(query)
-	if not hit.is_empty():
-		var collider = hit.get("collider")
-		var target := _resolve_hit_target(collider)
-		if target != null:
-			_on_body_entered(target)
-			return
+	var hit_target := _sweep_hit(previous_position, next_position)
+	if hit_target != null:
+		_on_body_entered(hit_target)
+		return
 
 	global_position = next_position
 	previous_position = next_position
 	if life <= 0.0:
 		queue_free()
+
+
+func _sweep_hit(from: Vector3, to: Vector3) -> Node3D:
+	var space := get_world_3d().direct_space_state
+	var exclude: Array[RID] = [get_rid()]
+	if is_instance_valid(owner_player):
+		exclude.append(owner_player.get_rid())
+		if owner_player.has_method("get_hurtbox_rid"):
+			exclude.append(owner_player.call("get_hurtbox_rid"))
+
+	var ray := PhysicsRayQueryParameters3D.create(from, to)
+	ray.collide_with_bodies = true
+	ray.collide_with_areas = true
+	ray.collision_mask = 1 | HURTBOX_LAYER_BIT
+	ray.exclude = exclude
+	var ray_hit := space.intersect_ray(ray)
+	if not ray_hit.is_empty():
+		var ray_target := _resolve_hit_target(ray_hit.get("collider"))
+		if ray_target != null:
+			return ray_target
+
+	var sphere := SphereShape3D.new()
+	sphere.radius = 0.22
+	var motion := to - from
+	var steps := maxi(1, int(ceil(motion.length() / 0.16)))
+	for step in range(steps + 1):
+		var sample := from.lerp(to, float(step) / float(steps))
+		var shape_query := PhysicsShapeQueryParameters3D.new()
+		shape_query.shape = sphere
+		shape_query.transform = Transform3D(Basis.IDENTITY, sample)
+		shape_query.collision_mask = 1 | HURTBOX_LAYER_BIT
+		shape_query.collide_with_bodies = true
+		shape_query.collide_with_areas = true
+		shape_query.exclude = exclude
+		var overlaps := space.intersect_shape(shape_query, 4)
+		for overlap in overlaps:
+			var target := _resolve_hit_target(overlap.get("collider"))
+			if target != null and target != owner_player:
+				return target
+	return null
 
 
 func _on_area_entered(area: Area3D) -> void:

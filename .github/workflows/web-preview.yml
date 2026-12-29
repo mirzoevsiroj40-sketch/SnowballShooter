@@ -83,6 +83,24 @@ jobs:
           test -n "$(find build/web -maxdepth 1 -type f -name '*.pck' -print -quit)"
           grep -q 'Snowball Shooter' build/web/index.html || true
 
+      - name: Mobile web smoke check
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m http.server 8060 --directory build/web >/tmp/web-server.log 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid"' EXIT
+          for _ in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8060/index.html >/dev/null; then
+              break
+            fi
+            sleep 1
+          done
+          npm install --no-fund --no-audit playwright@1.49.1
+          CHROME_CHANNEL=chrome node tools/web_mobile_smoke.mjs http://127.0.0.1:8060/index.html web-smoke-out | tee web-smoke.log
+          grep -q 'WEB_MOBILE_SMOKE_OK' web-smoke.log
+          test -s web-smoke-out/mobile-boot.png
+
       - name: Configure GitHub Pages
         if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
         uses: actions/configure-pages@v5

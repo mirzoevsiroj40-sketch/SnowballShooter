@@ -1,2 +1,5 @@
 .godot/
 *.tmp
+build/
+node_modules/
+web-smoke-out/

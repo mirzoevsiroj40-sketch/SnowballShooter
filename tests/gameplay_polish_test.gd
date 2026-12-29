@@ -33,7 +33,9 @@ func _run_test() -> void:
 		return
 	if not await _test_projectile_gravity(scene, player):
 		return
-	if not await _test_crouch_hit(scene, player):
+	if not await _test_standing_hit(scene, player):
+		return
+	if not await _test_bot_kill(scene, player):
 		return
 	if not await _test_bot_separation(scene):
 		return
@@ -44,7 +46,8 @@ func _run_test() -> void:
 
 	print("THROW_HAND_RELEASE_OK")
 	print("PROJECTILE_GRAVITY_OK")
-	print("CROUCH_HIT_OK")
+	print("STANDING_HIT_OK")
+	print("BOT_KILL_OK")
 	print("BOT_SEPARATION_OK")
 	print("HUD_SCORE_OK")
 	print("THROW_AIM_BEHIND_OK")
@@ -87,6 +90,9 @@ func _test_throw_release(scene: Node, player: CharacterBody3D) -> bool:
 	if ball.get("velocity").y <= 0.15:
 		_fail("Player throw did not apply upward ballistic aim compensation.")
 		return false
+	if spawn_point.y > player.global_position.y + 2.05:
+		_fail("Player snowball spawned above the head.")
+		return false
 	ball.queue_free()
 	return true
 
@@ -113,25 +119,19 @@ func _test_projectile_gravity(scene: Node, player: CharacterBody3D) -> bool:
 	ball.queue_free()
 	return true
 
-func _test_crouch_hit(scene: Node, player: CharacterBody3D) -> bool:
-	player.call("set_crouch_enabled", true)
-	for _frame in range(20):
-		await physics_frame
+func _test_standing_hit(scene: Node, player: CharacterBody3D) -> bool:
 	player.set("health", 5)
 	player.set("damage_cooldown", 0.0)
 	var bots := get_nodes_in_group("damageable")
 	if bots.is_empty():
-		_fail("No bot available for the crouch hit test.")
+		_fail("No bot available for the standing hit test.")
 		return false
-	var visual = player.get_node("CharacterVisual")
-	var skeleton: Skeleton3D = visual.get("rigged_target_skeleton")
-	var head_i := skeleton.find_bone("mixamorig6_Head")
-	var head: Vector3 = skeleton.global_transform * skeleton.get_bone_global_pose(head_i).origin
+	var chest := player.global_position + Vector3(0.0, 1.15, 0.0)
 	var ball = SnowballScript.new()
 	scene.add_child(ball)
-	ball.global_position = head + Vector3(0.0, 0.12, 2.2)
+	ball.global_position = chest + Vector3(0.0, 0.0, 2.2)
 	ball.previous_position = ball.global_position
-	ball.velocity = (head + Vector3(0.0, 0.12, 0.0) - ball.global_position).normalized() * 14.0
+	ball.velocity = (chest - ball.global_position).normalized() * 14.0
 	ball.owner_player = bots[0]
 	var hit := false
 	for _frame in range(40):
@@ -140,7 +140,30 @@ func _test_crouch_hit(scene: Node, player: CharacterBody3D) -> bool:
 			hit = true
 			break
 	if not hit:
-		_fail("A snowball through the crouched player's head did not register a hit.")
+		_fail("A snowball through the standing player's chest did not register a hit.")
+		return false
+	return true
+
+func _test_bot_kill(scene: Node, player: CharacterBody3D) -> bool:
+	var bots := get_nodes_in_group("damageable")
+	if bots.is_empty():
+		_fail("No bot available for the kill test.")
+		return false
+	var bot: Node = bots[0]
+	var before := int(scene.get("score"))
+	var health := int(bot.get("health"))
+	for _hit in range(health):
+		if not is_instance_valid(bot):
+			break
+		bot.call("take_hit", player.global_position)
+	await physics_frame
+	await physics_frame
+	if is_instance_valid(bot) and int(bot.get("health")) > 0:
+		_fail("A bot survived after its health reached zero.")
+		return false
+	var after := int(scene.get("score"))
+	if after < before + 10 * health + 100:
+		_fail("Killing a bot did not award hit score plus 100: before %d after %d" % [before, after])
 		return false
 	return true
 
