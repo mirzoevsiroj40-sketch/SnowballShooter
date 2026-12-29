@@ -1,6 +1,7 @@
 extends CharacterBody3D
 
 signal defeated
+signal hit_landed
 
 const SnowballScript = preload("res://scripts/snowball.gd")
 const CharacterVisualScript = preload("res://scripts/character_visual.gd")
@@ -15,6 +16,13 @@ var bot_type := "runner"
 var throw_interval := 1.8
 const ACCELERATION := 8.0
 const HIT_KNOCKBACK := 3.2
+const HIT_REACT_SECONDS := 0.55
+const HIT_MOVE_SCALE := 0.0
+const HURTBOX_LAYER_BIT := 2
+const SPEED_SCALE_MAX := 2.0
+const SEPARATION_RADIUS := 1.35
+const SEPARATION_STRENGTH := 2.4
+const LOCOMOTION_BLEND := 8.0
 
 var target: Node3D
 var health := 3
@@ -29,8 +37,11 @@ var hit_react_timer := 0.0
 var throw_release_pending := false
 var throw_release_elapsed := 0.0
 var pending_throw_target := Vector3.ZERO
-const HIT_REACT_SECONDS := 0.35
-const HIT_MOVE_SCALE := 0.18
+var hurtbox: Area3D
+var nav_agent: NavigationAgent3D
+var smoothed_speed := 0.0
+var stuck_timer := 0.0
+var last_position := Vector3.ZERO
 
 
 func _ready() -> void:
@@ -40,6 +51,8 @@ func _ready() -> void:
 	strafe_sign = -1.0 if get_instance_id() % 2 == 0 else 1.0
 	throw_timer = 0.8 + float(get_instance_id() % 10) * 0.12
 	_build_character()
+	_clamp_speed_to_animation()
+	last_position = global_position
 
 
 func _apply_archetype() -> void:
@@ -80,12 +93,74 @@ func _build_character() -> void:
 	collision.shape = shape
 	collision.position.y = 1.05
 	add_child(collision)
+	collision_layer = 1
+	collision_mask = 1
+	_build_hurtbox()
+	_build_navigation_agent()
+
+
+func _build_hurtbox() -> void:
+	hurtbox = Area3D.new()
+	hurtbox.name = "Hurtbox"
+	hurtbox.collision_layer = HURTBOX_LAYER_BIT
+	hurtbox.collision_mask = 0
+	hurtbox.monitoring = false
+	hurtbox.monitorable = true
+	var hurt_shape := CollisionShape3D.new()
+	var capsule := CapsuleShape3D.new()
+	capsule.radius = 0.48
+	capsule.height = 2.15
+	hurt_shape.shape = capsule
+	hurt_shape.position.y = 1.075
+	hurtbox.add_child(hurt_shape)
+	add_child(hurtbox)
+
+
+func get_hurtbox_rid() -> RID:
+	if hurtbox != null:
+		return hurtbox.get_rid()
+	return RID()
+
+
+func _build_navigation_agent() -> void:
+	nav_agent = NavigationAgent3D.new()
+	nav_agent.name = "NavigationAgent"
+	nav_agent.radius = 0.48
+	nav_agent.height = 2.0
+	nav_agent.path_desired_distance = 0.55
+	nav_agent.target_desired_distance = 0.7
+	nav_agent.avoidance_enabled = true
+	nav_agent.radius = 0.5
+	nav_agent.max_speed = maxf(move_speed, 1.0)
+	nav_agent.neighbor_distance = 4.0
+	nav_agent.time_horizon_agents = 1.2
+	nav_agent.avoidance_layers = 1
+	nav_agent.avoidance_mask = 1
+	add_child(nav_agent)
+	nav_agent.velocity_computed.connect(_on_avoidance_velocity_computed)
+
+
+func _clamp_speed_to_animation() -> void:
+	if visual == null or not visual.has_method("get_clip_native_speed"):
+		return
+	var walk_speed := float(visual.call("get_clip_native_speed", "Walking"))
+	var run_speed := float(visual.call("get_clip_native_speed", "Run"))
+	var native := walk_speed
+	if run_speed > 0.05 and move_speed > (walk_speed + run_speed) * 0.5:
+		native = run_speed
+	if native > 0.05 and move_speed / native > SPEED_SCALE_MAX:
+		move_speed = native * SPEED_SCALE_MAX
+	if nav_agent != null:
+		nav_agent.max_speed = maxf(move_speed, 1.0)
 
 
 func _physics_process(delta: float) -> void:
 	_tick_throw_release(delta)
 	if not is_instance_valid(target):
 		_stop_horizontal(delta)
+		var separation := _separation_force()
+		velocity.x += separation.x
+		velocity.z += separation.z
 		_apply_gravity(delta)
 		move_and_slide()
 		visual.call("set_locomotion", 0.0, delta)
@@ -108,41 +183,118 @@ func _physics_process(delta: float) -> void:
 	var toward_target := to_target / distance
 	var desired_direction := Vector3.ZERO
 
+	if hit_react_timer > 0.0:
+		velocity.x = move_toward(velocity.x, 0.0, 18.0 * delta)
+		velocity.z = move_toward(velocity.z, 0.0, 18.0 * delta)
+		move_and_slide()
+		_update_visual(delta, toward_target, distance)
+		return
+
 	if distance > approach_distance:
 		desired_direction = toward_target
 	elif distance < retreat_distance:
 		desired_direction = -toward_target
 	else:
-		# Move laterally while in the combat zone.
 		desired_direction = toward_target.rotated(
 			Vector3.UP,
 			strafe_sign * 0.75
 		) * 0.65
 
+	desired_direction = _navigate_direction(desired_direction, toward_target)
 	desired_direction = _avoid_obstacles(desired_direction, toward_target)
 	desired_direction.y = 0.0
-	desired_direction = desired_direction.normalized()
+	if desired_direction.length() > 0.05:
+		desired_direction = desired_direction.normalized()
+	else:
+		desired_direction = Vector3.ZERO
 
-	var horizontal := Vector3(velocity.x, 0.0, velocity.z)
-	var wanted := desired_direction * move_speed
-	if hit_react_timer > 0.0:
-		wanted *= HIT_MOVE_SCALE
-	horizontal = horizontal.move_toward(wanted, ACCELERATION * delta)
-	velocity.x = horizontal.x
-	velocity.z = horizontal.z
+	var wanted := desired_direction * move_speed + _separation_force()
+	wanted.y = 0.0
+	wanted = wanted.limit_length(move_speed + 1.8)
+	_apply_horizontal_velocity(wanted, delta)
+	if nav_agent != null and nav_agent.avoidance_enabled:
+		nav_agent.set_velocity(Vector3(velocity.x, 0.0, velocity.z))
 
 	move_and_slide()
-	var actual_speed := Vector2(velocity.x, velocity.z).length()
-	if is_instance_valid(visual):
-		if actual_speed > 0.12:
-			visual.call("face_horizontal_velocity", Vector3(velocity.x, 0.0, velocity.z), delta)
-		elif distance > 0.1:
-			visual.call("face_horizontal_velocity", toward_target, delta)
-		visual.call("set_locomotion", actual_speed / maxf(move_speed, 0.01), delta, actual_speed)
+	_update_stuck(delta)
+	_update_visual(delta, toward_target, distance)
 
 	if distance >= retreat_distance and distance <= max_attack_distance:
 		if _has_line_of_sight():
 			_try_throw_snowball()
+
+
+func _on_avoidance_velocity_computed(safe_velocity: Vector3) -> void:
+	if hit_react_timer > 0.0:
+		return
+	velocity.x = safe_velocity.x
+	velocity.z = safe_velocity.z
+
+
+func _apply_horizontal_velocity(wanted: Vector3, delta: float) -> void:
+	var horizontal := Vector3(velocity.x, 0.0, velocity.z)
+	horizontal = horizontal.move_toward(wanted, ACCELERATION * delta)
+	velocity.x = horizontal.x
+	velocity.z = horizontal.z
+
+
+func _navigate_direction(desired_direction: Vector3, toward_target: Vector3) -> Vector3:
+	if nav_agent == null or desired_direction.length() < 0.05:
+		return desired_direction
+	var destination := global_position + desired_direction.normalized() * 3.0
+	if is_instance_valid(target) and desired_direction.dot(toward_target) > 0.2:
+		destination = target.global_position
+	nav_agent.target_position = destination
+	if nav_agent.is_navigation_finished():
+		return desired_direction
+	var next_point := nav_agent.get_next_path_position()
+	var path_dir := next_point - global_position
+	path_dir.y = 0.0
+	if path_dir.length() < 0.05:
+		return desired_direction
+	return path_dir.normalized()
+
+
+func _separation_force() -> Vector3:
+	var force := Vector3.ZERO
+	for other in get_tree().get_nodes_in_group("damageable"):
+		if other == self or not (other is Node3D):
+			continue
+		var offset: Vector3 = global_position - (other as Node3D).global_position
+		offset.y = 0.0
+		var dist := offset.length()
+		if dist < 0.001 or dist > SEPARATION_RADIUS:
+			continue
+		force += offset.normalized() * (SEPARATION_RADIUS - dist) * SEPARATION_STRENGTH
+	return force
+
+
+func _update_stuck(delta: float) -> void:
+	var moved := Vector2(global_position.x - last_position.x, global_position.z - last_position.z).length()
+	last_position = global_position
+	if moved < 0.02 and Vector2(velocity.x, velocity.z).length() > 0.4:
+		stuck_timer += delta
+	else:
+		stuck_timer = 0.0
+	if stuck_timer > 0.7:
+		strafe_sign *= -1.0
+		stuck_timer = 0.0
+		var side := Vector3(-velocity.z, 0.0, velocity.x)
+		if side.length() > 0.05:
+			velocity += side.normalized() * 1.4
+
+
+func _update_visual(delta: float, toward_target: Vector3, distance: float) -> void:
+	var actual_speed := Vector2(velocity.x, velocity.z).length()
+	smoothed_speed = lerpf(smoothed_speed, actual_speed, 1.0 - exp(-LOCOMOTION_BLEND * delta))
+	if is_instance_valid(visual):
+		if bool(visual.get("throw_aim_active")):
+			pass
+		elif actual_speed > 0.12:
+			visual.call("face_horizontal_velocity", Vector3(velocity.x, 0.0, velocity.z), delta)
+		elif distance > 0.1:
+			visual.call("face_horizontal_velocity", toward_target, delta)
+		visual.call("set_locomotion", smoothed_speed / maxf(move_speed, 0.01), delta, smoothed_speed)
 
 
 func _apply_gravity(delta: float) -> void:
@@ -174,7 +326,6 @@ func _avoid_obstacles(direction: Vector3, toward_target: Vector3) -> Vector3:
 	if normal.length_squared() < 0.01:
 		return direction
 
-	# Move along the obstacle surface.
 	var tangent_a := Vector3(-normal.z, 0.0, normal.x).normalized()
 	var tangent_b := -tangent_a
 	var chosen := tangent_a if tangent_a.dot(toward_target) > tangent_b.dot(toward_target) else tangent_b
@@ -191,7 +342,12 @@ func _has_line_of_sight() -> bool:
 	query.exclude = [get_rid()]
 	var hit := get_world_3d().direct_space_state.intersect_ray(query)
 
-	return hit.is_empty() or hit.get("collider") == target
+	var collider = hit.get("collider")
+	if hit.is_empty() or collider == target:
+		return true
+	if collider is Area3D and (collider as Area3D).get_parent() == target:
+		return true
+	return false
 
 
 func _try_throw_snowball() -> void:
@@ -201,6 +357,8 @@ func _try_throw_snowball() -> void:
 	throw_timer = throw_interval
 	_play_throw_animation()
 	pending_throw_target = target.global_position + Vector3.UP * 0.9
+	if visual != null and visual.has_method("begin_throw_aim"):
+		visual.call("begin_throw_aim", pending_throw_target - global_position)
 	if target is CharacterBody3D:
 		pending_throw_target += target.velocity * 0.2
 	if visual != null and visual.has_method("get_right_hand_global_position") and visual.get("rigged_model") != null:
@@ -213,9 +371,13 @@ func _tick_throw_release(delta: float) -> void:
 	if not throw_release_pending:
 		return
 	throw_release_elapsed += delta
-	var released := throw_release_elapsed >= 0.28
+	var released := false
 	if visual != null and visual.has_method("is_throw_release_ready"):
-		released = bool(visual.call("is_throw_release_ready")) or throw_release_elapsed >= 0.40
+		released = bool(visual.call("is_throw_release_ready"))
+		if not released and throw_release_elapsed >= 0.85:
+			released = true
+	elif throw_release_elapsed >= 0.28:
+		released = true
 	if released:
 		throw_release_pending = false
 		_release_snowball()
@@ -224,6 +386,8 @@ func _release_snowball() -> void:
 	var ball = SnowballScript.new()
 	get_tree().current_scene.add_child(ball)
 	var start := global_position + Vector3.UP * 1.25
+	if visual != null and visual.has_method("_apply_throw_aim_modifier"):
+		visual.call("_apply_throw_aim_modifier")
 	if visual != null and visual.has_method("get_right_hand_global_position"):
 		var hand: Vector3 = visual.call("get_right_hand_global_position")
 		if hand != Vector3.INF:
@@ -231,14 +395,12 @@ func _release_snowball() -> void:
 	var target_point := pending_throw_target
 	if target_point == Vector3.ZERO and is_instance_valid(target):
 		target_point = target.global_position + Vector3.UP * 0.9
-	var aim := target_point - start
-	aim.y += aim.length() * 0.045
-	var direction := aim.normalized()
+	var direction := (target_point - start).normalized()
 	ball.global_position = start + direction * 0.05
 	ball.previous_position = ball.global_position
 	ball.start_position = ball.global_position
 	ball.release_hand_position = start
-	ball.velocity = direction * throw_speed
+	ball.velocity = SnowballScript.ballistic_velocity(ball.global_position, target_point, throw_speed)
 	ball.owner_player = self
 
 
@@ -261,6 +423,7 @@ func take_hit(source_position: Vector3 = Vector3.ZERO) -> void:
 		return
 
 	health -= 1
+	hit_landed.emit()
 
 	hit_react_timer = HIT_REACT_SECONDS
 	if source_position != Vector3.ZERO:

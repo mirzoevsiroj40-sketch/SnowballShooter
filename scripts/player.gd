@@ -33,6 +33,10 @@ const CROUCH_SPRINT_MULTIPLIER := 0.72
 const STANDING_CAPSULE_HEIGHT := 2.1
 const CROUCH_CAPSULE_HEIGHT := 1.16
 const SLIDE_CAPSULE_HEIGHT := 0.96
+const CROUCH_BLEND_TIME := 0.18
+const HURTBOX_LAYER_BIT := 2
+const STANDING_HURTBOX_HEIGHT := 2.15
+const CROUCH_HURTBOX_HEIGHT := 1.42
 const SLIDE_SPEED := 9.0
 const SLIDE_DURATION := 0.72
 const LONG_JUMP_HOLD_SECONDS := 0.38
@@ -99,6 +103,10 @@ var idle_breathing_played := false
 var idle_long_played := false
 var throw_release_pending := false
 var throw_release_elapsed := 0.0
+var hurtbox: Area3D
+var hurtbox_shape: CollisionShape3D
+var hurtbox_capsule: CapsuleShape3D
+var capsule_blend_height := STANDING_CAPSULE_HEIGHT
 
 
 func _ready() -> void:
@@ -120,6 +128,9 @@ func _build_character() -> void:
 	player_collision.shape = player_capsule
 	player_collision.position.y = STANDING_CAPSULE_HEIGHT * 0.5
 	add_child(player_collision)
+	collision_layer = 1
+	collision_mask = 1
+	_build_hurtbox()
 	floor_snap_length = 0.18
 	safe_margin = 0.02
 	standing_probe_capsule = CapsuleShape3D.new()
@@ -280,7 +291,7 @@ func _physics_process(delta: float) -> void:
 	var moving := actual_speed > 0.14 and not is_climbing
 	var running_now := sprinting and actual_speed >= SPEED * 0.72 and not is_crouched and moving
 	_update_run_timers(delta, running_now)
-	_update_idle_animation(delta, moving or airborne or is_sliding or is_climbing)
+	_update_idle_animation(delta, moving or airborne or is_sliding or is_climbing or is_crouched)
 
 	var locomotion_clip := _select_locomotion_clip(
 		moving,
@@ -290,6 +301,7 @@ func _physics_process(delta: float) -> void:
 	)
 	var speed_ratio := clampf(actual_speed / (SPEED * SPRINT_SPEED_MULTIPLIER), 0.0, 1.0)
 	visual.call("set_player_locomotion", locomotion_clip, speed_ratio, delta, actual_speed)
+	_tick_capsule_blend(delta)
 	_update_climb_prompt(direction)
 
 func _update_visual_facing(delta: float, actual_speed: float) -> void:
@@ -298,6 +310,8 @@ func _update_visual_facing(delta: float, actual_speed: float) -> void:
 	var face_velocity := Vector3(velocity.x, 0.0, velocity.z)
 	if is_sliding and slide_direction.length() > 0.05:
 		face_velocity = slide_direction * maxf(actual_speed, 0.2)
+	if bool(visual.get("throw_aim_active")):
+		return
 	if actual_speed > 0.12 or is_sliding:
 		visual.call("face_horizontal_velocity", face_velocity, delta)
 
@@ -461,10 +475,20 @@ func set_quick_run_enabled(enabled: bool) -> void:
 
 
 func set_crouch_enabled(enabled: bool) -> void:
-	if health <= 0 or is_sliding or is_climbing or jump_has_started or bool(visual.call("is_animation_action_locked")):
+	if health <= 0 or is_sliding or is_climbing or jump_has_started:
 		_sync_crouch_button()
 		return
+	if bool(visual.call("is_animation_action_locked")) and not _idle_action_can_yield():
+		_sync_crouch_button()
+		return
+	if bool(visual.call("is_animation_action_locked")):
+		visual.call("cancel_animation_action")
 	_set_crouched(enabled)
+
+
+func _idle_action_can_yield() -> bool:
+	var state := String(visual.get("rigged_current_state"))
+	return state in ["clip_happy_idle", "clip_sad_idle", "clip_breathing_idle", "clip_idle", "idle", "clip_idle_(1)", "crouch_idle"]
 
 
 func _set_crouched(enabled: bool) -> bool:
@@ -478,7 +502,6 @@ func _set_crouched(enabled: bool) -> bool:
 		_sync_crouch_button()
 		return false
 	is_crouched = enabled
-	_set_capsule_height(CROUCH_CAPSULE_HEIGHT if enabled else STANDING_CAPSULE_HEIGHT)
 	_sync_crouch_button()
 	return true
 
@@ -492,8 +515,52 @@ func _sync_crouch_button() -> void:
 func _set_capsule_height(height: float) -> void:
 	if player_capsule == null or player_collision == null:
 		return
+	capsule_blend_height = height
 	player_capsule.height = height
 	player_collision.position.y = height * 0.5
+	_sync_hurtbox_height(height)
+
+func _tick_capsule_blend(delta: float) -> void:
+	if is_sliding:
+		return
+	var target := CROUCH_CAPSULE_HEIGHT if is_crouched else STANDING_CAPSULE_HEIGHT
+	if is_sliding:
+		target = SLIDE_CAPSULE_HEIGHT
+	var step := (STANDING_CAPSULE_HEIGHT - CROUCH_CAPSULE_HEIGHT) / CROUCH_BLEND_TIME * delta
+	capsule_blend_height = move_toward(capsule_blend_height, target, step)
+	if player_capsule != null:
+		player_capsule.height = capsule_blend_height
+		player_collision.position.y = capsule_blend_height * 0.5
+	_sync_hurtbox_height(capsule_blend_height)
+
+func _build_hurtbox() -> void:
+	hurtbox = Area3D.new()
+	hurtbox.name = "Hurtbox"
+	hurtbox.collision_layer = HURTBOX_LAYER_BIT
+	hurtbox.collision_mask = 0
+	hurtbox.monitoring = false
+	hurtbox.monitorable = true
+	hurtbox_capsule = CapsuleShape3D.new()
+	hurtbox_capsule.radius = 0.48
+	hurtbox_capsule.height = STANDING_HURTBOX_HEIGHT
+	hurtbox_shape = CollisionShape3D.new()
+	hurtbox_shape.shape = hurtbox_capsule
+	hurtbox_shape.position.y = STANDING_HURTBOX_HEIGHT * 0.5
+	hurtbox.add_child(hurtbox_shape)
+	add_child(hurtbox)
+
+func _sync_hurtbox_height(body_height: float) -> void:
+	if hurtbox_capsule == null or hurtbox_shape == null:
+		return
+	var ratio := clampf((body_height - CROUCH_CAPSULE_HEIGHT) / (STANDING_CAPSULE_HEIGHT - CROUCH_CAPSULE_HEIGHT), 0.0, 1.0)
+	var hurt_height := lerpf(CROUCH_HURTBOX_HEIGHT, STANDING_HURTBOX_HEIGHT, ratio)
+	hurtbox_capsule.height = hurt_height
+	hurtbox_shape.position.y = hurt_height * 0.5
+
+func get_hurtbox_rid() -> RID:
+	if hurtbox != null:
+		return hurtbox.get_rid()
+	return RID()
 
 
 func _capsule_clear_at(feet_position: Vector3, height: float) -> bool:
@@ -671,13 +738,11 @@ func _tick_climb(delta: float) -> void:
 	else:
 		scaled_rise = sin(progress * PI) * (climb_height + 0.12)
 	desired.y = climb_start.y + scaled_rise
-	if progress >= 0.98:
-		desired.y = climb_target.y
 	# Raise first so the capsule clears the obstacle before moving across it.
 	move_and_collide(Vector3(0.0, desired.y - global_position.y, 0.0))
 	move_and_collide(Vector3(desired.x - global_position.x, 0.0, desired.z - global_position.z))
 	if progress >= 1.0:
-		if _capsule_clear_at(climb_target, STANDING_CAPSULE_HEIGHT):
+		if _capsule_clear_at(climb_target, STANDING_CAPSULE_HEIGHT) and global_position.distance_to(climb_target) <= 0.12:
 			global_position = climb_target
 		_finish_climb()
 
@@ -893,6 +958,9 @@ func throw_snowball() -> void:
 	throw_timer = THROW_COOLDOWN
 	snowballs -= 1
 	_play_throw_animation()
+	if visual != null and visual.has_method("begin_throw_aim"):
+		var aim_point := _get_throw_aim_point()
+		visual.call("begin_throw_aim", aim_point - global_position)
 	var hud = get_tree().get_first_node_in_group("hud")
 	if hud:
 		hud.set_ammo(snowballs)
@@ -914,7 +982,11 @@ func _tick_throw_release(delta: float) -> void:
 	throw_release_elapsed += delta
 	var released := throw_release_elapsed >= 0.28
 	if visual != null and visual.has_method("is_throw_release_ready"):
-		released = bool(visual.call("is_throw_release_ready")) or throw_release_elapsed >= 0.40
+		released = bool(visual.call("is_throw_release_ready"))
+		if not released and throw_release_elapsed >= 0.85:
+			released = true
+	elif throw_release_elapsed >= 0.28:
+		released = true
 	if released:
 		throw_release_pending = false
 		_release_snowball()
@@ -950,11 +1022,10 @@ func _release_snowball() -> void:
 	ball.owner_player = self
 	get_tree().current_scene.add_child(ball)
 	var aim_point := _get_throw_aim_point()
+	if visual != null and visual.has_method("_apply_throw_aim_modifier"):
+		visual.call("_apply_throw_aim_modifier")
 	var spawn_position := _get_throw_spawn_position(aim_point)
-	var displacement := aim_point - spawn_position
-	var flight_time := maxf(displacement.length() / SNOWBALL_SPEED, 0.08)
-	var gravity_vector := Vector3.DOWN * 9.8
-	var launch_velocity := displacement / flight_time - 0.5 * gravity_vector * flight_time
+	var launch_velocity: Vector3 = SnowballScript.ballistic_velocity(spawn_position, aim_point, SNOWBALL_SPEED)
 	ball.global_position = spawn_position
 	ball.previous_position = spawn_position
 	ball.start_position = spawn_position

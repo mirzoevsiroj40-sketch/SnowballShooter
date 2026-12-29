@@ -20,6 +20,8 @@ const BOT_SPAWN_POSITIONS := [
 	Vector3(5, 1.0, -8)
 ]
 const WAVE_BREAK := 2.5
+const HIT_SCORE := 10
+const KILL_SCORE := 100
 
 var current_wave := 1
 var bots_remaining := 0
@@ -28,6 +30,7 @@ var wave_transitioning := false
 func _ready() -> void:
 	_create_environment()
 	_create_arena()
+	_bake_navigation()
 	player = PlayerScript.new()
 	player.name = "Player"
 	add_child(player)
@@ -61,6 +64,9 @@ func _create_environment() -> void:
 	sun.rotation_degrees = Vector3(-55, -25, 0)
 	sun.light_energy = 1.15
 	sun.shadow_enabled = true
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
+	sun.directional_shadow_max_distance = 48.0
+	sun.shadow_blur = 0.8
 	add_child(sun)
 
 func _create_arena() -> void:
@@ -78,6 +84,21 @@ func _create_arena() -> void:
 	# Stylized pine trees
 	for p in [Vector3(-11, 0, -10), Vector3(11, 0, -10), Vector3(-12, 0, 10), Vector3(12, 0, 10)]:
 		_create_tree(p)
+
+func _bake_navigation() -> void:
+	var region := NavigationRegion3D.new()
+	region.name = "ArenaNavigation"
+	var navmesh := NavigationMesh.new()
+	navmesh.agent_radius = 0.5
+	navmesh.agent_height = 2.0
+	navmesh.agent_max_climb = 0.3
+	navmesh.cell_size = 0.25
+	navmesh.cell_height = 0.25
+	navmesh.geometry_parsed_geometry_type = NavigationMesh.PARSED_GEOMETRY_STATIC_COLLIDERS
+	navmesh.geometry_collision_mask = 1
+	region.navigation_mesh = navmesh
+	add_child(region)
+	region.bake_navigation_mesh(false)
 
 func _add_box(pos: Vector3, size: Vector3, color: Color, solid: bool) -> void:
 	var body := StaticBody3D.new() if solid else Node3D.new()
@@ -148,10 +169,14 @@ func _spawn_bot(slot_index: int) -> void:
 	bot.global_position = BOT_SPAWN_POSITIONS[slot_index]
 	bot.target = player
 	bot.defeated.connect(_on_bot_defeated)
+	bot.hit_landed.connect(_on_bot_hit)
 
+func _on_bot_hit() -> void:
+	score += HIT_SCORE
+	get_tree().call_group("hud", "set_score", score)
 
 func _on_bot_defeated() -> void:
-	score += 1
+	score += KILL_SCORE
 	bots_remaining -= 1
 	get_tree().call_group("hud", "set_score", score)
 	if bots_remaining <= 0 and not wave_transitioning:

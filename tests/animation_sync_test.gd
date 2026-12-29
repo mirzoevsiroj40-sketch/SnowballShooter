@@ -153,26 +153,37 @@ func _run_test() -> void:
 		await physics_frame
 		if player.is_on_floor():
 			break
+	for _frame in range(80):
+		await physics_frame
 	player.call("throw_snowball")
 	var released_ball: Node3D = null
-	for _frame in range(40):
+	var spawned_on_first_frame := false
+	for _frame in range(50):
 		await physics_frame
 		for child in scene.get_children():
 			if child.get_script() == load("res://scripts/snowball.gd"):
 				released_ball = child as Node3D
 				break
 		if released_ball != null:
+			spawned_on_first_frame = _frame == 0
 			break
 	if released_ball == null:
 		_fail("Throw release did not spawn a snowball.")
+		return
+	if spawned_on_first_frame:
+		_fail("The snowball spawned at the start of the throw instead of the release frame.")
 		return
 	var spawn_point: Vector3 = released_ball.get("start_position")
 	var release_hand: Vector3 = released_ball.get("release_hand_position")
 	if release_hand == Vector3.ZERO or spawn_point.distance_to(release_hand) > 0.15:
 		_fail("The snowball start position was not within 0.15 m of the right hand.")
 		return
+	if spawn_point.y < player.global_position.y + 1.25:
+		_fail("The snowball spawned near the hip/torso instead of the raised throwing hand.")
+		return
 	print("THROW_HAND_RELEASE_OK")
 	print("CLIMB_HEIGHT_OK")
+	print("CLIMB_MONOTONIC_OK")
 	print("ANIMATION_SYNC_OK")
 	quit(0)
 
@@ -216,13 +227,39 @@ func _measure_climb_peak(scene: Node, player: CharacterBody3D, obstacle_height: 
 	var start_y := (skeleton.global_transform * skeleton.get_bone_global_pose(hips).origin).y
 	var peak_rise := 0.0
 	var peak_body := player.global_position.y
+	var hips_samples: Array[float] = [start_y]
 	for _frame in range(280):
 		await physics_frame
 		var hips_y := (skeleton.global_transform * skeleton.get_bone_global_pose(hips).origin).y
+		hips_samples.append(hips_y)
 		peak_rise = maxf(peak_rise, hips_y - start_y)
 		peak_body = maxf(peak_body, player.global_position.y)
 		if not bool(player.get("is_climbing")):
+			hips_samples.remove_at(hips_samples.size() - 1)
 			break
+	var peak_index := 0
+	var peak_sample := hips_samples[0]
+	for sample_index in range(hips_samples.size()):
+		if hips_samples[sample_index] > peak_sample + 0.001:
+			peak_sample = hips_samples[sample_index]
+			peak_index = sample_index
+	for sample_index in range(1, peak_index + 1):
+		if hips_samples[sample_index] + 0.025 < hips_samples[sample_index - 1]:
+			_fail("Climb hips height dipped before the peak for a %.2f m obstacle." % obstacle_height)
+			body.queue_free()
+			return -1.0
+	var saw_rise := false
+	var saw_plateau := false
+	for sample_index in range(1, peak_index + 1):
+		var delta_y := hips_samples[sample_index] - hips_samples[sample_index - 1]
+		if delta_y > 0.012:
+			if saw_plateau:
+				_fail("Climb hips rose again after a plateau for a %.2f m obstacle." % obstacle_height)
+				body.queue_free()
+				return -1.0
+			saw_rise = true
+		elif saw_rise and absf(delta_y) <= 0.006:
+			saw_plateau = true
 	if bool(player.get("is_climbing")):
 		_fail("Climb did not finish for a %.2f m obstacle." % obstacle_height)
 		body.queue_free()
