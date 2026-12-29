@@ -14,10 +14,23 @@ const THROW_ANIMATION_SPEED := 1.5
 const THROW_HOLD_STANDING := 0.6
 const THROW_HOLD_MOVING := 0.4
 const LOCOMOTION_SPEED_SMOOTHING := 12.0
+const VISUAL_TURN_RATE := 14.0
+const VISUAL_SNAP_TURN_RADIANS := 2.094395  # 120 degrees
+const LOCOMOTION_SPEED_SCALE_MIN := 0.5
+const LOCOMOTION_SPEED_SCALE_MAX := 2.0
+const CROUCH_BLEND_TIME := 0.18
+const SLIDE_EXIT_BLEND_TIME := 0.20
+const CROUCH_MOVE_THRESHOLD := 0.14
+const HIT_REACT_LOCK := 0.35
+const CLIMB_CLEARANCE := 0.12
+const CLIMB_DESCEND_START := 0.72
+const THROW_RELEASE_CLIP_TIME := 0.367
+const RIGHT_HAND_BONES := ["mixamorig6_RightHand", "mixamorig6:RightHand", "RightHand"]
+const RIGHT_HAND_INDEX_BONES := ["mixamorig6_RightHandIndex1", "mixamorig6:RightHandIndex1"]
 const MIXAMO_CHARACTER_PATH := "res://assets/characters/mixamo_character_work.glb"
 const ASSIGNED_ANIMATION_CLIPS := [
 	"Breathing Idle", "Climbing", "Happy Idle", "Idle (1)", "Idle",
-	"Jump (1)", "Jumping Down (1)", "Jumping Down", "Run Look Back",
+	"Jump (1)", "Jumping Down (1)", "Jumping Down",
 	"Running Arc", "Running Jump", "Running Slide", "Running Up Stairs",
 	"Sad Idle", "Jump", "Slow Run", "Sneak Walk", "Walking",
 	"Standard React Large From Front"
@@ -63,6 +76,18 @@ var rigged_throw_time := -1.0
 var rigged_material_instances: Array[StandardMaterial3D] = []
 var rigged_material_base_colors: Array[Color] = []
 var idle_time := 0.0
+var clip_root_distance_m: Dictionary = {}
+var clip_native_speed_mps: Dictionary = {}
+var crouch_idle_source := ""
+var fall_loop_source := ""
+var sneak_idle_sample_time := 0.0
+var climb_scale_active := false
+var climb_obstacle_height := 0.0
+var climb_peak_rise_m := 2.09
+var climb_start_hips_z := -83.23
+var climb_vertical_scale := 1.0
+var climb_progress := 0.0
+var climb_hips_curve: PackedFloat32Array = PackedFloat32Array()
 
 
 func configure(jacket_color: Color, pants_color: Color, character_role: String = "standard") -> void:
@@ -196,8 +221,12 @@ func _try_load_rigged_model() -> void:
 		return
 
 	_import_breathing_idle_fbx()
+	_measure_clip_root_motion()
 	_make_rigged_animations_in_place()
 	_build_rigged_animation_tree()
+	_cache_climb_hips_curve()
+	_build_runtime_pose_states()
+	_ensure_pose_corrector()
 	if rigged_model == null or not rigged_states.has("idle"):
 		_fallback_to_procedural()
 		return
@@ -222,6 +251,10 @@ func _fallback_to_procedural() -> void:
 	assigned_clip_states.clear()
 	assigned_clip_sources.clear()
 	locomotion_speed_parameter_paths.clear()
+	clip_root_distance_m.clear()
+	clip_native_speed_mps.clear()
+	crouch_idle_source = ""
+	fall_loop_source = ""
 	rigged_current_state = ""
 	_show_procedural_meshes(self)
 
@@ -486,7 +519,12 @@ func play_assigned_clip(logical_name: String, lock_seconds: float = -1.0) -> boo
 		return false
 	var duration := get_assigned_clip_duration(logical_name)
 	rigged_action_lock = maxf(duration if lock_seconds < 0.0 else lock_seconds, 0.0)
-	_set_rigged_state(String(assigned_clip_states[logical_name]))
+	var state_name := String(assigned_clip_states[logical_name])
+	if logical_name == "Running Slide":
+		var speed_parameter_path := String(locomotion_speed_parameter_paths.get(state_name, ""))
+		if not speed_parameter_path.is_empty() and duration > 0.0 and rigged_action_lock > 0.0:
+			rigged_animation_tree.set(speed_parameter_path, duration / rigged_action_lock)
+	_set_rigged_state(state_name)
 	return true
 
 
@@ -496,6 +534,122 @@ func is_animation_action_locked() -> bool:
 
 func cancel_animation_action() -> void:
 	rigged_action_lock = 0.0
+
+func begin_slide_exit() -> void:
+	rigged_action_lock = 0.0
+
+func _cache_climb_hips_curve() -> void:
+	climb_hips_curve = PackedFloat32Array()
+	var source_name := get_assigned_clip_source_name("Climbing")
+	if source_name.is_empty():
+		source_name = "Climbing"
+	if rigged_animation_player == null or not rigged_animation_player.has_animation(source_name):
+		return
+	var animation := rigged_animation_player.get_animation(source_name)
+	var track_index := _find_hips_position_track(animation)
+	if animation == null or track_index < 0:
+		return
+	climb_start_hips_z = animation.position_track_interpolate(track_index, 0.0).z
+	var peak_rise := 0.0
+	var sample_count := 48
+	for sample_index in range(sample_count + 1):
+		var sample_time := animation.length * float(sample_index) / float(sample_count)
+		var hips_z: float = animation.position_track_interpolate(track_index, sample_time).z
+		# More negative local Z lifts the Mixamo hips in world space.
+		var rise_m := (climb_start_hips_z - hips_z) * 0.01
+		climb_hips_curve.append(rise_m)
+		peak_rise = maxf(peak_rise, rise_m)
+	climb_peak_rise_m = maxf(peak_rise, 0.05)
+
+func get_climb_peak_rise() -> float:
+	return climb_peak_rise_m
+
+func begin_climb_playback(obstacle_height: float, duration: float) -> void:
+	climb_obstacle_height = maxf(obstacle_height, 0.0)
+	climb_vertical_scale = (climb_obstacle_height + CLIMB_CLEARANCE) / climb_peak_rise_m
+	climb_progress = 0.0
+	climb_scale_active = true
+	play_assigned_clip("Climbing", duration)
+
+func set_climb_progress(progress: float) -> void:
+	climb_progress = clampf(progress, 0.0, 1.0)
+
+func end_climb_playback() -> void:
+	climb_scale_active = false
+	climb_progress = 0.0
+	rigged_action_lock = LANDING_ACTION_LOCK
+	if rigged_states.has("land"):
+		_set_rigged_state("land")
+
+func get_climb_scaled_rise(progress: float = -1.0) -> float:
+	var sample_progress := climb_progress if progress < 0.0 else clampf(progress, 0.0, 1.0)
+	if climb_hips_curve.is_empty():
+		return sample_progress * (climb_obstacle_height + CLIMB_CLEARANCE)
+	var curve_position := sample_progress * float(climb_hips_curve.size() - 1)
+	var index := int(floor(curve_position))
+	var next_index := mini(index + 1, climb_hips_curve.size() - 1)
+	var rise := lerpf(climb_hips_curve[index], climb_hips_curve[next_index], curve_position - float(index))
+	var scaled := rise * climb_vertical_scale
+	if sample_progress > CLIMB_DESCEND_START:
+		var descend := (sample_progress - CLIMB_DESCEND_START) / (1.0 - CLIMB_DESCEND_START)
+		scaled = lerpf(scaled, 0.0, descend)
+	return scaled
+
+func _ensure_pose_corrector() -> void:
+	if get_node_or_null("ClimbPoseCorrector") != null:
+		return
+	var corrector := Node.new()
+	corrector.name = "ClimbPoseCorrector"
+	corrector.set_script(load("res://scripts/climb_pose_corrector.gd"))
+	add_child(corrector)
+
+func apply_climb_pose_correction() -> void:
+	if climb_scale_active:
+		_apply_climb_hips_scale()
+
+func _apply_climb_hips_scale() -> void:
+	if rigged_target_skeleton == null:
+		return
+	var hips_index := rigged_target_skeleton.find_bone("mixamorig6_Hips")
+	if hips_index < 0:
+		return
+	# The CharacterBody already follows the scaled climb curve, so cancel the
+	# clip's baked vertical hips travel and keep the standing hips height.
+	var pose := rigged_target_skeleton.get_bone_pose(hips_index)
+	pose.origin.z = climb_start_hips_z
+	rigged_target_skeleton.set_bone_pose_position(hips_index, pose.origin)
+
+func get_right_hand_global_position() -> Vector3:
+	if rigged_target_skeleton == null or not rigged_target_skeleton.is_inside_tree():
+		return Vector3.INF
+	var hand_index := _find_named_bone(RIGHT_HAND_BONES)
+	if hand_index < 0:
+		return Vector3.INF
+	var hand_position := rigged_target_skeleton.global_transform * rigged_target_skeleton.get_bone_global_pose(hand_index).origin
+	var index_bone := _find_named_bone(RIGHT_HAND_INDEX_BONES)
+	if index_bone >= 0:
+		var index_position := rigged_target_skeleton.global_transform * rigged_target_skeleton.get_bone_global_pose(index_bone).origin
+		return hand_position.lerp(index_position, 0.45)
+	return hand_position
+
+func _find_named_bone(candidates: Array) -> int:
+	if rigged_target_skeleton == null:
+		return -1
+	for bone_name in candidates:
+		var bone_index := rigged_target_skeleton.find_bone(String(bone_name))
+		if bone_index >= 0:
+			return bone_index
+	return -1
+
+func get_throw_release_time() -> float:
+	return THROW_RELEASE_CLIP_TIME / THROW_ANIMATION_SPEED
+
+func is_throw_release_ready() -> bool:
+	if rigged_model == null or rigged_playback == null:
+		return true
+	if String(rigged_playback.get_current_node()) != "throw" and rigged_current_state != "throw":
+		return false
+	return rigged_playback.get_current_play_position() >= get_throw_release_time()
 
 
 # The Mixamo clips carry root motion on the hips. The hips bone's parent space is
@@ -562,6 +716,73 @@ func _make_rigged_animations_in_place() -> void:
 			animation.track_set_key_value(track_index, key_index, value)
 		animation.set_meta("in_place_hips", true)
 
+func _measure_clip_root_motion() -> void:
+	clip_root_distance_m.clear()
+	clip_native_speed_mps.clear()
+	if rigged_animation_player == null:
+		return
+	for clip_name in rigged_animation_player.get_animation_list():
+		var animation := rigged_animation_player.get_animation(clip_name)
+		if animation == null or animation.length <= 0.0:
+			continue
+		var track_index := _find_hips_position_track(animation)
+		if track_index < 0 or animation.track_get_key_count(track_index) == 0:
+			continue
+		var first_key: Vector3 = animation.position_track_interpolate(track_index, 0.0)
+		if absf(first_key.z) < 20.0:
+			continue
+		var last_key: Vector3 = animation.position_track_interpolate(track_index, animation.length)
+		var distance_m := Vector2(last_key.x - first_key.x, last_key.y - first_key.y).length() * 0.01
+		clip_root_distance_m[String(clip_name)] = distance_m
+		clip_native_speed_mps[String(clip_name)] = distance_m / animation.length
+
+func _refresh_native_clip_speeds() -> void:
+	if rigged_animation_player == null:
+		return
+	for clip_name in clip_root_distance_m.keys():
+		var animation := rigged_animation_player.get_animation(String(clip_name))
+		if animation == null or animation.length <= 0.0:
+			continue
+		clip_native_speed_mps[String(clip_name)] = float(clip_root_distance_m[clip_name]) / animation.length
+
+func get_clip_native_speed(logical_name: String) -> float:
+	var source_name := logical_name
+	if assigned_clip_sources.has(logical_name):
+		source_name = String(assigned_clip_sources[logical_name])
+	elif logical_name == "Walk":
+		source_name = "Walking"
+	return float(clip_native_speed_mps.get(source_name, clip_native_speed_mps.get(logical_name, 0.0)))
+
+func get_clip_root_distance(logical_name: String) -> float:
+	var source_name := logical_name
+	if assigned_clip_sources.has(logical_name):
+		source_name = String(assigned_clip_sources[logical_name])
+	return float(clip_root_distance_m.get(source_name, clip_root_distance_m.get(logical_name, 0.0)))
+
+func face_horizontal_velocity(horizontal_velocity: Vector3, delta: float) -> void:
+	var planar := Vector3(horizontal_velocity.x, 0.0, horizontal_velocity.z)
+	if planar.length() < 0.08:
+		return
+	var desired_world_yaw := atan2(-planar.x, -planar.z)
+	var current_world_yaw := global_rotation.y
+	var yaw_error := absf(angle_difference(current_world_yaw, desired_world_yaw))
+	var next_world_yaw := desired_world_yaw
+	if yaw_error <= VISUAL_SNAP_TURN_RADIANS:
+		next_world_yaw = rotate_toward(current_world_yaw, desired_world_yaw, VISUAL_TURN_RATE * delta)
+	var parent_node := get_parent() as Node3D
+	if parent_node != null:
+		rotation.y = next_world_yaw - parent_node.global_rotation.y
+	else:
+		rotation.y = next_world_yaw
+
+func get_current_locomotion_speed_scale() -> float:
+	if rigged_animation_tree == null:
+		return 1.0
+	var speed_parameter_path := String(locomotion_speed_parameter_paths.get(rigged_current_state, ""))
+	if speed_parameter_path.is_empty():
+		return 1.0
+	return float(rigged_animation_tree.get(speed_parameter_path))
+
 func _build_rigged_animation_tree() -> void:
 	var available_clips: PackedStringArray = rigged_animation_player.get_animation_list()
 	var base_aliases := {
@@ -592,6 +813,7 @@ func _build_rigged_animation_tree() -> void:
 			throw_animation.set_meta("throw_scaled", true)
 			_scale_animation_duration(throw_animation, THROW_ANIMATION_SPEED)
 	_add_idle_leg_stance_tracks(rigged_animation_player.get_animation(resolved["idle"]))
+	_refresh_native_clip_speeds()
 
 	locomotion_speed_parameter_paths.clear()
 	var machine := AnimationNodeStateMachine.new()
@@ -622,7 +844,7 @@ func _build_rigged_animation_tree() -> void:
 		while machine.has_node(state_name):
 			state_name = "clip_" + clip_name.to_snake_case() + "_" + str(suffix)
 			suffix += 1
-		var uses_speed_scale: bool = clip_name in ["Walking", "Slow Run", "Sneak Walk", "Running Arc", "Running Up Stairs"]
+		var uses_speed_scale: bool = clip_name in ["Walking", "Slow Run", "Sneak Walk", "Running Arc", "Running Up Stairs", "Running Slide"]
 		var clip_node := _make_animation_state(source_name, uses_speed_scale)
 		machine.add_node(state_name, clip_node)
 		rigged_states.append(state_name)
@@ -652,12 +874,7 @@ func _build_rigged_animation_tree() -> void:
 		push_warning("No supported animation names found in Mixamo character.")
 		_fallback_to_procedural()
 		return
-	for from_state in rigged_states:
-		for to_state in rigged_states:
-			if from_state != to_state:
-				var transition := AnimationNodeStateMachineTransition.new()
-				transition.xfade_time = 0.08 if to_state == "throw" else 0.18
-				machine.add_transition(from_state, to_state, transition)
+	_connect_rigged_transitions(machine)
 	var start_transition := AnimationNodeStateMachineTransition.new()
 	start_transition.xfade_time = 0.0
 	machine.add_transition("Start", "idle", start_transition)
@@ -670,6 +887,152 @@ func _build_rigged_animation_tree() -> void:
 	rigged_playback = rigged_animation_tree.get("parameters/playback") as AnimationNodeStateMachinePlayback
 	rigged_playback.start("idle", true)
 	rigged_current_state = "idle"
+
+func _connect_rigged_transitions(machine: AnimationNodeStateMachine) -> void:
+	for from_state in rigged_states:
+		for to_state in rigged_states:
+			if from_state == to_state:
+				continue
+			if machine.has_transition(from_state, to_state):
+				continue
+			var transition := AnimationNodeStateMachineTransition.new()
+			transition.xfade_time = _transition_blend_time(from_state, to_state)
+			machine.add_transition(from_state, to_state, transition)
+
+func _transition_blend_time(from_state: String, to_state: String) -> float:
+	if to_state == "throw":
+		return 0.08
+	if from_state.begins_with("clip_running_slide") or to_state.begins_with("clip_running_slide"):
+		return SLIDE_EXIT_BLEND_TIME
+	if from_state in ["idle", "crouch_idle", "clip_sneak_walk"] or to_state in ["idle", "crouch_idle", "clip_sneak_walk"]:
+		return CROUCH_BLEND_TIME
+	if from_state in ["jump", "fall", "land", "clip_jump", "clip_jump_1", "clip_running_jump"] or to_state in ["jump", "fall", "land"]:
+		return 0.16
+	return 0.18
+
+func _build_runtime_pose_states() -> void:
+	if rigged_animation_player == null or rigged_target_skeleton == null or rigged_animation_tree == null:
+		return
+	var machine := rigged_animation_tree.tree_root as AnimationNodeStateMachine
+	if machine == null:
+		return
+	var tree_was_active := rigged_animation_tree.active
+	rigged_animation_tree.active = false
+	sneak_idle_sample_time = _choose_sneak_idle_sample_time()
+	crouch_idle_source = _capture_pose_animation("Sneak Walk", sneak_idle_sample_time, "crouch_idle", true, true)
+	var jump_source := get_assigned_clip_source_name("Jump")
+	if jump_source.is_empty():
+		jump_source = "Jump"
+	var jump_animation := rigged_animation_player.get_animation(jump_source)
+	var fall_sample := 0.5
+	if jump_animation != null:
+		fall_sample = clampf(jump_animation.length * 0.19, 0.35, 0.55)
+	fall_loop_source = _capture_pose_animation(jump_source, fall_sample, "fall_loop", true, true)
+	rigged_animation_tree.active = tree_was_active
+	if not crouch_idle_source.is_empty() and not machine.has_node("crouch_idle"):
+		var crouch_node := AnimationNodeAnimation.new()
+		crouch_node.animation = crouch_idle_source
+		machine.add_node("crouch_idle", crouch_node)
+		rigged_states.append("crouch_idle")
+	if not fall_loop_source.is_empty() and machine.has_node("fall"):
+		var falling_node := machine.get_node("fall") as AnimationNodeAnimation
+		if falling_node != null:
+			falling_node.animation = fall_loop_source
+	_connect_rigged_transitions(machine)
+	rigged_animation_tree.tree_root = machine
+	rigged_animation_tree.active = true
+	rigged_playback = rigged_animation_tree.get("parameters/playback") as AnimationNodeStateMachinePlayback
+	if rigged_playback != null:
+		rigged_playback.start("idle", true)
+		rigged_current_state = "idle"
+
+func _choose_sneak_idle_sample_time() -> float:
+	var source_name := get_assigned_clip_source_name("Sneak Walk")
+	if source_name.is_empty():
+		source_name = "Sneak Walk"
+	var animation := rigged_animation_player.get_animation(source_name)
+	if animation == null:
+		return 0.0
+	var best_time := 0.0
+	var best_score := INF
+	var sample_time := 0.0
+	while sample_time <= animation.length:
+		var clamped_time := minf(sample_time, maxf(animation.length - 0.0001, 0.0))
+		rigged_animation_player.play(source_name)
+		rigged_animation_player.seek(clamped_time, true)
+		rigged_animation_player.advance(0.0)
+		rigged_target_skeleton.force_update_all_bone_transforms()
+		var left_foot := _bone_world_origin("mixamorig6_LeftFoot")
+		var right_foot := _bone_world_origin("mixamorig6_RightFoot")
+		var left_toe := _bone_world_origin("mixamorig6_LeftToeBase")
+		var right_toe := _bone_world_origin("mixamorig6_RightToeBase")
+		var level := absf(left_foot.y - right_foot.y) + absf(left_toe.y - right_toe.y)
+		var together := Vector2(left_foot.x - right_foot.x, left_foot.z - right_foot.z).length()
+		var planted := maxf(left_toe.y, 0.0) + maxf(right_toe.y, 0.0)
+		var score := level * 3.0 + together + planted * 1.5
+		if score < best_score:
+			best_score = score
+			best_time = clamped_time
+		sample_time += 1.0 / 30.0
+	return best_time
+
+func _bone_world_origin(bone_name: String) -> Vector3:
+	var bone_index := rigged_target_skeleton.find_bone(bone_name)
+	if bone_index < 0:
+		return Vector3.ZERO
+	return rigged_target_skeleton.get_bone_global_pose(bone_index).origin
+
+func _capture_pose_animation(source_clip: String, sample_time: float, runtime_name: String, should_loop: bool, breathe: bool) -> String:
+	if source_clip.is_empty() or not rigged_animation_player.has_animation(source_clip):
+		return ""
+	rigged_animation_player.play(source_clip)
+	rigged_animation_player.seek(sample_time, true)
+	rigged_animation_player.advance(0.0)
+	rigged_target_skeleton.force_update_all_bone_transforms()
+	var animation := Animation.new()
+	animation.length = 1.2 if breathe else 0.12
+	animation.loop_mode = Animation.LOOP_LINEAR if should_loop else Animation.LOOP_NONE
+	var animation_root := rigged_animation_player.get_node_or_null(rigged_animation_player.root_node)
+	if animation_root == null:
+		return ""
+	var skeleton_path := str(animation_root.get_path_to(rigged_target_skeleton))
+	var hips_index := rigged_target_skeleton.find_bone("mixamorig6_Hips")
+	for bone_index in range(rigged_target_skeleton.get_bone_count()):
+		var bone_name := rigged_target_skeleton.get_bone_name(bone_index)
+		var track_path := NodePath(skeleton_path + ":" + bone_name)
+		var bone_pose := rigged_target_skeleton.get_bone_pose(bone_index)
+		var rotation_track := animation.add_track(Animation.TYPE_ROTATION_3D)
+		animation.track_set_path(rotation_track, track_path)
+		var bone_rotation := bone_pose.basis.get_rotation_quaternion()
+		animation.track_insert_key(rotation_track, 0.0, bone_rotation)
+		animation.track_insert_key(rotation_track, animation.length, bone_rotation)
+		var bone_position := bone_pose.origin
+		if bone_index == hips_index or bone_name.ends_with("Hips"):
+			var position_track := animation.add_track(Animation.TYPE_POSITION_3D)
+			animation.track_set_path(position_track, track_path)
+			animation.track_insert_key(position_track, 0.0, bone_position)
+			if breathe:
+				var raised := bone_position
+				raised.z += 1.1
+				animation.track_insert_key(position_track, animation.length * 0.5, raised)
+			animation.track_insert_key(position_track, animation.length, bone_position)
+	animation.resource_name = runtime_name
+	var library: AnimationLibrary = null
+	if rigged_animation_player.has_animation_library("runtime"):
+		library = rigged_animation_player.get_animation_library("runtime")
+	else:
+		library = AnimationLibrary.new()
+		var library_error := rigged_animation_player.add_animation_library("runtime", library)
+		if library_error != OK:
+			push_warning("Could not attach runtime animation library: " + str(library_error))
+			return ""
+	if library.has_animation(runtime_name):
+		library.remove_animation(runtime_name)
+	var add_error := library.add_animation(runtime_name, animation)
+	if add_error != OK:
+		push_warning("Could not register runtime animation " + runtime_name)
+		return ""
+	return "runtime/" + runtime_name
 
 func _make_animation_state(animation_name: String, use_speed_scale: bool) -> AnimationRootNode:
 	var animation_node := AnimationNodeAnimation.new()
@@ -765,8 +1128,14 @@ func play_throw() -> void:
 
 
 func play_hit() -> void:
-	if rigged_model != null and rigged_states.has("hit"):
-		rigged_action_lock = 0.35
+	if rigged_model == null:
+		return
+	if assigned_clip_states.has("Standard React Large From Front"):
+		rigged_action_lock = HIT_REACT_LOCK
+		_set_rigged_state(String(assigned_clip_states["Standard React Large From Front"]))
+		return
+	if rigged_states.has("hit"):
+		rigged_action_lock = HIT_REACT_LOCK
 		_set_rigged_state("hit")
 
 
@@ -777,7 +1146,7 @@ func play_defeat() -> void:
 
 
 
-func set_player_locomotion(clip_name: String, speed_ratio: float, delta: float) -> void:
+func set_player_locomotion(clip_name: String, speed_ratio: float, delta: float, horizontal_speed: float = -1.0) -> void:
 	if rigged_model == null:
 		set_locomotion(speed_ratio, delta)
 		return
@@ -791,6 +1160,9 @@ func set_player_locomotion(clip_name: String, speed_ratio: float, delta: float) 
 		if rigged_current_state == "throw" and rigged_throw_time < hold:
 			return
 		rigged_throw_time = -1.0
+	var resolved_speed := horizontal_speed
+	if resolved_speed < 0.0:
+		resolved_speed = maxf(speed_ratio, 0.0) * 8.04
 	var state_name := ""
 	match clip_name:
 		"Idle": state_name = "idle"
@@ -799,6 +1171,7 @@ func set_player_locomotion(clip_name: String, speed_ratio: float, delta: float) 
 		"Jump": state_name = "jump"
 		"Falling": state_name = "fall"
 		"Landing": state_name = "land"
+		"Crouch Idle": state_name = "crouch_idle"
 	if state_name.is_empty():
 		state_name = String(assigned_clip_states.get(clip_name, ""))
 	if state_name.is_empty() or not rigged_states.has(state_name):
@@ -806,14 +1179,19 @@ func set_player_locomotion(clip_name: String, speed_ratio: float, delta: float) 
 	var speed_parameter_path := String(locomotion_speed_parameter_paths.get(state_name, ""))
 	if not speed_parameter_path.is_empty():
 		var current_scale: float = float(rigged_animation_tree.get(speed_parameter_path))
-		var target_scale := _get_locomotion_speed_scale(clip_name, speed_ratio)
+		var target_scale := _get_locomotion_speed_scale(clip_name, speed_ratio, resolved_speed)
 		var blend_weight := 1.0 - exp(-LOCOMOTION_SPEED_SMOOTHING * delta)
 		rigged_animation_tree.set(speed_parameter_path, lerpf(current_scale, target_scale, blend_weight))
 	if rigged_states.has(state_name):
 		_set_rigged_state(state_name)
 
 
-func _get_locomotion_speed_scale(clip_name: String, speed_ratio: float) -> float:
+func _get_locomotion_speed_scale(clip_name: String, speed_ratio: float, horizontal_speed: float = -1.0) -> float:
+	var native_speed := get_clip_native_speed(clip_name)
+	if native_speed <= 0.05:
+		native_speed = get_clip_native_speed("Walking")
+	if horizontal_speed >= 0.0 and native_speed > 0.05:
+		return clampf(horizontal_speed / native_speed, LOCOMOTION_SPEED_SCALE_MIN, LOCOMOTION_SPEED_SCALE_MAX)
 	var ratio := clampf(speed_ratio, 0.0, 1.0)
 	match clip_name:
 		"Walking":
@@ -831,10 +1209,18 @@ func _get_locomotion_speed_scale(clip_name: String, speed_ratio: float) -> float
 		_:
 			return 1.0
 
-func set_locomotion(speed_ratio: float, delta: float) -> void:
+func set_locomotion(speed_ratio: float, delta: float, horizontal_speed: float = -1.0) -> void:
 	if rigged_model != null:
-		var next_clip := "Idle" if speed_ratio <= 0.08 else "Run" if speed_ratio > RUN_ENTER_THRESHOLD else "Walking"
-		set_player_locomotion(next_clip, speed_ratio, delta)
+		var actual_speed := horizontal_speed
+		if actual_speed < 0.0:
+			actual_speed = maxf(speed_ratio, 0.0) * 3.2
+		var walk_speed := get_clip_native_speed("Walking")
+		var run_speed := get_clip_native_speed("Run")
+		var next_clip := "Idle"
+		if actual_speed > 0.12:
+			var switch_speed := (walk_speed + run_speed) * 0.5 if walk_speed > 0.0 and run_speed > 0.0 else 2.4
+			next_clip = "Run" if actual_speed >= switch_speed else "Walking"
+		set_player_locomotion(next_clip, speed_ratio, delta, actual_speed)
 		return
 	locomotion_amount = move_toward(locomotion_amount, clampf(speed_ratio, 0.0, 1.0), delta * 5.5)
 	var amount := locomotion_amount
@@ -874,8 +1260,11 @@ func set_airborne(value: bool, descending: bool = false) -> void:
 	if rigged_model != null:
 		if value:
 			is_airborne = true
-			if descending and rigged_action_lock <= 0.0 and rigged_states.has("fall"):
-				_set_rigged_state("fall")
+			if descending and rigged_states.has("fall"):
+				if rigged_action_lock > 0.0 and rigged_current_state in ["jump", "clip_jump", "clip_jump_1", "clip_running_jump"]:
+					rigged_action_lock = 0.0
+				if rigged_action_lock <= 0.0:
+					_set_rigged_state("fall")
 		else:
 			if not is_airborne:
 				return

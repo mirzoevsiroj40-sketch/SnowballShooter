@@ -5,6 +5,8 @@ var owner_player: Node
 var life := 3.0
 var spent := false
 var previous_position := Vector3.ZERO
+var start_position := Vector3.ZERO
+var release_hand_position := Vector3.ZERO
 
 
 func _ready() -> void:

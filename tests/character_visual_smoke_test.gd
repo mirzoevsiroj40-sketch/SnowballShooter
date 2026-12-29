@@ -1,8 +1,8 @@
 extends SceneTree
 
 const CharacterVisualScript = preload("res://scripts/character_visual.gd")
-const ASSIGNED_CLIPS := ["Breathing Idle","Climbing","Happy Idle","Idle (1)","Idle","Jump (1)","Jumping Down (1)","Jumping Down","Run Look Back","Running Arc","Running Jump","Running Slide","Running Up Stairs","Sad Idle","Jump","Slow Run","Sneak Walk","Walking","Standard React Large From Front","Run"]
-const PRESERVED_UNASSIGNED_CLIPS := ["Standard Walk","Warrior Idle","Walk","Action_Idle_To_Standing","Armature_001|mixamo_com|Layer0"]
+const ASSIGNED_CLIPS := ["Breathing Idle","Climbing","Happy Idle","Idle (1)","Idle","Jump (1)","Jumping Down (1)","Jumping Down","Running Arc","Running Jump","Running Slide","Running Up Stairs","Sad Idle","Jump","Slow Run","Sneak Walk","Walking","Standard React Large From Front","Run"]
+const PRESERVED_UNASSIGNED_CLIPS := ["Standard Walk","Warrior Idle","Walk","Action_Idle_To_Standing","Armature_001|mixamo_com|Layer0","Run Look Back"]
 const EXPECTED_EMBEDDED_CLIPS := 24
 
 

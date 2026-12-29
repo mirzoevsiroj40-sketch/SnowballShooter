@@ -25,6 +25,12 @@ var strafe_sign := 1.0
 var strafe_timer := 0.0
 var visual
 var action_tween: Tween
+var hit_react_timer := 0.0
+var throw_release_pending := false
+var throw_release_elapsed := 0.0
+var pending_throw_target := Vector3.ZERO
+const HIT_REACT_SECONDS := 0.35
+const HIT_MOVE_SCALE := 0.18
 
 
 func _ready() -> void:
@@ -77,6 +83,7 @@ func _build_character() -> void:
 
 
 func _physics_process(delta: float) -> void:
+	_tick_throw_release(delta)
 	if not is_instance_valid(target):
 		_stop_horizontal(delta)
 		_apply_gravity(delta)
@@ -86,6 +93,7 @@ func _physics_process(delta: float) -> void:
 
 	throw_timer = maxf(0.0, throw_timer - delta)
 	strafe_timer += delta
+	hit_react_timer = maxf(0.0, hit_react_timer - delta)
 
 	_apply_gravity(delta)
 
@@ -117,18 +125,20 @@ func _physics_process(delta: float) -> void:
 
 	var horizontal := Vector3(velocity.x, 0.0, velocity.z)
 	var wanted := desired_direction * move_speed
+	if hit_react_timer > 0.0:
+		wanted *= HIT_MOVE_SCALE
 	horizontal = horizontal.move_toward(wanted, ACCELERATION * delta)
 	velocity.x = horizontal.x
 	velocity.z = horizontal.z
 
-	if distance > 0.1:
-		look_at(
-			Vector3(target.global_position.x, global_position.y, target.global_position.z),
-			Vector3.UP
-		)
-
 	move_and_slide()
-	visual.call("set_locomotion", Vector2(velocity.x, velocity.z).length() / maxf(move_speed, 0.01), delta)
+	var actual_speed := Vector2(velocity.x, velocity.z).length()
+	if is_instance_valid(visual):
+		if actual_speed > 0.12:
+			visual.call("face_horizontal_velocity", Vector3(velocity.x, 0.0, velocity.z), delta)
+		elif distance > 0.1:
+			visual.call("face_horizontal_velocity", toward_target, delta)
+		visual.call("set_locomotion", actual_speed / maxf(move_speed, 0.01), delta, actual_speed)
 
 	if distance >= retreat_distance and distance <= max_attack_distance:
 		if _has_line_of_sight():
@@ -190,20 +200,44 @@ func _try_throw_snowball() -> void:
 
 	throw_timer = throw_interval
 	_play_throw_animation()
+	pending_throw_target = target.global_position + Vector3.UP * 0.9
+	if target is CharacterBody3D:
+		pending_throw_target += target.velocity * 0.2
+	if visual != null and visual.has_method("get_right_hand_global_position") and visual.get("rigged_model") != null:
+		throw_release_pending = true
+		throw_release_elapsed = 0.0
+	else:
+		_release_snowball()
 
+func _tick_throw_release(delta: float) -> void:
+	if not throw_release_pending:
+		return
+	throw_release_elapsed += delta
+	var released := throw_release_elapsed >= 0.28
+	if visual != null and visual.has_method("is_throw_release_ready"):
+		released = bool(visual.call("is_throw_release_ready")) or throw_release_elapsed >= 0.40
+	if released:
+		throw_release_pending = false
+		_release_snowball()
+
+func _release_snowball() -> void:
 	var ball = SnowballScript.new()
 	get_tree().current_scene.add_child(ball)
-
 	var start := global_position + Vector3.UP * 1.25
-	var target_point := target.global_position + Vector3.UP * 0.9
-	if target is CharacterBody3D:
-		target_point += target.velocity * 0.2
-
+	if visual != null and visual.has_method("get_right_hand_global_position"):
+		var hand: Vector3 = visual.call("get_right_hand_global_position")
+		if hand != Vector3.INF:
+			start = hand
+	var target_point := pending_throw_target
+	if target_point == Vector3.ZERO and is_instance_valid(target):
+		target_point = target.global_position + Vector3.UP * 0.9
 	var aim := target_point - start
 	aim.y += aim.length() * 0.045
 	var direction := aim.normalized()
-
-	ball.global_position = start + direction * 0.8
+	ball.global_position = start + direction * 0.05
+	ball.previous_position = ball.global_position
+	ball.start_position = ball.global_position
+	ball.release_hand_position = start
 	ball.velocity = direction * throw_speed
 	ball.owner_player = self
 
@@ -228,11 +262,14 @@ func take_hit(source_position: Vector3 = Vector3.ZERO) -> void:
 
 	health -= 1
 
+	hit_react_timer = HIT_REACT_SECONDS
 	if source_position != Vector3.ZERO:
 		var knockback := global_position - source_position
 		knockback.y = 0.0
 		if knockback.length_squared() > 0.01:
 			velocity += knockback.normalized() * HIT_KNOCKBACK
+	velocity.x *= HIT_MOVE_SCALE
+	velocity.z *= HIT_MOVE_SCALE
 
 	if is_instance_valid(visual):
 		visual.call("play_hit")
