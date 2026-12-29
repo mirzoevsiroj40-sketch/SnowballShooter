@@ -8,6 +8,7 @@ Godot 4.7.2 third-person snowball game prototype with desktop and mobile control
 - Rigged Mixamo player and bot visuals driven by an `AnimationTree`.
 - Third-person spring-arm camera, keyboard and mouse controls, and an on-screen touch joystick.
 - Snowball projectiles, health, score, crouch, slide, climb, jump, and quick-run controls.
+- Score: +10 for each bot hit and +100 for each bot defeat. The HUD updates immediately.
 
 ## Open and run
 

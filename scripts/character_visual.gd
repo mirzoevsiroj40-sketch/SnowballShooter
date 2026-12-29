@@ -9,7 +9,7 @@ const RUN_ENTER_THRESHOLD := 0.78
 const RUN_EXIT_THRESHOLD := 0.70
 const THROW_ANGLE := 1.05
 const RUN_BOB_HEIGHT := 0.045
-const LANDING_ACTION_LOCK := 0.20
+const LANDING_ACTION_LOCK := 0.28
 const THROW_ANIMATION_SPEED := 1.5
 const THROW_HOLD_STANDING := 0.6
 const THROW_HOLD_MOVING := 0.4
@@ -184,6 +184,8 @@ func configure(jacket_color: Color, pants_color: Color, character_role: String =
 	_add_box(self, "RightCollar", Vector3(0.13, 1.49, -0.18), Vector3(0.13, 0.16, 0.08), jacket_material)
 
 	_try_load_rigged_model()
+	_enable_character_shadows()
+	_ensure_blob_shadow()
 
 
 func _try_load_rigged_model() -> void:
@@ -233,6 +235,8 @@ func _try_load_rigged_model() -> void:
 
 	_apply_rigged_material_tint()
 	_hide_procedural_meshes(self, rigged_model)
+	_enable_character_shadows()
+	_ensure_blob_shadow()
 
 
 func _fallback_to_procedural() -> void:
@@ -257,6 +261,8 @@ func _fallback_to_procedural() -> void:
 	fall_loop_source = ""
 	rigged_current_state = ""
 	_show_procedural_meshes(self)
+	_enable_character_shadows()
+	_ensure_blob_shadow()
 
 
 func _prepare_mixamo_source(source_skeleton: Skeleton3D, source_player: AnimationPlayer) -> bool:
@@ -647,9 +653,17 @@ func get_throw_release_time() -> float:
 func is_throw_release_ready() -> bool:
 	if rigged_model == null or rigged_playback == null:
 		return true
-	if String(rigged_playback.get_current_node()) != "throw" and rigged_current_state != "throw":
+	# Only the Throw clip's own playhead counts. Using the previous locomotion
+	# clip made a late idle/run position look like the release frame and spawned
+	# the snowball from the hip on the first physics tick.
+	if String(rigged_playback.get_current_node()) != "throw":
 		return false
 	return rigged_playback.get_current_play_position() >= get_throw_release_time()
+
+func is_throw_playing() -> bool:
+	if rigged_playback == null:
+		return false
+	return String(rigged_playback.get_current_node()) == "throw" or rigged_current_state == "throw"
 
 
 # The Mixamo clips carry root motion on the hips. The hips bone's parent space is
@@ -1109,14 +1123,15 @@ func play_jump() -> void:
 
 func play_throw() -> void:
 	if rigged_model != null and rigged_states.has("throw"):
-		# A separate hold timer keeps jump, slide and climb available while throwing.
-		if rigged_action_lock > 0.0:
+		# Landing and locomotion locks must not swallow the throw clip, or the
+		# snowball leaves from the idle hip pose.
+		if rigged_action_lock > 0.0 and rigged_current_state in ["clip_climbing", "clip_running_slide"]:
 			return
+		rigged_action_lock = 0.0
 		rigged_throw_time = 0.0
-		if rigged_current_state == "throw":
+		if rigged_playback != null:
 			rigged_playback.start("throw", true)
-		else:
-			_set_rigged_state("throw")
+			rigged_current_state = "throw"
 		return
 	if not is_instance_valid(right_arm):
 		return
@@ -1272,6 +1287,7 @@ func set_airborne(value: bool, descending: bool = false) -> void:
 			if rigged_states.has("land"):
 				_set_rigged_state("land")
 				rigged_action_lock = LANDING_ACTION_LOCK
+				scale = Vector3.ONE
 		return
 	if value == is_airborne:
 		return
@@ -1289,6 +1305,41 @@ func set_airborne(value: bool, descending: bool = false) -> void:
 		left_leg.rotation.x = 0.0
 		right_leg.rotation.x = 0.0
 
+
+func _enable_character_shadows() -> void:
+	for node in find_children("*", "MeshInstance3D", true, false):
+		var mesh_instance := node as MeshInstance3D
+		if mesh_instance == null or mesh_instance.name == "BlobShadow":
+			continue
+		mesh_instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		mesh_instance.extra_cull_margin = maxf(mesh_instance.extra_cull_margin, 0.4)
+
+func _wants_blob_shadow() -> bool:
+	if OS.has_feature("mobile"):
+		return true
+	if OS.has_feature("web") and OS.get_processor_count() <= 4:
+		return true
+	return false
+
+func _ensure_blob_shadow() -> void:
+	if get_node_or_null("BlobShadow") != null:
+		return
+	var blob := MeshInstance3D.new()
+	blob.name = "BlobShadow"
+	var mesh := CylinderMesh.new()
+	mesh.top_radius = 0.38
+	mesh.bottom_radius = 0.38
+	mesh.height = 0.02
+	blob.mesh = mesh
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(0.05, 0.07, 0.1, 0.38)
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	blob.material_override = mat
+	blob.position = Vector3(0.0, 0.03, 0.0)
+	blob.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	blob.visible = _wants_blob_shadow()
+	add_child(blob)
 
 func _apply_rigged_material_tint() -> void:
 	if rigged_model == null:

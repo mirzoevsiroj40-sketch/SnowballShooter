@@ -80,6 +80,21 @@ jobs:
             exit 1
           fi
 
+      - name: Verify gameplay polish runtime path
+        shell: bash
+        run: |
+          set -euo pipefail
+          godot --headless --path . --script res://tests/gameplay_polish_test.gd 2>&1 | tee gameplay-polish.log
+          grep -q 'GAMEPLAY_POLISH_OK' gameplay-polish.log
+          grep -q 'THROW_HAND_RELEASE_OK' gameplay-polish.log
+          grep -q 'PROJECTILE_GRAVITY_OK' gameplay-polish.log
+          grep -q 'CROUCH_HIT_OK' gameplay-polish.log
+          grep -q 'BOT_SEPARATION_OK' gameplay-polish.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|ERROR:' gameplay-polish.log; then
+            echo "Gameplay polish validation reported an error."
+            exit 1
+          fi
+
       - name: Verify facing, speed matching, and crouch idle
         shell: bash
         run: |

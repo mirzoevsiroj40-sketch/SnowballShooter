@@ -64,11 +64,9 @@ func _ready() -> void:
 	ammo_label.text = "Снежки: 8"
 	root.add_child(ammo_label)
 
-	wave_label = Label.new()
-	wave_label.position = Vector2(20, 142)
-	wave_label.add_theme_font_size_override("font_size", 18)
-	wave_label.text = "Волна: 1"
-	root.add_child(wave_label)
+	# Wave is shown once in the status line to avoid a second "Волна" label
+	# overlapping the ammo row on short mobile viewports.
+	wave_label = null
 
 	_create_joystick(root)
 	_create_crosshair(root)
@@ -348,6 +346,7 @@ func set_score(value: int) -> void:
 
 
 func set_wave(value: int) -> void:
+	# Status text already includes the wave number; keep this API for callers.
 	if is_instance_valid(wave_label):
 		wave_label.text = "Волна: %d" % value
 

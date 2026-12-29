@@ -63,6 +63,11 @@ throw_snowball={
 ]
 }
 
+[layer_names]
+
+3d_physics/layer_1="world_and_characters"
+3d_physics/layer_2="hurtbox"
+
 [rendering]
 
 renderer/rendering_method="gl_compatibility"

@@ -325,7 +325,9 @@ func _run_test() -> void:
 		await physics_frame
 	player.call("set_crouch_enabled", true)
 	var player_capsule: CapsuleShape3D = player.get("player_capsule")
-	if not bool(player.get("is_crouched")) or not is_equal_approx(player_capsule.height, 1.16):
+	for frame_index in range(20):
+		await physics_frame
+	if not bool(player.get("is_crouched")) or player_capsule.height > 1.20:
 		_fail("Crouching did not lower the player capsule after the previous action completed.")
 		return
 	var crouch_button := hud.get("crouch_button") as Button
@@ -339,7 +341,9 @@ func _run_test() -> void:
 		_fail("Fast crouched movement did not select Running Arc.")
 		return
 	player.call("set_crouch_enabled", false)
-	if bool(player.get("is_crouched")) or not is_equal_approx(player_capsule.height, 2.1):
+	for frame_index in range(20):
+		await physics_frame
+	if bool(player.get("is_crouched")) or player_capsule.height < 2.05:
 		_fail("Standing up did not restore the player capsule.")
 		return
 
@@ -412,16 +416,18 @@ func _run_test() -> void:
 		await physics_frame
 
 	var ammo_before_throw := int(player.get("snowballs"))
-	var scene_children_before_throw := scene.get_child_count()
 	player.call("throw_snowball")
 	if int(player.get("snowballs")) != ammo_before_throw - 1:
 		_fail("Throwing a snowball did not consume one snowball.")
 		return
 	var spawned := false
-	for frame_index in range(40):
+	for frame_index in range(50):
 		await physics_frame
-		if scene.get_child_count() > scene_children_before_throw:
-			spawned = true
+		for child in scene.get_children():
+			if child.get_script() == load("res://scripts/snowball.gd"):
+				spawned = true
+				break
+		if spawned:
 			break
 	if not spawned:
 		_fail("Throwing a snowball did not spawn a projectile.")

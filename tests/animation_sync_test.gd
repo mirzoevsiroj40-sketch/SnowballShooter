@@ -153,23 +153,33 @@ func _run_test() -> void:
 		await physics_frame
 		if player.is_on_floor():
 			break
+	for _frame in range(80):
+		await physics_frame
 	player.call("throw_snowball")
 	var released_ball: Node3D = null
-	for _frame in range(40):
+	var spawned_on_first_frame := false
+	for _frame in range(50):
 		await physics_frame
 		for child in scene.get_children():
 			if child.get_script() == load("res://scripts/snowball.gd"):
 				released_ball = child as Node3D
 				break
 		if released_ball != null:
+			spawned_on_first_frame = _frame == 0
 			break
 	if released_ball == null:
 		_fail("Throw release did not spawn a snowball.")
+		return
+	if spawned_on_first_frame:
+		_fail("The snowball spawned at the start of the throw instead of the release frame.")
 		return
 	var spawn_point: Vector3 = released_ball.get("start_position")
 	var release_hand: Vector3 = released_ball.get("release_hand_position")
 	if release_hand == Vector3.ZERO or spawn_point.distance_to(release_hand) > 0.15:
 		_fail("The snowball start position was not within 0.15 m of the right hand.")
+		return
+	if spawn_point.y < player.global_position.y + 1.25:
+		_fail("The snowball spawned near the hip/torso instead of the raised throwing hand.")
 		return
 	print("THROW_HAND_RELEASE_OK")
 	print("CLIMB_HEIGHT_OK")
