@@ -10,6 +10,9 @@ const RUN_EXIT_THRESHOLD := 0.70
 const THROW_ANGLE := 1.05
 const RUN_BOB_HEIGHT := 0.045
 const LANDING_ACTION_LOCK := 0.20
+const THROW_ANIMATION_SPEED := 1.5
+const THROW_HOLD_STANDING := 0.6
+const THROW_HOLD_MOVING := 0.4
 const LOCOMOTION_SPEED_SMOOTHING := 12.0
 const MIXAMO_CHARACTER_PATH := "res://assets/characters/mixamo_character_work.glb"
 const ASSIGNED_ANIMATION_CLIPS := [
@@ -56,6 +59,7 @@ var locomotion_speed_parameter_paths: Dictionary = {}
 var rigged_current_state := ""
 var rigged_animation_library: AnimationLibrary
 var rigged_action_lock := 0.0
+var rigged_throw_time := -1.0
 var rigged_material_instances: Array[StandardMaterial3D] = []
 var rigged_material_base_colors: Array[Color] = []
 var idle_time := 0.0
@@ -498,7 +502,8 @@ func _build_rigged_animation_tree() -> void:
 		"idle": ["Idle"],
 		"walk": ["Walking"],
 		"run": ["Run"],
-		"jump": ["Jump"]
+		"jump": ["Jump"],
+		"throw": ["Throw"]
 	}
 	var resolved: Dictionary = {}
 	for state_name in base_aliases:
@@ -514,6 +519,12 @@ func _build_rigged_animation_tree() -> void:
 			_set_animation_loop(String(resolved[state_name]), true)
 	if resolved.has("run"):
 		_scale_animation_duration(rigged_animation_player.get_animation(resolved["run"]), RUN_ANIMATION_SPEED)
+	if resolved.has("throw"):
+		_set_animation_loop(String(resolved["throw"]), false)
+		var throw_animation := rigged_animation_player.get_animation(resolved["throw"])
+		if not throw_animation.has_meta("throw_scaled"):
+			throw_animation.set_meta("throw_scaled", true)
+			_scale_animation_duration(throw_animation, THROW_ANIMATION_SPEED)
 	_add_idle_leg_stance_tracks(rigged_animation_player.get_animation(resolved["idle"]))
 
 	locomotion_speed_parameter_paths.clear()
@@ -579,7 +590,7 @@ func _build_rigged_animation_tree() -> void:
 		for to_state in rigged_states:
 			if from_state != to_state:
 				var transition := AnimationNodeStateMachineTransition.new()
-				transition.xfade_time = 0.18
+				transition.xfade_time = 0.08 if to_state == "throw" else 0.18
 				machine.add_transition(from_state, to_state, transition)
 	var start_transition := AnimationNodeStateMachineTransition.new()
 	start_transition.xfade_time = 0.0
@@ -669,8 +680,14 @@ func play_jump() -> void:
 
 func play_throw() -> void:
 	if rigged_model != null and rigged_states.has("throw"):
-		rigged_action_lock = 0.42
-		_set_rigged_state("throw")
+		# A separate hold timer keeps jump, slide and climb available while throwing.
+		if rigged_action_lock > 0.0:
+			return
+		rigged_throw_time = 0.0
+		if rigged_current_state == "throw":
+			rigged_playback.start("throw", true)
+		else:
+			_set_rigged_state("throw")
 		return
 	if not is_instance_valid(right_arm):
 		return
@@ -700,7 +717,14 @@ func set_player_locomotion(clip_name: String, speed_ratio: float, delta: float) 
 		return
 	rigged_action_lock = maxf(0.0, rigged_action_lock - delta)
 	if rigged_action_lock > 0.0:
+		rigged_throw_time = -1.0
 		return
+	if rigged_throw_time >= 0.0:
+		rigged_throw_time += delta
+		var hold := THROW_HOLD_MOVING if speed_ratio > 0.08 else THROW_HOLD_STANDING
+		if rigged_current_state == "throw" and rigged_throw_time < hold:
+			return
+		rigged_throw_time = -1.0
 	var state_name := ""
 	match clip_name:
 		"Idle": state_name = "idle"
