@@ -80,6 +80,17 @@ jobs:
             exit 1
           fi
 
+      - name: Verify animations stay in place (no hips root-motion drift)
+        shell: bash
+        run: |
+          set -euo pipefail
+          godot --headless --path . --script res://tests/in_place_animation_test.gd 2>&1 | tee in-place-check.log
+          grep -q 'IN_PLACE_ANIMATIONS_OK' in-place-check.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|ERROR:' in-place-check.log; then
+            echo "In-place animation validation reported an error."
+            exit 1
+          fi
+
       - name: Run main scene for 180 frames
         shell: bash
         run: |
