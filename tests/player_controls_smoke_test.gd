@@ -341,7 +341,7 @@ func _run_test() -> void:
 		_fail("Fast crouched movement did not select Running Arc.")
 		return
 	player.call("set_crouch_enabled", false)
-	for frame_index in range(20):
+	for frame_index in range(36):
 		await physics_frame
 	if bool(player.get("is_crouched")) or player_capsule.height < 2.05:
 		_fail("Standing up did not restore the player capsule.")

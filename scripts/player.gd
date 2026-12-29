@@ -310,6 +310,8 @@ func _update_visual_facing(delta: float, actual_speed: float) -> void:
 	var face_velocity := Vector3(velocity.x, 0.0, velocity.z)
 	if is_sliding and slide_direction.length() > 0.05:
 		face_velocity = slide_direction * maxf(actual_speed, 0.2)
+	if bool(visual.get("throw_aim_active")):
+		return
 	if actual_speed > 0.12 or is_sliding:
 		visual.call("face_horizontal_velocity", face_velocity, delta)
 
@@ -726,13 +728,11 @@ func _tick_climb(delta: float) -> void:
 	else:
 		scaled_rise = sin(progress * PI) * (climb_height + 0.12)
 	desired.y = climb_start.y + scaled_rise
-	if progress >= 0.98:
-		desired.y = climb_target.y
 	# Raise first so the capsule clears the obstacle before moving across it.
 	move_and_collide(Vector3(0.0, desired.y - global_position.y, 0.0))
 	move_and_collide(Vector3(desired.x - global_position.x, 0.0, desired.z - global_position.z))
 	if progress >= 1.0:
-		if _capsule_clear_at(climb_target, STANDING_CAPSULE_HEIGHT):
+		if _capsule_clear_at(climb_target, STANDING_CAPSULE_HEIGHT) and global_position.distance_to(climb_target) <= 0.12:
 			global_position = climb_target
 		_finish_climb()
 
@@ -948,6 +948,9 @@ func throw_snowball() -> void:
 	throw_timer = THROW_COOLDOWN
 	snowballs -= 1
 	_play_throw_animation()
+	if visual != null and visual.has_method("begin_throw_aim"):
+		var aim_point := _get_throw_aim_point()
+		visual.call("begin_throw_aim", aim_point - global_position)
 	var hud = get_tree().get_first_node_in_group("hud")
 	if hud:
 		hud.set_ammo(snowballs)
@@ -1009,6 +1012,8 @@ func _release_snowball() -> void:
 	ball.owner_player = self
 	get_tree().current_scene.add_child(ball)
 	var aim_point := _get_throw_aim_point()
+	if visual != null and visual.has_method("_apply_throw_aim_modifier"):
+		visual.call("_apply_throw_aim_modifier")
 	var spawn_position := _get_throw_spawn_position(aim_point)
 	var launch_velocity: Vector3 = SnowballScript.ballistic_velocity(spawn_position, aim_point, SNOWBALL_SPEED)
 	ball.global_position = spawn_position

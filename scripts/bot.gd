@@ -288,7 +288,9 @@ func _update_visual(delta: float, toward_target: Vector3, distance: float) -> vo
 	var actual_speed := Vector2(velocity.x, velocity.z).length()
 	smoothed_speed = lerpf(smoothed_speed, actual_speed, 1.0 - exp(-LOCOMOTION_BLEND * delta))
 	if is_instance_valid(visual):
-		if actual_speed > 0.12:
+		if bool(visual.get("throw_aim_active")):
+			pass
+		elif actual_speed > 0.12:
 			visual.call("face_horizontal_velocity", Vector3(velocity.x, 0.0, velocity.z), delta)
 		elif distance > 0.1:
 			visual.call("face_horizontal_velocity", toward_target, delta)
@@ -355,6 +357,8 @@ func _try_throw_snowball() -> void:
 	throw_timer = throw_interval
 	_play_throw_animation()
 	pending_throw_target = target.global_position + Vector3.UP * 0.9
+	if visual != null and visual.has_method("begin_throw_aim"):
+		visual.call("begin_throw_aim", pending_throw_target - global_position)
 	if target is CharacterBody3D:
 		pending_throw_target += target.velocity * 0.2
 	if visual != null and visual.has_method("get_right_hand_global_position") and visual.get("rigged_model") != null:
@@ -382,6 +386,8 @@ func _release_snowball() -> void:
 	var ball = SnowballScript.new()
 	get_tree().current_scene.add_child(ball)
 	var start := global_position + Vector3.UP * 1.25
+	if visual != null and visual.has_method("_apply_throw_aim_modifier"):
+		visual.call("_apply_throw_aim_modifier")
 	if visual != null and visual.has_method("get_right_hand_global_position"):
 		var hand: Vector3 = visual.call("get_right_hand_global_position")
 		if hand != Vector3.INF:

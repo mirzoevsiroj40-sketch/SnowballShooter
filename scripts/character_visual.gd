@@ -23,7 +23,12 @@ const SLIDE_EXIT_BLEND_TIME := 0.20
 const CROUCH_MOVE_THRESHOLD := 0.14
 const HIT_REACT_LOCK := 0.35
 const CLIMB_CLEARANCE := 0.12
-const CLIMB_DESCEND_START := 0.72
+const CLIMB_RISE_END := 0.78
+const THROW_AIM_EASE_IN := 0.10
+const THROW_AIM_EASE_OUT := 0.25
+const THROW_AIM_MAX_YAW := 1.919862
+const THROW_AIM_MAX_PITCH := 0.523599
+const THROW_AIM_ROOT_MAX := 1.221730  # 70 degrees of visual-root assist
 const THROW_RELEASE_CLIP_TIME := 0.367
 const RIGHT_HAND_BONES := ["mixamorig6_RightHand", "mixamorig6:RightHand", "RightHand"]
 const RIGHT_HAND_INDEX_BONES := ["mixamorig6_RightHandIndex1", "mixamorig6:RightHandIndex1"]
@@ -88,6 +93,17 @@ var climb_start_hips_z := -83.23
 var climb_vertical_scale := 1.0
 var climb_progress := 0.0
 var climb_hips_curve: PackedFloat32Array = PackedFloat32Array()
+var throw_aim_modifier: SkeletonModifier3D
+var throw_aim_active := false
+var throw_aim_releasing := false
+var throw_aim_weight := 0.0
+var throw_aim_yaw := 0.0
+var throw_aim_pitch := 0.0
+var throw_aim_root_yaw := 0.0
+var throw_aim_world_dir := Vector3.FORWARD
+var throw_aim_base_yaw := 0.0
+var throw_aim_root_target := 0.0
+var throw_aim_applied_frame := -1
 
 
 func configure(jacket_color: Color, pants_color: Color, character_role: String = "standard") -> void:
@@ -229,6 +245,7 @@ func _try_load_rigged_model() -> void:
 	_cache_climb_hips_curve()
 	_build_runtime_pose_states()
 	_ensure_pose_corrector()
+	_ensure_throw_aim_modifier()
 	if rigged_model == null or not rigged_states.has("idle"):
 		_fallback_to_procedural()
 		return
@@ -572,7 +589,7 @@ func get_climb_peak_rise() -> float:
 
 func begin_climb_playback(obstacle_height: float, duration: float) -> void:
 	climb_obstacle_height = maxf(obstacle_height, 0.0)
-	climb_vertical_scale = (climb_obstacle_height + CLIMB_CLEARANCE) / climb_peak_rise_m
+	climb_vertical_scale = 1.0
 	climb_progress = 0.0
 	climb_scale_active = true
 	play_assigned_clip("Climbing", duration)
@@ -588,18 +605,19 @@ func end_climb_playback() -> void:
 		_set_rigged_state("land")
 
 func get_climb_scaled_rise(progress: float = -1.0) -> float:
+	# One continuous vault: ease-in-out up to obstacle height plus clearance,
+	# then a short settle. The raw Climbing clip has a dip and a second lift.
 	var sample_progress := climb_progress if progress < 0.0 else clampf(progress, 0.0, 1.0)
-	if climb_hips_curve.is_empty():
-		return sample_progress * (climb_obstacle_height + CLIMB_CLEARANCE)
-	var curve_position := sample_progress * float(climb_hips_curve.size() - 1)
-	var index := int(floor(curve_position))
-	var next_index := mini(index + 1, climb_hips_curve.size() - 1)
-	var rise := lerpf(climb_hips_curve[index], climb_hips_curve[next_index], curve_position - float(index))
-	var scaled := rise * climb_vertical_scale
-	if sample_progress > CLIMB_DESCEND_START:
-		var descend := (sample_progress - CLIMB_DESCEND_START) / (1.0 - CLIMB_DESCEND_START)
-		scaled = lerpf(scaled, 0.0, descend)
-	return scaled
+	var peak := climb_obstacle_height + CLIMB_CLEARANCE
+	if sample_progress <= CLIMB_RISE_END:
+		var rise_t := sample_progress / CLIMB_RISE_END
+		return peak * _ease_in_out(rise_t)
+	var settle_t := (sample_progress - CLIMB_RISE_END) / (1.0 - CLIMB_RISE_END)
+	return lerpf(peak, 0.0, _ease_in_out(settle_t))
+
+func _ease_in_out(t: float) -> float:
+	var x := clampf(t, 0.0, 1.0)
+	return x * x * (3.0 - 2.0 * x)
 
 func _ensure_pose_corrector() -> void:
 	if get_node_or_null("ClimbPoseCorrector") != null:
@@ -609,9 +627,87 @@ func _ensure_pose_corrector() -> void:
 	corrector.set_script(load("res://scripts/climb_pose_corrector.gd"))
 	add_child(corrector)
 
+func _ensure_throw_aim_modifier() -> void:
+	if rigged_target_skeleton == null:
+		return
+	if rigged_target_skeleton.get_node_or_null("ThrowAimModifier") != null:
+		throw_aim_modifier = rigged_target_skeleton.get_node("ThrowAimModifier") as SkeletonModifier3D
+		return
+	var modifier := SkeletonModifier3D.new()
+	modifier.name = "ThrowAimModifier"
+	modifier.set_script(load("res://scripts/throw_aim_modifier.gd"))
+	rigged_target_skeleton.add_child(modifier)
+	rigged_target_skeleton.modifier_callback_mode_process = Skeleton3D.MODIFIER_CALLBACK_MODE_PROCESS_MANUAL
+	throw_aim_modifier = modifier
+
+func begin_throw_aim(world_direction: Vector3) -> void:
+	var planar := Vector3(world_direction.x, 0.0, world_direction.z)
+	if planar.length() < 0.05:
+		planar = -global_basis.z
+		planar.y = 0.0
+	throw_aim_world_dir = world_direction.normalized() if world_direction.length() > 0.05 else planar.normalized()
+	var facing := -global_basis.z
+	facing.y = 0.0
+	if facing.length() < 0.05:
+		facing = Vector3.FORWARD
+	facing = facing.normalized()
+	planar = planar.normalized()
+	var total_yaw := facing.signed_angle_to(planar, Vector3.UP)
+	throw_aim_root_yaw = 0.0
+	if absf(total_yaw) > THROW_AIM_MAX_YAW:
+		throw_aim_root_yaw = clampf(total_yaw - signf(total_yaw) * THROW_AIM_MAX_YAW, -THROW_AIM_ROOT_MAX, THROW_AIM_ROOT_MAX)
+	throw_aim_yaw = clampf(total_yaw - throw_aim_root_yaw, -THROW_AIM_MAX_YAW, THROW_AIM_MAX_YAW)
+	var horiz := Vector3(world_direction.x, 0.0, world_direction.z).length()
+	throw_aim_pitch = clampf(atan2(world_direction.y, maxf(horiz, 0.05)), -THROW_AIM_MAX_PITCH, THROW_AIM_MAX_PITCH)
+	if throw_aim_weight <= 0.001:
+		throw_aim_base_yaw = rotation.y
+	throw_aim_root_target = throw_aim_base_yaw + throw_aim_root_yaw
+	throw_aim_active = true
+	throw_aim_releasing = false
+
+func end_throw_aim() -> void:
+	throw_aim_releasing = true
+
+func get_spine_aim_yaw() -> float:
+	return throw_aim_yaw * throw_aim_weight
+
+func _tick_throw_aim(delta: float) -> void:
+	if throw_aim_active and not throw_aim_releasing:
+		throw_aim_weight = move_toward(throw_aim_weight, 1.0, delta / THROW_AIM_EASE_IN)
+		rotation.y = lerp_angle(rotation.y, throw_aim_root_target, 1.0 - exp(-18.0 * delta))
+	elif throw_aim_releasing or (not throw_aim_active and throw_aim_weight > 0.0):
+		throw_aim_weight = move_toward(throw_aim_weight, 0.0, delta / THROW_AIM_EASE_OUT)
+		if throw_aim_weight <= 0.001:
+			throw_aim_active = false
+			throw_aim_releasing = false
+			throw_aim_weight = 0.0
+			throw_aim_root_yaw = 0.0
+			throw_aim_root_target = rotation.y
+
+func _apply_throw_aim_modifier() -> void:
+	if throw_aim_modifier == null or not throw_aim_modifier.has_method("set_aim_twist"):
+		return
+	var frame := Engine.get_physics_frames()
+	if throw_aim_applied_frame == frame:
+		return
+	throw_aim_applied_frame = frame
+	throw_aim_modifier.call("set_aim_twist", throw_aim_yaw * throw_aim_weight, throw_aim_pitch * throw_aim_weight)
+	if throw_aim_modifier.has_method("apply_now"):
+		throw_aim_modifier.call("apply_now")
+	if rigged_target_skeleton != null:
+		rigged_target_skeleton.advance(0.0)
+
 func apply_climb_pose_correction() -> void:
 	if climb_scale_active:
 		_apply_climb_hips_scale()
+	_tick_throw_aim(get_process_delta_time())
+	_apply_throw_aim_modifier()
+
+func _physics_process(delta: float) -> void:
+	if climb_scale_active:
+		_apply_climb_hips_scale()
+	_tick_throw_aim(delta)
+	_apply_throw_aim_modifier()
 
 func _apply_climb_hips_scale() -> void:
 	if rigged_target_skeleton == null:
@@ -628,6 +724,7 @@ func _apply_climb_hips_scale() -> void:
 func get_right_hand_global_position() -> Vector3:
 	if rigged_target_skeleton == null or not rigged_target_skeleton.is_inside_tree():
 		return Vector3.INF
+	_apply_throw_aim_modifier()
 	var hand_index := _find_named_bone(RIGHT_HAND_BONES)
 	if hand_index < 0:
 		return Vector3.INF
@@ -1132,6 +1229,8 @@ func play_throw() -> void:
 		if rigged_playback != null:
 			rigged_playback.start("throw", true)
 			rigged_current_state = "throw"
+		throw_aim_active = true
+		throw_aim_releasing = false
 		return
 	if not is_instance_valid(right_arm):
 		return
@@ -1175,6 +1274,7 @@ func set_player_locomotion(clip_name: String, speed_ratio: float, delta: float, 
 		if rigged_current_state == "throw" and rigged_throw_time < hold:
 			return
 		rigged_throw_time = -1.0
+		end_throw_aim()
 	var resolved_speed := horizontal_speed
 	if resolved_speed < 0.0:
 		resolved_speed = maxf(speed_ratio, 0.0) * 8.04

@@ -39,12 +39,15 @@ func _run_test() -> void:
 		return
 	if not _test_hud_and_score(scene, hud):
 		return
+	if not await _test_throw_aim_behind(scene, player):
+		return
 
 	print("THROW_HAND_RELEASE_OK")
 	print("PROJECTILE_GRAVITY_OK")
 	print("CROUCH_HIT_OK")
 	print("BOT_SEPARATION_OK")
 	print("HUD_SCORE_OK")
+	print("THROW_AIM_BEHIND_OK")
 	print("GAMEPLAY_POLISH_OK")
 	quit(0)
 
@@ -183,6 +186,54 @@ func _test_hud_and_score(scene: Node, hud: CanvasLayer) -> bool:
 		return false
 	if String(hud.get("score_label").text).find(str(after_hit)) < 0:
 		_fail("HUD score did not update after a hit.")
+		return false
+	return true
+
+func _test_throw_aim_behind(scene: Node, player: CharacterBody3D) -> bool:
+	for enemy in get_nodes_in_group("damageable"):
+		enemy.set("throw_timer", 99.0)
+	for child in scene.get_children():
+		if child.get_script() == SnowballScript:
+			child.queue_free()
+	player.set("throw_timer", 0.0)
+	player.set("snowballs", 8)
+	player.velocity = Vector3.ZERO
+	var visual = player.get_node("CharacterVisual")
+	visual.call("cancel_animation_action")
+	visual.rotation.y = 0.0
+	player.set("target_camera_yaw", PI)
+	for _frame in range(20):
+		await physics_frame
+	var facing: Vector3 = -visual.global_basis.z
+	facing.y = 0.0
+	facing = facing.normalized()
+	player.call("throw_snowball")
+	var ball: Node3D = null
+	for _frame in range(50):
+		await physics_frame
+		for child in scene.get_children():
+			if child.get_script() == SnowballScript and child.get("owner_player") == player:
+				ball = child as Node3D
+				break
+		if ball != null:
+			break
+	if ball == null:
+		_fail("Behind-aim throw did not spawn a snowball.")
+		return false
+	var spine_yaw := float(visual.call("get_spine_aim_yaw"))
+	if absf(spine_yaw) < 0.6:
+		_fail("Upper-body aim did not twist the spine toward a behind-facing throw: yaw %.3f" % spine_yaw)
+		return false
+	var spawn_point: Vector3 = ball.get("start_position")
+	var release_hand: Vector3 = ball.get("release_hand_position")
+	if release_hand == Vector3.ZERO or spawn_point.distance_to(release_hand) > 0.15:
+		_fail("Behind-aim snowball did not spawn from the twisted right hand.")
+		return false
+	var aim_dir := -facing
+	var velocity: Vector3 = ball.get("velocity")
+	var planar_vel := Vector3(velocity.x, 0.0, velocity.z)
+	if planar_vel.length() < 0.1 or planar_vel.normalized().dot(aim_dir) < 0.75:
+		_fail("Behind-aim snowball velocity did not point toward the aim direction.")
 		return false
 	return true
 
