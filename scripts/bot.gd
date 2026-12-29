@@ -20,8 +20,9 @@ const HIT_REACT_SECONDS := 0.55
 const HIT_MOVE_SCALE := 0.0
 const HURTBOX_LAYER_BIT := 2
 const SPEED_SCALE_MAX := 2.0
-const SEPARATION_RADIUS := 1.35
-const SEPARATION_STRENGTH := 2.4
+const SEPARATION_RADIUS := 1.55
+const SEPARATION_STRENGTH := 4.6
+const MIN_SEPARATION := 1.05
 const LOCOMOTION_BLEND := 8.0
 
 var target: Node3D
@@ -42,6 +43,7 @@ var nav_agent: NavigationAgent3D
 var smoothed_speed := 0.0
 var stuck_timer := 0.0
 var last_position := Vector3.ZERO
+var anim_sample_position := Vector3.ZERO
 
 
 func _ready() -> void:
@@ -53,6 +55,7 @@ func _ready() -> void:
 	_build_character()
 	_clamp_speed_to_animation()
 	last_position = global_position
+	anim_sample_position = global_position
 
 
 func _apply_archetype() -> void:
@@ -129,7 +132,9 @@ func _build_navigation_agent() -> void:
 	nav_agent.height = 2.0
 	nav_agent.path_desired_distance = 0.55
 	nav_agent.target_desired_distance = 0.7
-	nav_agent.avoidance_enabled = true
+	# Web builds are single-threaded. RVO avoidance can stall or overwrite
+	# separation, so bots keep a direct steering force instead.
+	nav_agent.avoidance_enabled = false
 	nav_agent.radius = 0.5
 	nav_agent.max_speed = maxf(move_speed, 1.0)
 	nav_agent.neighbor_distance = 4.0
@@ -187,6 +192,7 @@ func _physics_process(delta: float) -> void:
 		velocity.x = move_toward(velocity.x, 0.0, 18.0 * delta)
 		velocity.z = move_toward(velocity.z, 0.0, 18.0 * delta)
 		move_and_slide()
+		_separate_from_neighbors()
 		_update_visual(delta, toward_target, distance)
 		return
 
@@ -212,10 +218,8 @@ func _physics_process(delta: float) -> void:
 	wanted.y = 0.0
 	wanted = wanted.limit_length(move_speed + 1.8)
 	_apply_horizontal_velocity(wanted, delta)
-	if nav_agent != null and nav_agent.avoidance_enabled:
-		nav_agent.set_velocity(Vector3(velocity.x, 0.0, velocity.z))
-
 	move_and_slide()
+	_separate_from_neighbors()
 	_update_stuck(delta)
 	_update_visual(delta, toward_target, distance)
 
@@ -226,6 +230,8 @@ func _physics_process(delta: float) -> void:
 
 func _on_avoidance_velocity_computed(safe_velocity: Vector3) -> void:
 	if hit_react_timer > 0.0:
+		velocity.x = 0.0
+		velocity.z = 0.0
 		return
 	velocity.x = safe_velocity.x
 	velocity.z = safe_velocity.z
@@ -253,6 +259,19 @@ func _navigate_direction(desired_direction: Vector3, toward_target: Vector3) -> 
 	if path_dir.length() < 0.05:
 		return desired_direction
 	return path_dir.normalized()
+
+
+func _separate_from_neighbors() -> void:
+	for other in get_tree().get_nodes_in_group("damageable"):
+		if other == self or not (other is Node3D):
+			continue
+		var offset: Vector3 = global_position - (other as Node3D).global_position
+		offset.y = 0.0
+		var dist := offset.length()
+		if dist < 0.001 or dist >= MIN_SEPARATION:
+			continue
+		var push := offset.normalized() * ((MIN_SEPARATION - dist) * 0.5)
+		global_position += push
 
 
 func _separation_force() -> Vector3:
@@ -285,7 +304,10 @@ func _update_stuck(delta: float) -> void:
 
 
 func _update_visual(delta: float, toward_target: Vector3, distance: float) -> void:
-	var actual_speed := Vector2(velocity.x, velocity.z).length()
+	var moved := Vector2(global_position.x - anim_sample_position.x, global_position.z - anim_sample_position.z).length()
+	anim_sample_position = global_position
+	var displacement_speed := moved / maxf(delta, 0.0001)
+	var actual_speed := maxf(Vector2(velocity.x, velocity.z).length(), displacement_speed)
 	smoothed_speed = lerpf(smoothed_speed, actual_speed, 1.0 - exp(-LOCOMOTION_BLEND * delta))
 	if is_instance_valid(visual):
 		if bool(visual.get("throw_aim_active")):
@@ -385,13 +407,16 @@ func _tick_throw_release(delta: float) -> void:
 func _release_snowball() -> void:
 	var ball = SnowballScript.new()
 	get_tree().current_scene.add_child(ball)
-	var start := global_position + Vector3.UP * 1.25
+	var start := global_position + Vector3.UP * 1.35
 	if visual != null and visual.has_method("_apply_throw_aim_modifier"):
 		visual.call("_apply_throw_aim_modifier")
 	if visual != null and visual.has_method("get_right_hand_global_position"):
 		var hand: Vector3 = visual.call("get_right_hand_global_position")
 		if hand != Vector3.INF:
-			start = hand
+			var height := hand.y - global_position.y
+			var reach := Vector2(hand.x - global_position.x, hand.z - global_position.z).length()
+			if height >= 0.95 and height <= 1.95 and reach <= 1.35:
+				start = hand
 	var target_point := pending_throw_target
 	if target_point == Vector3.ZERO and is_instance_valid(target):
 		target_point = target.global_position + Vector3.UP * 0.9
@@ -448,5 +473,10 @@ func take_hit(source_position: Vector3 = Vector3.ZERO) -> void:
 		action_tween.parallel().tween_property(visual, "rotation:z", 0.0, 0.13)
 
 	if health <= 0:
+		health = 0
 		defeated.emit()
+		collision_layer = 0
+		collision_mask = 0
+		if hurtbox != null:
+			hurtbox.collision_layer = 0
 		queue_free()

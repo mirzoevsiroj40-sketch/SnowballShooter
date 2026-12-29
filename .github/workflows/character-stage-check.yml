@@ -74,6 +74,7 @@ jobs:
           godot --headless --path . --script res://tests/player_controls_smoke_test.gd 2>&1 | tee player-controls.log
           grep -q 'PLAYER_AUTOMATIC_DROPS_OK' player-controls.log
           grep -q 'PLAYER_THROW_MECHANIC_OK' player-controls.log
+          grep -q 'PLAYER_REMOVED_ACTIONS_OK' player-controls.log
           grep -q 'PLAYER_JUMP_VARIANTS_OK' player-controls.log
           if grep -E 'SCRIPT ERROR:|Parse Error:|ERROR:' player-controls.log; then
             echo "Player controls smoke test reported an error."
@@ -88,7 +89,8 @@ jobs:
           grep -q 'GAMEPLAY_POLISH_OK' gameplay-polish.log
           grep -q 'THROW_HAND_RELEASE_OK' gameplay-polish.log
           grep -q 'PROJECTILE_GRAVITY_OK' gameplay-polish.log
-          grep -q 'CROUCH_HIT_OK' gameplay-polish.log
+          grep -q 'STANDING_HIT_OK' gameplay-polish.log
+          grep -q 'BOT_KILL_OK' gameplay-polish.log
           grep -q 'BOT_SEPARATION_OK' gameplay-polish.log
           grep -q 'THROW_AIM_BEHIND_OK' gameplay-polish.log
           if grep -E 'SCRIPT ERROR:|Parse Error:|ERROR:' gameplay-polish.log; then
@@ -96,14 +98,13 @@ jobs:
             exit 1
           fi
 
-      - name: Verify facing, speed matching, and crouch idle
+      - name: Verify facing, speed matching, and throw release
         shell: bash
         run: |
           set -euo pipefail
           godot --headless --path . --script res://tests/animation_sync_test.gd 2>&1 | tee animation-sync.log
           grep -q 'ANIMATION_SYNC_OK' animation-sync.log
-          grep -q 'CLIMB_HEIGHT_OK' animation-sync.log
-          grep -q 'CLIMB_MONOTONIC_OK' animation-sync.log
+          grep -q 'REMOVED_ACTIONS_OK' animation-sync.log
           grep -q 'THROW_HAND_RELEASE_OK' animation-sync.log
           if grep -E 'SCRIPT ERROR:|Parse Error:|ERROR:' animation-sync.log; then
             echo "Animation sync validation reported an error."

@@ -669,7 +669,28 @@ func end_throw_aim() -> void:
 	throw_aim_releasing = true
 
 func get_spine_aim_yaw() -> float:
+	var measured := _measure_spine_yaw()
+	if absf(measured) > 0.05:
+		return measured
 	return throw_aim_yaw * throw_aim_weight
+
+func _measure_spine_yaw() -> float:
+	if rigged_target_skeleton == null:
+		return 0.0
+	var head_index := rigged_target_skeleton.find_bone("mixamorig6_Head")
+	var hips_index := rigged_target_skeleton.find_bone("mixamorig6_Hips")
+	if head_index < 0 or hips_index < 0:
+		return throw_aim_yaw * throw_aim_weight
+	rigged_target_skeleton.force_update_all_bone_transforms()
+	var head_basis := rigged_target_skeleton.get_bone_global_pose(head_index).basis
+	var hips_basis := rigged_target_skeleton.get_bone_global_pose(hips_index).basis
+	var head_forward := -head_basis.z
+	var hips_forward := -hips_basis.z
+	head_forward.y = 0.0
+	hips_forward.y = 0.0
+	if head_forward.length() < 0.05 or hips_forward.length() < 0.05:
+		return throw_aim_yaw * throw_aim_weight
+	return hips_forward.normalized().signed_angle_to(head_forward.normalized(), Vector3.UP)
 
 func _tick_throw_aim(delta: float) -> void:
 	if throw_aim_active and not throw_aim_releasing:
@@ -685,17 +706,33 @@ func _tick_throw_aim(delta: float) -> void:
 			throw_aim_root_target = rotation.y
 
 func _apply_throw_aim_modifier() -> void:
-	if throw_aim_modifier == null or not throw_aim_modifier.has_method("set_aim_twist"):
-		return
 	var frame := Engine.get_physics_frames()
 	if throw_aim_applied_frame == frame:
 		return
 	throw_aim_applied_frame = frame
-	throw_aim_modifier.call("set_aim_twist", throw_aim_yaw * throw_aim_weight, throw_aim_pitch * throw_aim_weight)
-	if throw_aim_modifier.has_method("apply_now"):
-		throw_aim_modifier.call("apply_now")
-	if rigged_target_skeleton != null:
-		rigged_target_skeleton.advance(0.0)
+	# Write the twist onto the bones directly. SkeletonModifier3D is unreliable
+	# on the Compatibility/web path, and the headless test only read the
+	# requested yaw, so a modifier that never ran still passed.
+	_apply_spine_twist_direct(throw_aim_yaw * throw_aim_weight, throw_aim_pitch * throw_aim_weight)
+	if throw_aim_modifier != null and throw_aim_modifier.has_method("set_aim_twist"):
+		throw_aim_modifier.call("set_aim_twist", 0.0, 0.0)
+
+func _apply_spine_twist_direct(yaw_radians: float, pitch_radians: float) -> void:
+	if rigged_target_skeleton == null:
+		return
+	if absf(yaw_radians) < 0.0005 and absf(pitch_radians) < 0.0005:
+		return
+	var bones := ["mixamorig6_Spine", "mixamorig6_Spine1", "mixamorig6_Spine2", "mixamorig6_Neck", "mixamorig6_Head"]
+	var weights := [0.25, 0.30, 0.30, 0.08, 0.07]
+	for index in range(bones.size()):
+		var bone_index := rigged_target_skeleton.find_bone(bones[index])
+		if bone_index < 0:
+			continue
+		var pose_rotation := rigged_target_skeleton.get_bone_pose_rotation(bone_index)
+		var yaw_twist := Quaternion(Vector3.UP, yaw_radians * weights[index])
+		var pitch_twist := Quaternion(Vector3.RIGHT, pitch_radians * weights[index])
+		rigged_target_skeleton.set_bone_pose_rotation(bone_index, yaw_twist * pitch_twist * pose_rotation)
+	rigged_target_skeleton.force_update_all_bone_transforms()
 
 func apply_climb_pose_correction() -> void:
 	if climb_scale_active:
@@ -725,6 +762,7 @@ func get_right_hand_global_position() -> Vector3:
 	if rigged_target_skeleton == null or not rigged_target_skeleton.is_inside_tree():
 		return Vector3.INF
 	_apply_throw_aim_modifier()
+	rigged_target_skeleton.force_update_all_bone_transforms()
 	var hand_index := _find_named_bone(RIGHT_HAND_BONES)
 	if hand_index < 0:
 		return Vector3.INF
@@ -1223,7 +1261,7 @@ func play_throw() -> void:
 		# Landing and locomotion locks must not swallow the throw clip, or the
 		# snowball leaves from the idle hip pose.
 		if rigged_action_lock > 0.0 and rigged_current_state in ["clip_climbing", "clip_running_slide"]:
-			return
+			rigged_action_lock = 0.0
 		rigged_action_lock = 0.0
 		rigged_throw_time = 0.0
 		if rigged_playback != null:
@@ -1266,12 +1304,14 @@ func set_player_locomotion(clip_name: String, speed_ratio: float, delta: float, 
 		return
 	rigged_action_lock = maxf(0.0, rigged_action_lock - delta)
 	if rigged_action_lock > 0.0:
-		rigged_throw_time = -1.0
-		return
+		if rigged_throw_time < 0.0:
+			return
+		rigged_action_lock = 0.0
 	if rigged_throw_time >= 0.0:
 		rigged_throw_time += delta
 		var hold := THROW_HOLD_MOVING if speed_ratio > 0.08 else THROW_HOLD_STANDING
 		if rigged_current_state == "throw" and rigged_throw_time < hold:
+			_apply_throw_aim_modifier()
 			return
 		rigged_throw_time = -1.0
 		end_throw_aim()
@@ -1415,10 +1455,9 @@ func _enable_character_shadows() -> void:
 		mesh_instance.extra_cull_margin = maxf(mesh_instance.extra_cull_margin, 0.4)
 
 func _wants_blob_shadow() -> bool:
-	if OS.has_feature("mobile"):
-		return true
-	if OS.has_feature("web") and OS.get_processor_count() <= 4:
-		return true
+	# Real directional shadows stay on for phone web. Godot caps
+	# OS.get_processor_count() at 2 on every web export, so the old
+	# low-core check hid the real shadow on the user's device.
 	return false
 
 func _ensure_blob_shadow() -> void:

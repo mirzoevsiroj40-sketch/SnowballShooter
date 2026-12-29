@@ -39,12 +39,7 @@ func _ready() -> void:
 	hud.name = "HUD"
 	add_child(hud)
 	hud.throw_requested.connect(player.throw_snowball)
-	hud.jump_started.connect(Callable(player, "begin_jump_input"))
-	hud.jump_released.connect(Callable(player, "end_jump_input"))
 	hud.quick_run_toggled.connect(Callable(player, "set_quick_run_enabled"))
-	hud.crouch_toggled.connect(Callable(player, "set_crouch_enabled"))
-	hud.slide_requested.connect(Callable(player, "request_slide"))
-	hud.climb_requested.connect(Callable(player, "try_climb"))
 	_start_wave()
 	hud.set_wave(current_wave)
 	hud.set_status("Волна 1: уничтожь всех ботов")
@@ -65,8 +60,10 @@ func _create_environment() -> void:
 	sun.light_energy = 1.15
 	sun.shadow_enabled = true
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
-	sun.directional_shadow_max_distance = 48.0
-	sun.shadow_blur = 0.8
+	sun.directional_shadow_max_distance = 36.0
+	sun.shadow_blur = 0.6
+	sun.shadow_bias = 0.04
+	sun.shadow_normal_bias = 1.0
 	add_child(sun)
 
 func _create_arena() -> void:
