@@ -196,6 +196,7 @@ func _try_load_rigged_model() -> void:
 		return
 
 	_import_breathing_idle_fbx()
+	_make_rigged_animations_in_place()
 	_build_rigged_animation_tree()
 	if rigged_model == null or not rigged_states.has("idle"):
 		_fallback_to_procedural()
@@ -495,6 +496,71 @@ func is_animation_action_locked() -> bool:
 
 func cancel_animation_action() -> void:
 	rigged_action_lock = 0.0
+
+
+# The Mixamo clips carry root motion on the hips. The hips bone's parent space is
+# the armature space (centimetres, Z-up): local X and local Y are the horizontal
+# axes in the game world, and local Z is vertical. Left untouched, Run, Walking,
+# Throw, Jump, Slide and most other clips slide the mesh away from the logical
+# root and snap back when the clip loops or ends.
+# Pin the horizontal components of every hips position key to the Idle clip's
+# first key (the body stays centred over the root, as it does at idle) and keep
+# local Z so bobbing, crouching and jumping keep their vertical motion.
+const HIPS_BONE_NAMES := ["mixamorig6_Hips", "mixamorig6:Hips"]
+
+func _find_hips_position_track(animation: Animation) -> int:
+	for track_index in range(animation.get_track_count()):
+		if animation.track_get_type(track_index) != Animation.TYPE_POSITION_3D:
+			continue
+		var track_path := String(animation.track_get_path(track_index))
+		var separator := track_path.rfind(":")
+		if separator < 0:
+			continue
+		if HIPS_BONE_NAMES.has(track_path.substr(separator + 1)):
+			return track_index
+	return -1
+
+func _make_rigged_animations_in_place() -> void:
+	if rigged_animation_player == null or rigged_target_skeleton == null:
+		return
+	var anchor := Vector2.ZERO
+	var have_anchor := false
+	var idle_animation := rigged_animation_player.get_animation("Idle")
+	if idle_animation != null:
+		var idle_track := _find_hips_position_track(idle_animation)
+		if idle_track >= 0 and idle_animation.track_get_key_count(idle_track) > 0:
+			var idle_first: Vector3 = idle_animation.position_track_interpolate(idle_track, 0.0)
+			anchor = Vector2(idle_first.x, idle_first.y)
+			have_anchor = true
+	if not have_anchor:
+		for bone_name in HIPS_BONE_NAMES:
+			var bone_index := rigged_target_skeleton.find_bone(bone_name)
+			if bone_index >= 0:
+				var rest_origin := rigged_target_skeleton.get_bone_rest(bone_index).origin
+				anchor = Vector2(rest_origin.x, rest_origin.y)
+				have_anchor = true
+				break
+	if not have_anchor:
+		push_warning("Could not find the hips bone; keeping root motion in the imported clips.")
+		return
+	for clip_name in rigged_animation_player.get_animation_list():
+		var animation := rigged_animation_player.get_animation(clip_name)
+		if animation == null or animation.has_meta("in_place_hips"):
+			continue
+		var track_index := _find_hips_position_track(animation)
+		if track_index < 0 or animation.track_get_key_count(track_index) == 0:
+			continue
+		var first_key: Vector3 = animation.track_get_key_value(track_index, 0)
+		# Only clips stored in the armature's Z-up centimetre space. The external
+		# Breathing Idle clip uses a different space and is already in place.
+		if absf(first_key.z) < 20.0:
+			continue
+		for key_index in range(animation.track_get_key_count(track_index)):
+			var value: Vector3 = animation.track_get_key_value(track_index, key_index)
+			value.x = anchor.x
+			value.y = anchor.y
+			animation.track_set_key_value(track_index, key_index, value)
+		animation.set_meta("in_place_hips", true)
 
 func _build_rigged_animation_tree() -> void:
 	var available_clips: PackedStringArray = rigged_animation_player.get_animation_list()
