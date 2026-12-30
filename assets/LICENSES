@@ -1,0 +1,30 @@
+# Asset licenses
+
+This folder records third-party and original assets added for visual polish.
+
+## Fonts
+
+- `assets/fonts/Nunito-ExtraBold.ttf` — SIL Open Font License 1.1. See `assets/fonts/OFL.txt`.
+
+## UI icons
+
+- `assets/ui/skull.svg` — original project artwork, released as CC0.
+- `assets/ui/icon_snowball.svg` — original project artwork, released as CC0.
+- `assets/ui/icon_run.svg` — original project artwork, released as CC0.
+- `assets/ui/icon_menu.svg` — original project artwork, released as CC0.
+
+## Audio
+
+These WAV files were generated for this project and released as CC0 (public domain):
+
+- `assets/audio/throw_whoosh.wav`
+- `assets/audio/hit_thud.wav`
+- `assets/audio/multi_kill.wav`
+
+## World materials
+
+Snow, brick, concrete, dumpster, crate, pipe, fence, barrel, and shed surfaces are original procedural or primitive materials created in-engine. No Kenney, Quaternius, or ambientCG packs were bundled.
+
+## Characters
+
+Runtime characters still use `assets/characters/mixamo_character_work.glb`. Team colors and rim lighting are runtime shader/material overrides; the GLB and 65-bone skeleton are unchanged. Character source licenses remain in `assets/characters/LICENSES_winter_soldier.md`.

@@ -93,6 +93,8 @@ func _ready() -> void:
 		spawn_position = global_position
 	if visual != null and visual.has_method("set_team_marker"):
 		visual.call("set_team_marker", team_id)
+	if visual != null and visual.has_method("apply_team_look"):
+		visual.call("apply_team_look", team_id)
 
 
 func _build_character() -> void:
@@ -142,6 +144,11 @@ func _build_character() -> void:
 	spring.add_child(camera)
 
 
+var camera_trauma := 0.0
+var camera_shake_time := 0.0
+var fov_tween: Tween
+
+
 func _process(delta: float) -> void:
 	if not is_instance_valid(camera_pivot) or not is_instance_valid(camera_yaw_pivot):
 		return
@@ -150,6 +157,7 @@ func _process(delta: float) -> void:
 	camera_yaw_pivot.global_position = camera_yaw_pivot.global_position.lerp(global_position, follow_weight)
 	camera_yaw_pivot.rotation.y = lerp_angle(camera_yaw_pivot.rotation.y, target_camera_yaw, rotation_weight)
 	camera_pivot.rotation.x = lerp_angle(camera_pivot.rotation.x, target_camera_pitch, rotation_weight)
+	_tick_camera_shake(delta)
 
 
 func _physics_process(delta: float) -> void:
@@ -287,6 +295,35 @@ func _apply_camera_drag(relative: Vector2, sensitivity: float) -> void:
 	target_camera_pitch = clampf(target_camera_pitch, CAMERA_MIN_PITCH, CAMERA_MAX_PITCH)
 
 
+func _punch_camera_shake(amount: float) -> void:
+	camera_trauma = minf(camera_trauma + amount, 1.0)
+
+
+func _tick_camera_shake(delta: float) -> void:
+	if camera == null:
+		return
+	if camera_trauma <= 0.0:
+		camera.h_offset = 0.0
+		camera.v_offset = 0.0
+		return
+	camera_trauma = maxf(camera_trauma - 1.8 * delta, 0.0)
+	camera_shake_time += delta * 28.0
+	var shake := camera_trauma * camera_trauma
+	camera.h_offset = sin(camera_shake_time * 1.7) * 0.08 * shake
+	camera.v_offset = cos(camera_shake_time * 2.1) * 0.06 * shake
+
+
+func _punch_throw_fov() -> void:
+	if camera == null:
+		return
+	if fov_tween != null and fov_tween.is_running():
+		fov_tween.kill()
+	camera.fov = CAMERA_FOV
+	fov_tween = create_tween()
+	fov_tween.tween_property(camera, "fov", CAMERA_FOV + 4.5, 0.06)
+	fov_tween.tween_property(camera, "fov", CAMERA_FOV, 0.14)
+
+
 func set_spawn_position(value: Vector3) -> void:
 	spawn_position = value
 
@@ -325,6 +362,7 @@ func _apply_player_hit(source_position: Vector3, killer: Node = null) -> void:
 	if is_instance_valid(visual):
 		visual.call("play_ko")
 		visual.call("set_held_snowball_visible", false)
+	_punch_camera_shake(0.55)
 	var scene := get_tree().current_scene
 	if scene != null and scene.has_method("register_knockout"):
 		scene.call("register_knockout", self, killer)
@@ -515,6 +553,10 @@ func throw_snowball() -> void:
 
 	throw_timer = THROW_COOLDOWN
 	_play_throw_animation()
+	_punch_throw_fov()
+	var audio := get_tree().get_first_node_in_group("game_audio")
+	if audio != null and audio.has_method("play_throw"):
+		audio.call("play_throw")
 	if visual != null and visual.has_method("set_held_snowball_visible"):
 		visual.call("set_held_snowball_visible", false)
 	if visual != null and visual.has_method("begin_throw_aim"):
@@ -665,6 +707,8 @@ func _respawn() -> void:
 			visual.call("set_held_snowball_visible", true)
 		if visual.has_method("set_team_marker"):
 			visual.call("set_team_marker", team_id)
+		if visual.has_method("apply_team_look"):
+			visual.call("apply_team_look", team_id)
 
 
 func _apply_aim_assist(aim_point: Vector3, ray_origin: Vector3, ray_direction: Vector3) -> Vector3:

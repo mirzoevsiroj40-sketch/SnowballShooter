@@ -149,6 +149,13 @@ func _on_body_entered(body: Node3D) -> void:
 	var hit_combatant := body.has_method("take_hit") or body.has_method("take_strong_hit")
 	if hit_combatant:
 		CombatFx.spawn_hit_burst(get_tree().current_scene, global_position)
+		var audio := get_tree().get_first_node_in_group("game_audio")
+		if audio != null and audio.has_method("play_hit"):
+			audio.call("play_hit")
+		if is_instance_valid(owner_player) and owner_player.is_in_group("player"):
+			var hud := get_tree().get_first_node_in_group("hud")
+			if hud != null and hud.has_method("show_hit_marker"):
+				hud.call("show_hit_marker")
 		if body.has_method("take_hit"):
 			body.take_hit(global_position, owner_player)
 		elif body.has_method("take_strong_hit"):

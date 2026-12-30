@@ -59,6 +59,9 @@ func _run_test() -> void:
 	print("HUD_SCORE_OK")
 	print("THROW_AIM_BEHIND_OK")
 	print("GAMEPLAY_POLISH_OK")
+	if current_scene != null:
+		current_scene.free()
+	await process_frame
 	quit(0)
 
 func _test_throw_release(scene: Node, player: CharacterBody3D) -> bool:

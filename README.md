@@ -4,7 +4,7 @@ Godot 4.7.2 third-person snowball game prototype with desktop and mobile control
 
 ## Current prototype
 
-- Procedurally generated snow arena, cover, trees, and wave-based bot targets.
+- Snowy industrial yard arena with brick boundaries, cover props, a ramp platform, and wave-based bot targets.
 - Rigged Mixamo player and bot visuals driven by an `AnimationTree`.
 - Third-person spring-arm camera, keyboard and mouse controls, and an on-screen touch joystick.
 - One-hit knockouts, infinite snowballs with a short throw cooldown, and quick-run controls. Jump, crouch, slide, and vault are not part of the current arcade loop.
@@ -18,7 +18,7 @@ Godot 4.7.2 third-person snowball game prototype with desktop and mobile control
 
 ## Current limitations
 
-- The arena and cover are still a prototype blockout. Player and bot characters use imported Mixamo assets.
+- Player and bot characters use imported Mixamo assets. Arena dressing is built from low-poly primitives and original procedural materials.
 - Online multiplayer is not implemented. It needs an authoritative server, lobby/matchmaking, and network replication.
 - Mobile touch controls need a physical Android check and may need layout tuning for different aspect ratios.
 - GitHub Actions runs Godot 4.7.2 import, animation and control smoke tests, a headless main-scene check, and a web export. These checks do not replace visual animation review or device testing.

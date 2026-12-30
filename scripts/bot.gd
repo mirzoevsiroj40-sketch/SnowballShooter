@@ -102,8 +102,8 @@ func _build_character() -> void:
 	add_child(visual)
 	if visual.has_method("set_team_marker"):
 		visual.call("set_team_marker", team_id)
-	if visual.has_method("set_jacket_tint"):
-		visual.call("set_jacket_tint", Color(0.55, 0.75, 1.15) if team_id == MatchRules.TEAM_BLUE else Color(1.15, 0.55, 0.55))
+	if visual.has_method("apply_team_look"):
+		visual.call("apply_team_look", team_id)
 
 	var collision := CollisionShape3D.new()
 	var shape := CapsuleShape3D.new()
@@ -559,6 +559,8 @@ func _respawn() -> void:
 			visual.call("set_held_snowball_visible", true)
 		if visual.has_method("set_team_marker"):
 			visual.call("set_team_marker", team_id)
+		if visual.has_method("apply_team_look"):
+			visual.call("apply_team_look", team_id)
 
 
 func _refresh_target() -> void:

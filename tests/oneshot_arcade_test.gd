@@ -144,6 +144,9 @@ func _run_test() -> void:
 	print("TDM_SCORE_OK")
 	print("TDM_TIMER_OK")
 	print("ONESHOT_ARCADE_OK")
+	if current_scene != null:
+		current_scene.free()
+	await process_frame
 	quit(0)
 
 func _collect_button_text(node: Node, texts: Array[String]) -> void:

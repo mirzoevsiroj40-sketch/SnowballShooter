@@ -156,6 +156,9 @@ func _run_test() -> void:
 	print("THROW_HAND_RELEASE_OK")
 	print("REMOVED_ACTIONS_OK")
 	print("ANIMATION_SYNC_OK")
+	if current_scene != null:
+		current_scene.free()
+	await process_frame
 	quit(0)
 
 func _fail(message: String) -> void:

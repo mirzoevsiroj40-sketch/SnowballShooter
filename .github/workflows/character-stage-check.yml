@@ -81,6 +81,22 @@ jobs:
             exit 1
           fi
 
+      - name: Verify visual polish UI scale, team tint, and held ball
+        shell: bash
+        run: |
+          set -euo pipefail
+          godot --headless --path . --script res://tests/visual_polish_test.gd 2>&1 | tee visual-polish.log
+          grep -q 'VISUAL_POLISH_OK' visual-polish.log
+          grep -q 'UI_SCALE_OK' visual-polish.log
+          grep -q 'UI_MIN_SIZE_OK' visual-polish.log
+          grep -q 'HELD_BALL_OK' visual-polish.log
+          grep -q 'TEAM_TINT_OK' visual-polish.log
+          grep -q 'ARENA_MAP_OK' visual-polish.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|ERROR:' visual-polish.log; then
+            echo "Visual polish validation reported an error."
+            exit 1
+          fi
+
       - name: Verify one-hit KO, multi-kill text, cooldown, and TDM
         shell: bash
         run: |
