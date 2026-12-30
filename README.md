@@ -7,8 +7,8 @@ Godot 4.7.2 third-person snowball game prototype with desktop and mobile control
 - Procedurally generated snow arena, cover, trees, and wave-based bot targets.
 - Rigged Mixamo player and bot visuals driven by an `AnimationTree`.
 - Third-person spring-arm camera, keyboard and mouse controls, and an on-screen touch joystick.
-- Snowball projectiles, health, score, and quick-run controls. Jump, crouch, slide, and vault are not part of the current arcade loop.
-- Score: +10 for each bot hit and +100 for each bot defeat. The HUD updates immediately.
+- One-hit knockouts, infinite snowballs with a short throw cooldown, and quick-run controls. Jump, crouch, slide, and vault are not part of the current arcade loop.
+- Waves mode keeps the bot-wave loop. Team deathmatch adds BLUE vs RED, a 5:00 timer, and a first-to-25 kill limit.
 
 ## Open and run
 

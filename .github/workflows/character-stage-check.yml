@@ -81,6 +81,22 @@ jobs:
             exit 1
           fi
 
+      - name: Verify one-hit KO, multi-kill text, cooldown, and TDM
+        shell: bash
+        run: |
+          set -euo pipefail
+          godot --headless --path . --script res://tests/oneshot_arcade_test.gd 2>&1 | tee oneshot-arcade.log
+          grep -q 'ONESHOT_ARCADE_OK' oneshot-arcade.log
+          grep -q 'ONESHOT_KO_OK' oneshot-arcade.log
+          grep -q 'MULTI_KILL_TEXT_OK' oneshot-arcade.log
+          grep -q 'THROW_COOLDOWN_OK' oneshot-arcade.log
+          grep -q 'TDM_SCORE_OK' oneshot-arcade.log
+          grep -q 'TDM_TIMER_OK' oneshot-arcade.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|ERROR:' oneshot-arcade.log; then
+            echo "Oneshot arcade validation reported an error."
+            exit 1
+          fi
+
       - name: Verify gameplay polish runtime path
         shell: bash
         run: |

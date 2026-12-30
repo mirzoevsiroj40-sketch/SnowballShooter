@@ -19,8 +19,15 @@ func _run_test() -> void:
 		_fail("Main scene did not become current.")
 		return
 
-	var player := scene.get_node_or_null("Player") as CharacterBody3D
+	if scene.has_method("start_waves"):
+		scene.call("start_waves")
+	var player: CharacterBody3D = null
 	var hud := scene.get_node_or_null("HUD") as CanvasLayer
+	for _frame in range(60):
+		await process_frame
+		player = scene.get_node_or_null("Player") as CharacterBody3D
+		if player != null:
+			break
 	if player == null or hud == null:
 		_fail("Player or HUD is missing.")
 		return
@@ -35,11 +42,11 @@ func _run_test() -> void:
 		return
 	if not await _test_standing_hit(scene, player):
 		return
-	if not await _test_bot_kill(scene, player):
-		return
 	if not await _test_bot_separation(scene):
 		return
-	if not _test_hud_and_score(scene, hud):
+	if not await _test_bot_kill(scene, player):
+		return
+	if not _test_hud_and_score(scene, hud, player):
 		return
 	if not await _test_throw_aim_behind(scene, player):
 		return
@@ -120,7 +127,9 @@ func _test_projectile_gravity(scene: Node, player: CharacterBody3D) -> bool:
 	return true
 
 func _test_standing_hit(scene: Node, player: CharacterBody3D) -> bool:
-	player.set("health", 5)
+	player.set("knocked_out", false)
+	player.set("health", 1)
+	player.set("invulnerable", false)
 	player.set("damage_cooldown", 0.0)
 	var bots := get_nodes_in_group("damageable")
 	if bots.is_empty():
@@ -136,11 +145,18 @@ func _test_standing_hit(scene: Node, player: CharacterBody3D) -> bool:
 	var hit := false
 	for _frame in range(40):
 		await physics_frame
-		if int(player.get("health")) < 5:
+		if bool(player.get("knocked_out")):
 			hit = true
 			break
 	if not hit:
-		_fail("A snowball through the standing player's chest did not register a hit.")
+		_fail("A snowball through the standing player's chest did not register a knockout.")
+		return false
+	for _frame in range(150):
+		await physics_frame
+		if not bool(player.get("knocked_out")):
+			break
+	if bool(player.get("knocked_out")):
+		_fail("The player did not respawn after a knockout.")
 		return false
 	return true
 
@@ -151,19 +167,15 @@ func _test_bot_kill(scene: Node, player: CharacterBody3D) -> bool:
 		return false
 	var bot: Node = bots[0]
 	var before := int(scene.get("score"))
-	var health := int(bot.get("health"))
-	for _hit in range(health):
-		if not is_instance_valid(bot):
-			break
-		bot.call("take_hit", player.global_position)
+	bot.call("take_hit", player.global_position, player)
 	await physics_frame
 	await physics_frame
-	if is_instance_valid(bot) and int(bot.get("health")) > 0:
-		_fail("A bot survived after its health reached zero.")
+	if is_instance_valid(bot) and not bool(bot.get("knocked_out")):
+		_fail("A bot survived a one-hit knockout.")
 		return false
 	var after := int(scene.get("score"))
-	if after < before + 10 * health + 100:
-		_fail("Killing a bot did not award hit score plus 100: before %d after %d" % [before, after])
+	if after < before + 100:
+		_fail("Knocking out a bot did not award 100: before %d after %d" % [before, after])
 		return false
 	return true
 
@@ -187,7 +199,7 @@ func _test_bot_separation(scene: Node) -> bool:
 		return false
 	return true
 
-func _test_hud_and_score(scene: Node, hud: CanvasLayer) -> bool:
+func _test_hud_and_score(scene: Node, hud: CanvasLayer, player: CharacterBody3D) -> bool:
 	var labels: Array[String] = []
 	_collect_label_text(hud, labels)
 	var wave_mentions := 0
@@ -198,14 +210,19 @@ func _test_hud_and_score(scene: Node, hud: CanvasLayer) -> bool:
 		_fail("HUD should show the wave once, found %d labels: %s" % [wave_mentions, str(labels)])
 		return false
 	var bots := get_nodes_in_group("damageable")
-	if bots.is_empty():
-		_fail("No bot available for the score test.")
+	var living: Node = null
+	for bot in bots:
+		if is_instance_valid(bot) and not bool(bot.get("knocked_out")):
+			living = bot
+			break
+	if living == null:
+		_fail("No living bot available for the score test.")
 		return false
 	var before := int(scene.get("score"))
-	bots[0].call("take_hit", Vector3.ZERO)
+	living.call("take_hit", Vector3.ZERO, player)
 	var after_hit := int(scene.get("score"))
-	if after_hit < before + 10:
-		_fail("Hitting a bot did not add hit score.")
+	if after_hit < before + 100:
+		_fail("Knocking out a bot did not add kill score.")
 		return false
 	if String(hud.get("score_label").text).find(str(after_hit)) < 0:
 		_fail("HUD score did not update after a hit.")
@@ -219,7 +236,7 @@ func _test_throw_aim_behind(scene: Node, player: CharacterBody3D) -> bool:
 		if child.get_script() == SnowballScript:
 			child.queue_free()
 	player.set("throw_timer", 0.0)
-	player.set("snowballs", 8)
+	player.set("knocked_out", false)
 	player.velocity = Vector3.ZERO
 	var visual = player.get_node("CharacterVisual")
 	visual.call("cancel_animation_action")

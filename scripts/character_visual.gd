@@ -10,9 +10,9 @@ const RUN_EXIT_THRESHOLD := 0.70
 const THROW_ANGLE := 1.05
 const RUN_BOB_HEIGHT := 0.045
 const LANDING_ACTION_LOCK := 0.28
-const THROW_ANIMATION_SPEED := 1.5
-const THROW_HOLD_STANDING := 0.6
-const THROW_HOLD_MOVING := 0.4
+const THROW_ANIMATION_SPEED := 2.6
+const THROW_HOLD_STANDING := 0.22
+const THROW_HOLD_MOVING := 0.18
 const LOCOMOTION_SPEED_SMOOTHING := 12.0
 const VISUAL_TURN_RATE := 14.0
 const VISUAL_SNAP_TURN_RADIANS := 2.094395  # 120 degrees
@@ -22,6 +22,7 @@ const CROUCH_BLEND_TIME := 0.18
 const SLIDE_EXIT_BLEND_TIME := 0.20
 const CROUCH_MOVE_THRESHOLD := 0.14
 const HIT_REACT_LOCK := 0.35
+const KO_REACT_LOCK := 1.8
 const CLIMB_CLEARANCE := 0.12
 const CLIMB_RISE_END := 0.78
 const THROW_AIM_EASE_IN := 0.10
@@ -104,6 +105,12 @@ var throw_aim_world_dir := Vector3.FORWARD
 var throw_aim_base_yaw := 0.0
 var throw_aim_root_target := 0.0
 var throw_aim_applied_frame := -1
+var held_snowball: MeshInstance3D
+var team_marker: MeshInstance3D
+var held_snowball_visible := true
+var invuln_blink := false
+var blink_time := 0.0
+var ko_locked := false
 
 
 func configure(jacket_color: Color, pants_color: Color, character_role: String = "standard") -> void:
@@ -202,6 +209,8 @@ func configure(jacket_color: Color, pants_color: Color, character_role: String =
 	_try_load_rigged_model()
 	_enable_character_shadows()
 	_ensure_blob_shadow()
+	_ensure_held_snowball()
+	_ensure_team_marker()
 
 
 func _try_load_rigged_model() -> void:
@@ -254,6 +263,8 @@ func _try_load_rigged_model() -> void:
 	_hide_procedural_meshes(self, rigged_model)
 	_enable_character_shadows()
 	_ensure_blob_shadow()
+	_ensure_held_snowball()
+	_ensure_team_marker()
 
 
 func _fallback_to_procedural() -> void:
@@ -368,7 +379,7 @@ func _hide_procedural_meshes(node: Node, keep: Node) -> void:
 	for child in node.get_children():
 		if child == keep:
 			continue
-		if child is VisualInstance3D:
+		if child is VisualInstance3D and child.name != "HeldSnowball" and child.name != "TeamMarker":
 			child.visible = false
 		_hide_procedural_meshes(child, keep)
 
@@ -745,6 +756,8 @@ func _physics_process(delta: float) -> void:
 		_apply_climb_hips_scale()
 	_tick_throw_aim(delta)
 	_apply_throw_aim_modifier()
+	_update_held_snowball()
+	_update_invuln_blink(delta)
 
 func _apply_climb_hips_scale() -> void:
 	if rigged_target_skeleton == null:
@@ -1280,15 +1293,31 @@ func play_throw() -> void:
 
 
 func play_hit() -> void:
+	play_ko()
+
+
+func play_ko() -> void:
+	ko_locked = true
+	held_snowball_visible = false
 	if rigged_model == null:
 		return
 	if assigned_clip_states.has("Standard React Large From Front"):
-		rigged_action_lock = HIT_REACT_LOCK
+		rigged_action_lock = KO_REACT_LOCK
 		_set_rigged_state(String(assigned_clip_states["Standard React Large From Front"]))
 		return
 	if rigged_states.has("hit"):
-		rigged_action_lock = HIT_REACT_LOCK
+		rigged_action_lock = KO_REACT_LOCK
 		_set_rigged_state("hit")
+
+
+func clear_ko() -> void:
+	ko_locked = false
+	held_snowball_visible = true
+	rigged_action_lock = 0.0
+	position.y = 0.0
+	_refresh_rigged_material_tint(Color.WHITE)
+	if is_instance_valid(jacket_material):
+		jacket_material.albedo_color = jacket_base_color
 
 
 func play_defeat() -> void:
@@ -1303,6 +1332,8 @@ func set_player_locomotion(clip_name: String, speed_ratio: float, delta: float, 
 		set_locomotion(speed_ratio, delta)
 		return
 	rigged_action_lock = maxf(0.0, rigged_action_lock - delta)
+	if ko_locked:
+		return
 	if rigged_action_lock > 0.0:
 		if rigged_throw_time < 0.0:
 			return
@@ -1512,6 +1543,113 @@ func set_jacket_tint(tint: Color) -> void:
 		# Apply damage/death tint multiplicatively so Color.WHITE restores the original jacket color.
 		jacket_material.albedo_color = jacket_base_color * tint
 	_refresh_rigged_material_tint(tint)
+
+
+func set_team_marker(team_id: int) -> void:
+	_ensure_team_marker()
+	if team_marker == null:
+		return
+	var material := team_marker.material_override as StandardMaterial3D
+	if material == null:
+		return
+	if team_id == 0:
+		material.albedo_color = Color(0.18, 0.48, 0.98)
+	elif team_id == 1:
+		material.albedo_color = Color(0.92, 0.18, 0.2)
+	else:
+		material.albedo_color = Color(0.95, 0.55, 0.16)
+	team_marker.visible = team_id >= 0
+
+
+func set_held_snowball_visible(visible_now: bool) -> void:
+	held_snowball_visible = visible_now
+	if held_snowball != null:
+		held_snowball.visible = visible_now
+
+
+func set_invulnerable_blink(enabled: bool) -> void:
+	invuln_blink = enabled
+	blink_time = 0.0
+	if not enabled:
+		visible = true
+		_set_rigged_alpha(1.0)
+
+
+func set_ko_progress(progress: float) -> void:
+	var fade := clampf(progress, 0.0, 1.0)
+	position.y = -0.55 * fade
+	_set_rigged_alpha(1.0 - fade * 0.92)
+
+
+func _ensure_held_snowball() -> void:
+	if held_snowball != null:
+		return
+	held_snowball = MeshInstance3D.new()
+	held_snowball.name = "HeldSnowball"
+	var mesh := SphereMesh.new()
+	mesh.radius = 0.13
+	mesh.height = 0.26
+	held_snowball.mesh = mesh
+	var material := StandardMaterial3D.new()
+	material.albedo_color = Color(0.98, 0.99, 1.0)
+	material.roughness = 0.55
+	held_snowball.material_override = material
+	held_snowball.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	add_child(held_snowball)
+	_update_held_snowball()
+
+
+func _ensure_team_marker() -> void:
+	if team_marker != null:
+		return
+	team_marker = MeshInstance3D.new()
+	team_marker.name = "TeamMarker"
+	var mesh := SphereMesh.new()
+	mesh.radius = 0.11
+	mesh.height = 0.22
+	team_marker.mesh = mesh
+	var material := StandardMaterial3D.new()
+	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	material.albedo_color = Color(0.95, 0.55, 0.16)
+	team_marker.material_override = material
+	team_marker.position = Vector3(0.0, 2.28, 0.0)
+	team_marker.visible = false
+	add_child(team_marker)
+
+
+func _update_held_snowball() -> void:
+	if held_snowball == null:
+		return
+	var throwing := is_throw_playing()
+	held_snowball.visible = held_snowball_visible and not throwing and not ko_locked
+	if not held_snowball.visible:
+		return
+	var hand := get_right_hand_global_position()
+	if hand == Vector3.INF:
+		held_snowball.position = Vector3(0.28, 1.15, -0.22)
+		return
+	held_snowball.global_position = hand
+
+
+func _update_invuln_blink(delta: float) -> void:
+	if not invuln_blink:
+		return
+	blink_time += delta
+	var flash_on := fmod(blink_time, 0.16) < 0.08
+	_set_rigged_alpha(0.28 if flash_on else 1.0)
+
+
+func _set_rigged_alpha(alpha: float) -> void:
+	for material in rigged_material_instances:
+		if alpha >= 0.99:
+			material.transparency = BaseMaterial3D.TRANSPARENCY_DISABLED
+			material.albedo_color.a = 1.0
+		else:
+			material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+			material.albedo_color.a = alpha
+	if is_instance_valid(jacket_material):
+		jacket_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA if alpha < 0.99 else BaseMaterial3D.TRANSPARENCY_DISABLED
+		jacket_material.albedo_color.a = alpha
 
 
 func _make_leg(part_name: String, x_position: float, pants_material: StandardMaterial3D, boot_material: StandardMaterial3D) -> Node3D:

@@ -1,11 +1,14 @@
 extends Area3D
 
-const GRAVITY := 16.0
+const CombatFx = preload("res://scripts/combat_fx.gd")
+
+const GRAVITY := 8.5
 const HURTBOX_LAYER_BIT := 2
+const BALL_RADIUS := 0.32
 
 var velocity := Vector3.ZERO
 var owner_player: Node
-var life := 3.0
+var life := 2.4
 var spent := false
 var previous_position := Vector3.ZERO
 var start_position := Vector3.ZERO
@@ -15,7 +18,7 @@ var release_elapsed := 0.0
 
 static func ballistic_velocity(from: Vector3, to: Vector3, speed: float) -> Vector3:
 	var displacement := to - from
-	var flight_time := maxf(displacement.length() / maxf(speed, 0.1), 0.08)
+	var flight_time := maxf(displacement.length() / maxf(speed, 0.1), 0.06)
 	var gravity_vector := Vector3.DOWN * GRAVITY
 	return displacement / flight_time - 0.5 * gravity_vector * flight_time
 
@@ -28,19 +31,19 @@ func _ready() -> void:
 	monitorable = false
 	var mesh_instance := MeshInstance3D.new()
 	var mesh := SphereMesh.new()
-	mesh.radius = 0.22
-	mesh.height = 0.44
+	mesh.radius = BALL_RADIUS
+	mesh.height = BALL_RADIUS * 2.0
 	mesh_instance.mesh = mesh
 	var mat := StandardMaterial3D.new()
 	mat.albedo_color = Color(0.98, 0.99, 1.0)
-	mat.roughness = 0.7
+	mat.roughness = 0.62
 	mesh_instance.material_override = mat
 	mesh_instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 	add_child(mesh_instance)
 
 	var collision := CollisionShape3D.new()
 	var sphere := SphereShape3D.new()
-	sphere.radius = 0.22
+	sphere.radius = BALL_RADIUS
 	collision.shape = sphere
 	add_child(collision)
 	body_entered.connect(_on_body_entered)
@@ -82,11 +85,11 @@ func _sweep_hit(from: Vector3, to: Vector3) -> Node3D:
 	var ray_hit := space.intersect_ray(ray)
 	if not ray_hit.is_empty():
 		var ray_target := _resolve_hit_target(ray_hit.get("collider"))
-		if ray_target != null:
+		if ray_target != null and not _should_ignore(ray_target):
 			return ray_target
 
 	var sphere := SphereShape3D.new()
-	sphere.radius = 0.22
+	sphere.radius = BALL_RADIUS
 	var motion := to - from
 	var steps := maxi(1, int(ceil(motion.length() / 0.16)))
 	for step in range(steps + 1):
@@ -98,10 +101,10 @@ func _sweep_hit(from: Vector3, to: Vector3) -> Node3D:
 		shape_query.collide_with_bodies = true
 		shape_query.collide_with_areas = true
 		shape_query.exclude = exclude
-		var overlaps := space.intersect_shape(shape_query, 4)
+		var overlaps := space.intersect_shape(shape_query, 6)
 		for overlap in overlaps:
 			var target := _resolve_hit_target(overlap.get("collider"))
-			if target != null and target != owner_player:
+			if target != null and not _should_ignore(target):
 				return target
 	return null
 
@@ -124,25 +127,34 @@ func _resolve_hit_target(collider: Object) -> Node3D:
 	return null
 
 
-func _on_body_entered(body: Node3D) -> void:
-	if spent or body == owner_player:
-		return
+func _should_ignore(body: Node3D) -> bool:
+	if body == owner_player:
+		return true
+	if not is_instance_valid(owner_player):
+		return false
+	if owner_player.has_method("get_team_id") and body.has_method("get_team_id"):
+		return int(owner_player.call("get_team_id")) == int(body.call("get_team_id"))
+	if owner_player.is_in_group("damageable") and body.is_in_group("damageable"):
+		return true
+	return false
 
-	# Bot snowballs pass through other bots: friendly fire is disabled.
-	if (
-		is_instance_valid(owner_player)
-		and owner_player.is_in_group("damageable")
-		and body.is_in_group("damageable")
-	):
+
+func _on_body_entered(body: Node3D) -> void:
+	if spent or _should_ignore(body):
 		return
 
 	spent = true
 	set_deferred("monitoring", false)
 
-	if _is_strong_hit() and body.has_method("take_strong_hit"):
-		body.take_strong_hit(global_position)
-	elif body.has_method("take_hit"):
-		body.take_hit(global_position)
+	var hit_combatant := body.has_method("take_hit") or body.has_method("take_strong_hit")
+	if hit_combatant:
+		CombatFx.spawn_hit_burst(get_tree().current_scene, global_position)
+		if body.has_method("take_hit"):
+			body.take_hit(global_position, owner_player)
+		elif body.has_method("take_strong_hit"):
+			body.take_strong_hit(global_position)
+	else:
+		CombatFx.spawn_impact_puff(get_tree().current_scene, global_position)
 
 	_shatter()
 
@@ -155,27 +167,18 @@ func _shatter() -> void:
 	for i in range(7):
 		var shard := MeshInstance3D.new()
 		var mesh := SphereMesh.new()
-		mesh.radius = 0.06
-		mesh.height = 0.12
+		mesh.radius = 0.07
+		mesh.height = 0.14
 		shard.mesh = mesh
 		var mat := StandardMaterial3D.new()
 		mat.albedo_color = Color(0.95, 0.98, 1.0)
+		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		shard.material_override = mat
 		shard_root.add_child(shard)
-		var offset := Vector3(randf_range(-0.18, 0.18), randf_range(0.02, 0.22), randf_range(-0.18, 0.18))
+		var offset := Vector3(randf_range(-0.22, 0.22), randf_range(0.02, 0.26), randf_range(-0.22, 0.22))
 		var tween := shard.create_tween()
-		tween.tween_property(shard, "position", offset, 0.18)
-		tween.parallel().tween_property(shard, "scale", Vector3.ZERO, 0.18)
-	var cleanup := get_tree().create_timer(0.22)
+		tween.tween_property(shard, "position", offset, 0.16)
+		tween.parallel().tween_property(shard, "scale", Vector3.ZERO, 0.16)
+	var cleanup := get_tree().create_timer(0.2)
 	cleanup.timeout.connect(shard_root.queue_free)
 	queue_free()
-
-
-func _is_strong_hit() -> bool:
-	# Sniper throws are the only current strong projectile; ordinary player and
-	# runner/tank snowballs continue to use the regular damage path.
-	return (
-		is_instance_valid(owner_player)
-		and owner_player.is_in_group("damageable")
-		and velocity.length() >= 15.0
-	)

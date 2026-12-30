@@ -89,9 +89,16 @@ func _run_test() -> void:
 	if scene == null:
 		_fail("Main scene did not become current.")
 		return
+	if scene.has_method("start_waves"):
+		scene.call("start_waves")
+	var player: CharacterBody3D = null
+	for _frame in range(60):
+		await process_frame
+		player = scene.get_node_or_null("Player") as CharacterBody3D
+		if player != null:
+			break
 	for enemy in get_nodes_in_group("damageable"):
 		enemy.queue_free()
-	var player := scene.get_node_or_null("Player") as CharacterBody3D
 	if player == null:
 		_fail("Player is missing from the main scene.")
 		return

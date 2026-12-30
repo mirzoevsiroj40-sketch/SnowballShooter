@@ -3,15 +3,18 @@ extends Node3D
 const PlayerScript = preload("res://scripts/player.gd")
 const BotScript = preload("res://scripts/bot.gd")
 const HudScript = preload("res://scripts/hud.gd")
+const MatchRules = preload("res://scripts/match_rules.gd")
+const CombatFx = preload("res://scripts/combat_fx.gd")
 
 var player: CharacterBody3D
+var hud: CanvasLayer
 var score := 0
 var score_label: Label
 
 const BOT_COLORS := [
-	Color(0.78, 0.12, 0.16), # red hooded runner
-	Color(0.08, 0.34, 0.19), # forest green tank
-	Color(0.05, 0.38, 0.82)  # alpine blue sniper
+	Color(0.78, 0.12, 0.16),
+	Color(0.08, 0.34, 0.19),
+	Color(0.05, 0.38, 0.82)
 ]
 const BOT_TYPES := ["runner", "tank", "sniper"]
 const BOT_SPAWN_POSITIONS := [
@@ -19,68 +22,182 @@ const BOT_SPAWN_POSITIONS := [
 	Vector3(0, 1.0, -8),
 	Vector3(5, 1.0, -8)
 ]
+const BLUE_SPAWNS := [
+	Vector3(0, 1.2, 10),
+	Vector3(-3.2, 1.0, 11),
+	Vector3(3.2, 1.0, 11),
+	Vector3(0, 1.0, 12.4)
+]
+const RED_SPAWNS := [
+	Vector3(-4.5, 1.0, -10),
+	Vector3(-1.5, 1.0, -11),
+	Vector3(1.5, 1.0, -11),
+	Vector3(4.5, 1.0, -10)
+]
 const WAVE_BREAK := 2.5
-const HIT_SCORE := 10
 const KILL_SCORE := 100
+const SKY_COLOR := Color(0.55, 0.78, 0.95)
 
 var current_wave := 1
 var bots_remaining := 0
 var wave_transitioning := false
+var mode_name := "menu"
+var match_over := false
+var blue_score := 0
+var red_score := 0
+var player_kills := 0
+var tdm_time_left := MatchRules.TDM_DURATION
+var kill_streak := 0
+var last_kill_time := -10.0
+var sky_dome: MeshInstance3D
+var snowfall: CPUParticles3D
+var menu_camera: Camera3D
+var camera_follow_snow := true
+
 
 func _ready() -> void:
 	_create_environment()
 	_create_arena()
 	_bake_navigation()
-	player = PlayerScript.new()
-	player.name = "Player"
-	add_child(player)
-	player.position = Vector3(0, 1.2, 7)
-	var hud = HudScript.new()
+	hud = HudScript.new()
 	hud.name = "HUD"
 	add_child(hud)
-	hud.throw_requested.connect(player.throw_snowball)
-	hud.quick_run_toggled.connect(Callable(player, "set_quick_run_enabled"))
-	_start_wave()
-	hud.set_wave(current_wave)
-	hud.set_status("Волна 1: уничтожь всех ботов")
+	hud.mode_selected.connect(_on_mode_selected)
+	hud.restart_requested.connect(_on_restart_requested)
+	hud.menu_requested.connect(return_to_menu)
+	_apply_shot_director()
+
+
+func _process(delta: float) -> void:
+	_follow_atmosphere()
+	if mode_name != "tdm" or match_over:
+		return
+	tdm_time_left = maxf(0.0, tdm_time_left - delta)
+	_refresh_tdm_hud()
+	var result := MatchRules.tdm_result(blue_score, red_score, tdm_time_left)
+	if not result.is_empty():
+		_finish_tdm(result)
+
 
 func _create_environment() -> void:
 	var world := WorldEnvironment.new()
 	var env := Environment.new()
-	env.background_mode = Environment.BG_SKY
-	env.sky = Sky.new()
+	env.background_mode = Environment.BG_COLOR
+	env.background_color = SKY_COLOR
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color(0.72, 0.82, 0.95)
-	env.ambient_light_energy = 0.8
+	env.ambient_light_color = Color(0.78, 0.88, 0.98)
+	env.ambient_light_energy = 0.92
+	env.adjustment_enabled = true
+	env.adjustment_saturation = 1.18
+	env.adjustment_contrast = 1.04
 	world.environment = env
 	add_child(world)
 
 	var sun := DirectionalLight3D.new()
-	sun.rotation_degrees = Vector3(-55, -25, 0)
-	sun.light_energy = 1.15
+	sun.rotation_degrees = Vector3(-52, -28, 0)
+	sun.light_energy = 1.35
+	sun.light_color = Color(1.0, 0.98, 0.92)
 	sun.shadow_enabled = true
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
-	sun.directional_shadow_max_distance = 36.0
-	sun.shadow_blur = 0.6
-	sun.shadow_bias = 0.04
-	sun.shadow_normal_bias = 1.0
+	sun.directional_shadow_max_distance = 40.0
+	sun.shadow_blur = 0.15
+	sun.shadow_bias = 0.03
+	sun.shadow_normal_bias = 0.8
 	add_child(sun)
+
+	_create_sky_dome()
+	_create_snowfall()
+	_create_menu_camera()
+
+
+func _create_sky_dome() -> void:
+	sky_dome = MeshInstance3D.new()
+	sky_dome.name = "SkyDome"
+	var sphere := SphereMesh.new()
+	sphere.radius = 80.0
+	sphere.height = 160.0
+	sphere.radial_segments = 24
+	sphere.rings = 12
+	sky_dome.mesh = sphere
+	var shader := load("res://assets/ui/sky_gradient.gdshader") as Shader
+	var material := ShaderMaterial.new()
+	material.shader = shader
+	sky_dome.material_override = material
+	sky_dome.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(sky_dome)
+
+
+func _create_snowfall() -> void:
+	snowfall = CPUParticles3D.new()
+	snowfall.name = "Snowfall"
+	snowfall.amount = 180
+	snowfall.lifetime = 3.6
+	snowfall.preprocess = 2.4
+	snowfall.local_coords = false
+	snowfall.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	snowfall.emission_box_extents = Vector3(7.0, 2.2, 7.0)
+	snowfall.direction = Vector3(0.1, -1.0, 0.0)
+	snowfall.spread = 18.0
+	snowfall.initial_velocity_min = 0.8
+	snowfall.initial_velocity_max = 1.6
+	snowfall.gravity = Vector3(0.0, -0.55, 0.0)
+	snowfall.scale_amount_min = 0.7
+	snowfall.scale_amount_max = 1.25
+	var mesh := SphereMesh.new()
+	mesh.radius = 0.09
+	mesh.height = 0.18
+	var material := StandardMaterial3D.new()
+	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	material.albedo_color = Color(1.0, 1.0, 1.0, 0.95)
+	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mesh.material = material
+	snowfall.mesh = mesh
+	add_child(snowfall)
+	snowfall.emitting = true
+
+
+func _create_menu_camera() -> void:
+	menu_camera = Camera3D.new()
+	menu_camera.name = "MenuCamera"
+	menu_camera.fov = 70.0
+	menu_camera.position = Vector3(0.0, 3.4, 12.5)
+	menu_camera.rotation_degrees = Vector3(-12.0, 0.0, 0.0)
+	add_child(menu_camera)
+	menu_camera.current = true
+
+
+func _follow_atmosphere() -> void:
+	var follow := Vector3(0.0, 8.0, 0.0)
+	if is_instance_valid(player) and player.get("camera") != null:
+		var camera: Camera3D = player.get("camera") as Camera3D
+		if camera != null:
+			follow = camera.global_position
+	elif menu_camera != null:
+		follow = menu_camera.global_position
+	if sky_dome != null:
+		sky_dome.global_position = follow
+	if snowfall != null:
+		var ahead := Vector3(0.0, 1.6, -4.5)
+		if is_instance_valid(player) and player.get("camera") != null:
+			var camera: Camera3D = player.get("camera") as Camera3D
+			if camera != null:
+				ahead = -camera.global_basis.z * 5.0 + Vector3.UP * 1.8
+		snowfall.global_position = follow + ahead
+
 
 func _create_arena() -> void:
 	_add_box(Vector3(0, -0.5, 0), Vector3(32, 1, 32), Color(0.88, 0.95, 1.0), true)
-	# Boundary walls
 	_add_box(Vector3(0, 1.0, -16), Vector3(32, 2, 0.5), Color(0.78, 0.9, 0.98), true)
 	_add_box(Vector3(0, 1.0, 16), Vector3(32, 2, 0.5), Color(0.78, 0.9, 0.98), true)
 	_add_box(Vector3(-16, 1.0, 0), Vector3(0.5, 2, 32), Color(0.78, 0.9, 0.98), true)
 	_add_box(Vector3(16, 1.0, 0), Vector3(0.5, 2, 32), Color(0.78, 0.9, 0.98), true)
 
-	# Simple cover blocks
 	for p in [Vector3(-5, 0.65, 1), Vector3(5, 0.65, -2), Vector3(0, 0.65, -6), Vector3(-8, 0.65, -7), Vector3(8, 0.65, 7)]:
 		_add_box(p, Vector3(2.4, 1.3, 1.5), Color(0.65, 0.84, 0.96), true)
 
-	# Stylized pine trees
 	for p in [Vector3(-11, 0, -10), Vector3(11, 0, -10), Vector3(-12, 0, 10), Vector3(12, 0, 10)]:
 		_create_tree(p)
+
 
 func _bake_navigation() -> void:
 	var region := NavigationRegion3D.new()
@@ -96,6 +213,7 @@ func _bake_navigation() -> void:
 	region.navigation_mesh = navmesh
 	add_child(region)
 	region.bake_navigation_mesh(false)
+
 
 func _add_box(pos: Vector3, size: Vector3, color: Color, solid: bool) -> void:
 	var body := StaticBody3D.new() if solid else Node3D.new()
@@ -116,6 +234,7 @@ func _add_box(pos: Vector3, size: Vector3, color: Color, solid: bool) -> void:
 		box.size = size
 		shape.shape = box
 		body.add_child(shape)
+
 
 func _create_tree(pos: Vector3) -> void:
 	var trunk := MeshInstance3D.new()
@@ -144,35 +263,141 @@ func _create_tree(pos: Vector3) -> void:
 		cone_node.position = pos + Vector3(0, 1.8 + i * 0.8, 0)
 		add_child(cone_node)
 
+
+func _on_mode_selected(selected: String) -> void:
+	if selected == "tdm":
+		start_tdm()
+	else:
+		start_waves()
+
+
+func _on_restart_requested() -> void:
+	if mode_name == "tdm":
+		start_tdm()
+	else:
+		start_waves()
+
+
+func return_to_menu() -> void:
+	_clear_match()
+	mode_name = "menu"
+	match_over = false
+	if hud:
+		hud.show_menu()
+	if menu_camera != null:
+		menu_camera.current = true
+
+
+func start_waves() -> void:
+	_clear_match()
+	mode_name = "waves"
+	match_over = false
+	score = 0
+	current_wave = 1
+	_spawn_player(Vector3(0, 1.2, 7), MatchRules.TEAM_BLUE)
+	hud.hide_menu()
+	hud.set_mode("waves")
+	hud.set_score(score)
+	_start_wave()
+
+
+func start_tdm() -> void:
+	_clear_match()
+	mode_name = "tdm"
+	match_over = false
+	blue_score = 0
+	red_score = 0
+	player_kills = 0
+	tdm_time_left = MatchRules.TDM_DURATION
+	kill_streak = 0
+	_spawn_player(BLUE_SPAWNS[0], MatchRules.TEAM_BLUE)
+	for i in range(3):
+		_spawn_tdm_bot(MatchRules.TEAM_BLUE, i, BLUE_SPAWNS[i + 1], BOT_TYPES[i % BOT_TYPES.size()])
+	for i in range(4):
+		_spawn_tdm_bot(MatchRules.TEAM_RED, i, RED_SPAWNS[i], BOT_TYPES[i % BOT_TYPES.size()])
+	hud.hide_menu()
+	hud.set_mode("tdm")
+	hud.set_player_kills(0)
+	_refresh_tdm_hud()
+
+
+func _spawn_player(spawn_at: Vector3, team: int) -> void:
+	player = PlayerScript.new()
+	player.name = "Player"
+	add_child(player)
+	player.position = spawn_at
+	player.set("team_id", team)
+	if player.has_method("set_spawn_position"):
+		player.call("set_spawn_position", spawn_at)
+	if menu_camera != null:
+		menu_camera.current = false
+	var player_camera: Camera3D = player.get("camera") as Camera3D
+	if player_camera != null:
+		player_camera.current = true
+	hud.throw_requested.connect(player.throw_snowball)
+	hud.quick_run_toggled.connect(Callable(player, "set_quick_run_enabled"))
+
+
+func _clear_match() -> void:
+	for node in get_tree().get_nodes_in_group("combatant"):
+		if is_instance_valid(node):
+			node.free()
+	player = null
+	for child in get_children():
+		if child.get_script() == load("res://scripts/snowball.gd"):
+			child.queue_free()
+	if hud:
+		if hud.throw_requested.get_connections().size() > 0:
+			for connection in hud.throw_requested.get_connections():
+				hud.throw_requested.disconnect(connection.callable)
+		if hud.quick_run_toggled.get_connections().size() > 0:
+			for connection in hud.quick_run_toggled.get_connections():
+				hud.quick_run_toggled.disconnect(connection.callable)
+
+
 func _start_wave() -> void:
 	bots_remaining = BOT_SPAWN_POSITIONS.size()
 	wave_transitioning = false
 	get_tree().call_group("hud", "set_wave", current_wave)
 	get_tree().call_group("hud", "set_status", "Волна %d: уничтожь всех ботов" % current_wave)
-
 	for i in range(BOT_SPAWN_POSITIONS.size()):
-		_spawn_bot(i)
+		_spawn_wave_bot(i)
 
 
-func _spawn_bot(slot_index: int) -> void:
+func _spawn_wave_bot(slot_index: int) -> void:
 	var bot = BotScript.new()
 	bot.name = "Bot_%d_Wave_%d" % [slot_index, current_wave]
 	bot.bot_color = BOT_COLORS[slot_index % BOT_COLORS.size()]
 	bot.bot_type = BOT_TYPES[slot_index % BOT_TYPES.size()]
-	bot.max_health = mini(3 + int((current_wave - 1) / 3), 6)
-	bot.move_speed = minf(2.5 + (current_wave - 1) * 0.12, 3.7)
-	bot.throw_interval = maxf(1.8 - (current_wave - 1) * 0.07, 1.1)
+	bot.team_id = MatchRules.TEAM_RED
+	bot.respawns = false
+	bot.move_speed = minf(3.4 + (current_wave - 1) * 0.08, 4.4)
+	bot.throw_interval = maxf(1.05 - (current_wave - 1) * 0.04, 0.7)
 	add_child(bot)
 	bot.global_position = BOT_SPAWN_POSITIONS[slot_index]
+	bot.set_spawn_position(BOT_SPAWN_POSITIONS[slot_index])
 	bot.target = player
 	bot.defeated.connect(_on_bot_defeated)
-	bot.hit_landed.connect(_on_bot_hit)
 
-func _on_bot_hit() -> void:
-	score += HIT_SCORE
-	get_tree().call_group("hud", "set_score", score)
+
+func _spawn_tdm_bot(team: int, slot_index: int, spawn_at: Vector3, archetype: String) -> void:
+	var bot = BotScript.new()
+	bot.name = "TdmBot_%d_%d" % [team, slot_index]
+	bot.team_id = team
+	bot.respawns = true
+	bot.bot_type = archetype
+	bot.bot_color = Color(0.12, 0.38, 0.86) if team == MatchRules.TEAM_BLUE else Color(0.82, 0.16, 0.18)
+	bot.move_speed = 3.8
+	bot.throw_interval = 0.8
+	add_child(bot)
+	bot.global_position = spawn_at
+	bot.set_spawn_position(spawn_at)
+	bot.target = player
+
 
 func _on_bot_defeated() -> void:
+	if mode_name != "waves":
+		return
 	score += KILL_SCORE
 	bots_remaining -= 1
 	get_tree().call_group("hud", "set_score", score)
@@ -180,11 +405,148 @@ func _on_bot_defeated() -> void:
 		_advance_wave()
 
 
+func register_knockout(victim: Node, killer: Node) -> void:
+	if match_over or victim == null:
+		return
+	var killer_team := -1
+	if killer != null and killer.has_method("get_team_id"):
+		killer_team = int(killer.call("get_team_id"))
+	var victim_team := int(victim.call("get_team_id")) if victim.has_method("get_team_id") else -1
+	if mode_name == "tdm":
+		if killer_team == MatchRules.TEAM_BLUE and victim_team == MatchRules.TEAM_RED:
+			blue_score += 1
+		elif killer_team == MatchRules.TEAM_RED and victim_team == MatchRules.TEAM_BLUE:
+			red_score += 1
+		if killer == player and victim_team == MatchRules.TEAM_RED:
+			player_kills += 1
+			_note_player_kill()
+		_refresh_tdm_hud()
+		var result := MatchRules.tdm_result(blue_score, red_score, tdm_time_left)
+		if not result.is_empty():
+			_finish_tdm(result)
+	elif mode_name == "waves" and killer == player and victim != player:
+		_note_player_kill()
+
+
+func _note_player_kill() -> void:
+	var now := Time.get_ticks_msec() / 1000.0
+	kill_streak = MatchRules.next_streak(kill_streak, now - last_kill_time)
+	last_kill_time = now
+	if hud:
+		hud.show_hit_banner(MatchRules.kill_banner(kill_streak))
+		if mode_name == "tdm":
+			hud.set_player_kills(player_kills)
+
+
+func _refresh_tdm_hud() -> void:
+	if hud:
+		hud.set_tdm_scoreboard(MatchRules.tdm_scoreboard(blue_score, red_score, tdm_time_left))
+		hud.set_player_kills(player_kills)
+
+
+func _finish_tdm(result: String) -> void:
+	if match_over:
+		return
+	match_over = true
+	var title := "НИЧЬЯ"
+	if result == "blue":
+		title = "ПОБЕДА СИНИХ"
+	elif result == "red":
+		title = "ПОБЕДА КРАСНЫХ"
+	if hud:
+		hud.show_end_screen(title, "Ваши нокауты: %d" % player_kills)
+
+
+func debug_end_timer() -> void:
+	tdm_time_left = 0.0
+
+
 func _advance_wave() -> void:
 	wave_transitioning = true
 	get_tree().call_group("hud", "set_status", "Волна пройдена! Следующая через 3...")
 	await get_tree().create_timer(WAVE_BREAK).timeout
-	if not is_inside_tree() or not is_instance_valid(player):
+	if not is_inside_tree() or mode_name != "waves" or not is_instance_valid(player):
 		return
 	current_wave += 1
 	_start_wave()
+
+
+func _apply_shot_director() -> void:
+	var shot := _read_shot_param()
+	if shot.is_empty():
+		return
+	call_deferred("_run_shot", shot)
+
+
+func _read_shot_param() -> String:
+	if OS.has_feature("web"):
+		var search := str(JavaScriptBridge.eval("window.location.search", true))
+		var marker := "shot="
+		var index := search.find(marker)
+		if index >= 0:
+			return search.substr(index + marker.length()).split("&")[0]
+	for arg in OS.get_cmdline_user_args():
+		if String(arg).begins_with("shot="):
+			return String(arg).substr(5)
+	return ""
+
+
+func _run_shot(shot: String) -> void:
+	match shot:
+		"menu":
+			return_to_menu()
+		"tdm", "sky", "snow":
+			start_tdm()
+		"reticle":
+			start_tdm()
+			await get_tree().create_timer(0.4).timeout
+			_stage_reticle()
+		"hit":
+			start_tdm()
+			await get_tree().create_timer(0.35).timeout
+			if is_instance_valid(player):
+				CombatFx.spawn_hit_burst(self, player.global_position + Vector3(0.0, 1.35, -1.8))
+				get_tree().create_timer(0.12).timeout.connect(func(): CombatFx.spawn_hit_burst(self, player.global_position + Vector3(0.0, 1.35, -1.8)))
+		"oneshot":
+			start_waves()
+			await get_tree().create_timer(0.3).timeout
+			_note_player_kill()
+		"ko":
+			start_waves()
+			await get_tree().process_frame
+			var bots := get_tree().get_nodes_in_group("damageable")
+			if not bots.is_empty() and is_instance_valid(player):
+				for bot in bots:
+					bot.set("throw_timer", 99.0)
+					bot.set("move_speed", 0.0)
+				bots[0].global_position = player.global_position + Vector3(0.15, 0.0, -2.6)
+				bots[0].call("take_hit", player.global_position, player)
+		"offscreen":
+			start_tdm()
+			await get_tree().create_timer(0.4).timeout
+			_stage_offscreen()
+		_:
+			pass
+
+
+func _stage_reticle() -> void:
+	if not is_instance_valid(player):
+		return
+	for node in get_tree().get_nodes_in_group("combatant"):
+		if node == player:
+			continue
+		if node.has_method("get_team_id") and int(node.call("get_team_id")) == MatchRules.TEAM_RED:
+			node.global_position = player.global_position + Vector3(0.0, 0.0, -4.0)
+			break
+	player.set("target_camera_yaw", 0.0)
+	player.set("target_camera_pitch", 0.0)
+
+
+func _stage_offscreen() -> void:
+	if not is_instance_valid(player):
+		return
+	for node in get_tree().get_nodes_in_group("combatant"):
+		if node.has_method("get_team_id") and int(node.call("get_team_id")) == MatchRules.TEAM_RED:
+			node.global_position = player.global_position + Vector3(8.0, 0.0, 6.0)
+			break
+	player.set("target_camera_yaw", 0.0)

@@ -2,14 +2,15 @@ extends CharacterBody3D
 
 const SnowballScript = preload("res://scripts/snowball.gd")
 const CharacterVisualScript = preload("res://scripts/character_visual.gd")
+const MatchRules = preload("res://scripts/match_rules.gd")
 
 const SPEED := 6.0
-const THROW_COOLDOWN := 0.65
+const THROW_COOLDOWN := MatchRules.THROW_COOLDOWN
 const ACCELERATION := 14.0
 const DECELERATION := 18.0
 const MOUSE_SENSITIVITY := 0.0025
 const TOUCH_SENSITIVITY := 0.0015
-const SNOWBALL_SPEED := 15.5
+const SNOWBALL_SPEED := 26.0
 const AIM_DISTANCE := 80.0
 const CAMERA_FOLLOW_SMOOTHING := 8.0
 const CAMERA_ROTATION_SMOOTHING := 10.0
@@ -19,8 +20,9 @@ const CAMERA_FOV := 70.0
 const CAMERA_COLLISION_RADIUS := 0.2
 const CAMERA_MIN_PITCH := -0.65
 const CAMERA_MAX_PITCH := 0.35
-const MAX_HEALTH := 5
 const MAX_CAMERA_DRAG_PIXELS := 60.0
+const AIM_ASSIST_SCREEN_RADIUS := 78.0
+const AIM_ASSIST_STRENGTH := 0.38
 const JOYSTICK_WALK_LIMIT := 0.42
 const JOYSTICK_RUN_THRESHOLD := 0.82
 const SPRINT_SPEED_MULTIPLIER := 1.34
@@ -36,11 +38,17 @@ var camera: Camera3D
 var camera_touch_id := -1
 var visual
 var throw_timer := 0.0
-var snowballs := 8
-var health := MAX_HEALTH
+var health := 1
+var knocked_out := false
+var invulnerable := false
+var team_id := MatchRules.TEAM_BLUE
+var spawn_position := Vector3(0, 1.2, 7)
 var target_camera_yaw := 0.0
 var target_camera_pitch := 0.0
 var damage_cooldown := 0.0
+var respawn_timer := 0.0
+var invuln_timer := 0.0
+var ko_elapsed := 0.0
 var throw_tween: Tween
 var player_collision: CollisionShape3D
 var player_capsule: CapsuleShape3D
@@ -71,10 +79,20 @@ var hurtbox_shape: CollisionShape3D
 var hurtbox_capsule: CapsuleShape3D
 
 
+func _exit_tree() -> void:
+	if is_instance_valid(camera_yaw_pivot):
+		camera_yaw_pivot.queue_free()
+		camera_yaw_pivot = null
+
+
 func _ready() -> void:
 	_build_character()
 	add_to_group("player")
-	get_tree().call_group("hud", "set_health", health, MAX_HEALTH)
+	add_to_group("combatant")
+	if spawn_position == Vector3.ZERO:
+		spawn_position = global_position
+	if visual != null and visual.has_method("set_team_marker"):
+		visual.call("set_team_marker", team_id)
 
 
 func _build_character() -> void:
@@ -138,8 +156,10 @@ func _physics_process(delta: float) -> void:
 	throw_timer = maxf(0.0, throw_timer - delta)
 	damage_cooldown = maxf(0.0, damage_cooldown - delta)
 	_tick_throw_release(delta)
+	_tick_respawn(delta)
+	_update_aim_assist_hud()
 
-	if health <= 0:
+	if knocked_out:
 		auto_run = false
 		velocity.x = move_toward(velocity.x, 0.0, DECELERATION * delta)
 		velocity.z = move_toward(velocity.z, 0.0, DECELERATION * delta)
@@ -147,7 +167,6 @@ func _physics_process(delta: float) -> void:
 			velocity.y -= gravity * delta
 		move_and_slide()
 		visual.call("set_airborne", not is_on_floor())
-		visual.call("set_player_locomotion", "Idle", 0.0, delta)
 		return
 
 	var hud = get_tree().get_first_node_in_group("hud")
@@ -235,7 +254,7 @@ func _get_camera_relative_direction(input_dir: Vector2) -> Vector3:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if health <= 0:
+	if knocked_out:
 		return
 	if event is InputEventMouseMotion:
 		if Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT):
@@ -268,36 +287,47 @@ func _apply_camera_drag(relative: Vector2, sensitivity: float) -> void:
 	target_camera_pitch = clampf(target_camera_pitch, CAMERA_MIN_PITCH, CAMERA_MAX_PITCH)
 
 
-func take_hit(source_position: Vector3 = Vector3.ZERO) -> void:
-	_apply_player_hit(source_position, false)
+func set_spawn_position(value: Vector3) -> void:
+	spawn_position = value
 
 
-func take_strong_hit(source_position: Vector3 = Vector3.ZERO) -> void:
-	_apply_player_hit(source_position, true)
+func get_team_id() -> int:
+	return team_id
 
 
-func _apply_player_hit(source_position: Vector3, strong_hit: bool) -> void:
-	if health <= 0 or damage_cooldown > 0.0:
+func is_knocked_out() -> bool:
+	return knocked_out
+
+
+func take_hit(source_position: Vector3 = Vector3.ZERO, killer: Node = null) -> void:
+	_apply_player_hit(source_position, killer)
+
+
+func take_strong_hit(source_position: Vector3 = Vector3.ZERO, killer: Node = null) -> void:
+	_apply_player_hit(source_position, killer)
+
+
+func _apply_player_hit(source_position: Vector3, killer: Node = null) -> void:
+	if knocked_out or invulnerable or damage_cooldown > 0.0:
 		return
-	health -= 1
+	health = 0
+	knocked_out = true
 	hit_count += 1
-	damage_cooldown = 0.55
+	ko_elapsed = 0.0
+	respawn_timer = MatchRules.PLAYER_RESPAWN
 	idle_sequence_active = false
-	get_tree().call_group("hud", "set_health", health, MAX_HEALTH)
-
-	if (
-		strong_hit
-		and health > 0
-		and is_on_floor()
-		and Vector2(velocity.x, velocity.z).length() < 0.12
-		and _hit_is_from_front(source_position)
-		and not bool(visual.call("is_animation_action_locked"))
-	):
-		_play_assigned_action("Standard React Large From Front")
-
-	if health <= 0:
-		auto_run = false
-		get_tree().call_group("hud", "set_status", "Ты выбыл! Перезапусти игру.")
+	auto_run = false
+	throw_release_pending = false
+	collision_layer = 0
+	collision_mask = 0
+	if hurtbox != null:
+		hurtbox.collision_layer = 0
+	if is_instance_valid(visual):
+		visual.call("play_ko")
+		visual.call("set_held_snowball_visible", false)
+	var scene := get_tree().current_scene
+	if scene != null and scene.has_method("register_knockout"):
+		scene.call("register_knockout", self, killer)
 
 
 func _hit_is_from_front(source_position: Vector3) -> bool:
@@ -457,7 +487,7 @@ func _update_idle_animation(delta: float, busy: bool) -> void:
 	idle_elapsed += delta
 	if bool(visual.call("is_animation_action_locked")):
 		return
-	if health < MAX_HEALTH and hit_count >= 3 and not idle_sad_played and idle_elapsed >= idle_sad_delay:
+	if hit_count >= 3 and not idle_sad_played and idle_elapsed >= idle_sad_delay:
 		idle_sad_played = _play_assigned_action("Sad Idle")
 		if idle_sad_played:
 			idle_default_clip = "Idle"
@@ -469,40 +499,32 @@ func _update_idle_animation(delta: float, busy: bool) -> void:
 			breathing_pending = false
 			run_duration = 0.0
 			return
-	if health == MAX_HEALTH and not idle_happy_played and idle_elapsed >= idle_happy_delay:
+	if not knocked_out and not idle_happy_played and idle_elapsed >= idle_happy_delay:
 		idle_happy_played = _play_assigned_action("Happy Idle")
 		if idle_happy_played:
 			idle_default_clip = "Idle"
 			return
-	if not idle_long_played and idle_elapsed >= idle_long_delay and (health < MAX_HEALTH or idle_happy_played):
+	if not idle_long_played and idle_elapsed >= idle_long_delay and (hit_count > 0 or idle_happy_played):
 		idle_long_played = _play_assigned_action("Idle")
 		idle_default_clip = "Idle"
 
 
 func throw_snowball() -> void:
-	if health <= 0 or throw_timer > 0.0 or snowballs <= 0:
+	if knocked_out or throw_timer > 0.0:
 		return
 
 	throw_timer = THROW_COOLDOWN
-	snowballs -= 1
 	_play_throw_animation()
+	if visual != null and visual.has_method("set_held_snowball_visible"):
+		visual.call("set_held_snowball_visible", false)
 	if visual != null and visual.has_method("begin_throw_aim"):
 		var aim_point := _get_throw_aim_point()
 		visual.call("begin_throw_aim", aim_point - global_position)
-	var hud = get_tree().get_first_node_in_group("hud")
-	if hud:
-		hud.set_ammo(snowballs)
 	if visual != null and visual.has_method("get_right_hand_global_position") and visual.get("rigged_model") != null:
 		throw_release_pending = true
 		throw_release_elapsed = 0.0
 	else:
 		_release_snowball()
-
-	await get_tree().create_timer(1.4).timeout
-	if is_instance_valid(self):
-		snowballs = mini(snowballs + 1, 8)
-		if is_instance_valid(hud):
-			hud.set_ammo(snowballs)
 
 
 func _tick_throw_release(delta: float) -> void:
@@ -512,9 +534,9 @@ func _tick_throw_release(delta: float) -> void:
 	var released := false
 	if visual != null and visual.has_method("is_throw_release_ready"):
 		released = bool(visual.call("is_throw_release_ready"))
-		if not released and throw_release_elapsed >= 0.85:
+		if not released and throw_release_elapsed >= 0.2:
 			released = true
-	elif throw_release_elapsed >= 0.28:
+	elif throw_release_elapsed >= 0.14:
 		released = true
 	if released:
 		throw_release_pending = false
@@ -533,7 +555,8 @@ func _get_throw_aim_point() -> Vector3:
 	if hurtbox != null:
 		ray_query.exclude.append(hurtbox.get_rid())
 	var hit := get_world_3d().direct_space_state.intersect_ray(ray_query)
-	return hit.get("position", ray_origin + ray_direction * AIM_DISTANCE)
+	var aim_point: Vector3 = hit.get("position", ray_origin + ray_direction * AIM_DISTANCE)
+	return _apply_aim_assist(aim_point, ray_origin, ray_direction)
 
 
 func _get_throw_spawn_position(aim_point: Vector3) -> Vector3:
@@ -576,6 +599,9 @@ func _release_snowball() -> void:
 		if hand != Vector3.INF:
 			ball.release_hand_position = hand
 	ball.velocity = launch_velocity
+	if visual != null and visual.has_method("set_held_snowball_visible"):
+		visual.call("set_held_snowball_visible", false)
+	get_tree().create_timer(0.16).timeout.connect(_restore_held_snowball)
 
 
 func _play_throw_animation() -> void:
@@ -591,3 +617,91 @@ func _play_throw_animation() -> void:
 	throw_tween.parallel().tween_property(visual, "rotation:x", -0.08, 0.07)
 	throw_tween.tween_property(visual, "scale", Vector3.ONE, 0.12)
 	throw_tween.parallel().tween_property(visual, "rotation:x", 0.0, 0.12)
+
+
+func _restore_held_snowball() -> void:
+	if knocked_out or not is_instance_valid(visual):
+		return
+	if visual.has_method("set_held_snowball_visible"):
+		visual.call("set_held_snowball_visible", true)
+
+
+func _tick_respawn(delta: float) -> void:
+	if invuln_timer > 0.0:
+		invuln_timer = maxf(0.0, invuln_timer - delta)
+		if invuln_timer <= 0.0:
+			invulnerable = false
+			if is_instance_valid(visual) and visual.has_method("set_invulnerable_blink"):
+				visual.call("set_invulnerable_blink", false)
+	if not knocked_out:
+		return
+	ko_elapsed += delta
+	if is_instance_valid(visual) and visual.has_method("set_ko_progress"):
+		var fade := 0.0 if ko_elapsed < 0.85 else clampf((ko_elapsed - 0.85) / maxf(MatchRules.KO_FADE - 0.85, 0.2), 0.0, 1.0)
+		visual.call("set_ko_progress", fade)
+	respawn_timer = maxf(0.0, respawn_timer - delta)
+	if respawn_timer <= 0.0:
+		_respawn()
+
+
+func _respawn() -> void:
+	knocked_out = false
+	health = 1
+	ko_elapsed = 0.0
+	global_position = spawn_position
+	velocity = Vector3.ZERO
+	collision_layer = 1
+	collision_mask = 1
+	if hurtbox != null:
+		hurtbox.collision_layer = HURTBOX_LAYER_BIT
+	invulnerable = true
+	invuln_timer = MatchRules.PLAYER_INVULN
+	if is_instance_valid(visual):
+		if visual.has_method("clear_ko"):
+			visual.call("clear_ko")
+		if visual.has_method("set_invulnerable_blink"):
+			visual.call("set_invulnerable_blink", true)
+		if visual.has_method("set_held_snowball_visible"):
+			visual.call("set_held_snowball_visible", true)
+		if visual.has_method("set_team_marker"):
+			visual.call("set_team_marker", team_id)
+
+
+func _apply_aim_assist(aim_point: Vector3, ray_origin: Vector3, ray_direction: Vector3) -> Vector3:
+	var target := _find_assist_target()
+	if target == null:
+		return aim_point
+	var chest := target.global_position + Vector3.UP * 1.15
+	return aim_point.lerp(chest, AIM_ASSIST_STRENGTH)
+
+
+func _find_assist_target() -> Node3D:
+	if camera == null:
+		return null
+	var screen_center := get_viewport().get_visible_rect().size * 0.5
+	var best: Node3D = null
+	var best_distance := AIM_ASSIST_SCREEN_RADIUS
+	for node in get_tree().get_nodes_in_group("combatant"):
+		if node == self or not (node is Node3D):
+			continue
+		if node.has_method("is_knocked_out") and bool(node.call("is_knocked_out")):
+			continue
+		if node.has_method("get_team_id") and int(node.call("get_team_id")) == team_id:
+			continue
+		var chest: Vector3 = (node as Node3D).global_position + Vector3.UP * 1.15
+		if camera.is_position_behind(chest):
+			continue
+		var screen := camera.unproject_position(chest)
+		var distance := screen.distance_to(screen_center)
+		if distance < best_distance:
+			best_distance = distance
+			best = node as Node3D
+	return best
+
+
+func _update_aim_assist_hud() -> void:
+	var hud = get_tree().get_first_node_in_group("hud")
+	if hud != null and hud.has_method("set_aim_locked"):
+		hud.call("set_aim_locked", _find_assist_target() != null)
+	if hud != null and hud.has_method("set_throw_cooldown"):
+		hud.call("set_throw_cooldown", throw_timer, THROW_COOLDOWN)

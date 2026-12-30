@@ -18,11 +18,18 @@ func _run_test() -> void:
 	if scene == null:
 		_fail("Main game scene did not become current after loading.")
 		return
+	if scene.has_method("start_waves"):
+		scene.call("start_waves")
+	var player: CharacterBody3D = null
+	var hud := scene.get_node_or_null("HUD") as CanvasLayer
+	for frame_index in range(60):
+		await process_frame
+		player = scene.get_node_or_null("Player") as CharacterBody3D
+		if player != null:
+			break
 	for enemy in get_nodes_in_group("damageable"):
 		enemy.queue_free()
 
-	var player := scene.get_node_or_null("Player") as CharacterBody3D
-	var hud := scene.get_node_or_null("HUD") as CanvasLayer
 	if player == null or hud == null:
 		_fail("Player or HUD is missing from the main scene.")
 		return
@@ -90,16 +97,29 @@ func _run_test() -> void:
 	var facing: Vector3 = -visual.global_basis.z
 	facing.y = 0.0
 	facing = facing.normalized()
-	player.call("take_strong_hit", player.global_position - facing * 2.0)
-	if String(visual.get("rigged_current_state")) == react_state:
-		_fail("A strong hit from behind incorrectly played the front reaction.")
+	player.call("take_strong_hit", player.global_position + facing * 2.0)
+	if not bool(player.get("knocked_out")):
+		_fail("A snowball hit did not knock the player out.")
 		return
+	if String(visual.get("rigged_current_state")) != react_state:
+		_fail("A knockout did not play the assigned fall reaction.")
+		return
+	for frame_index in range(180):
+		await physics_frame
+		if not bool(player.get("knocked_out")):
+			break
+	if bool(player.get("knocked_out")):
+		_fail("The player did not respawn after the knockout.")
+		return
+	player.set("invulnerable", false)
 	player.set("damage_cooldown", 0.0)
 	visual.call("cancel_animation_action")
-	player.set("velocity", Vector3.ZERO)
-	player.call("take_strong_hit", player.global_position + facing * 2.0)
-	if String(visual.get("rigged_current_state")) != react_state:
-		_fail("A strong hit from the front did not play its assigned reaction.")
+	for frame_index in range(120):
+		await physics_frame
+		if player.is_on_floor():
+			break
+	if not player.is_on_floor():
+		_fail("Player did not settle after respawning from a knockout.")
 		return
 	for frame_index in range(180):
 		if not bool(visual.call("is_animation_action_locked")):
@@ -231,10 +251,14 @@ func _run_test() -> void:
 		if player.is_on_floor():
 			break
 
-	var ammo_before_throw := int(player.get("snowballs"))
+	player.set("throw_timer", 0.0)
 	player.call("throw_snowball")
-	if int(player.get("snowballs")) != ammo_before_throw - 1:
-		_fail("Throwing a snowball did not consume one snowball.")
+	if float(player.get("throw_timer")) <= 0.0:
+		_fail("Throwing a snowball did not start the cooldown.")
+		return
+	player.call("throw_snowball")
+	if float(player.get("throw_timer")) <= 0.0:
+		_fail("A second throw ignored the cooldown.")
 		return
 	var spawned := false
 	for frame_index in range(50):
