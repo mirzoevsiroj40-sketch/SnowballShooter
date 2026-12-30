@@ -5,6 +5,8 @@ const BotScript = preload("res://scripts/bot.gd")
 const HudScript = preload("res://scripts/hud.gd")
 const MatchRules = preload("res://scripts/match_rules.gd")
 const CombatFx = preload("res://scripts/combat_fx.gd")
+const ArenaBuilder = preload("res://scripts/arena_builder.gd")
+const GameAudioScript = preload("res://scripts/game_audio.gd")
 
 var player: CharacterBody3D
 var hud: CanvasLayer
@@ -53,12 +55,17 @@ var sky_dome: MeshInstance3D
 var snowfall: CPUParticles3D
 var menu_camera: Camera3D
 var camera_follow_snow := true
+var menu_orbit_angle := 0.55
+var game_audio: Node
 
 
 func _ready() -> void:
 	_create_environment()
 	_create_arena()
 	_bake_navigation()
+	game_audio = GameAudioScript.new()
+	game_audio.name = "GameAudio"
+	add_child(game_audio)
 	hud = HudScript.new()
 	hud.name = "HUD"
 	add_child(hud)
@@ -70,6 +77,7 @@ func _ready() -> void:
 
 func _process(delta: float) -> void:
 	_follow_atmosphere()
+	_orbit_menu_camera(delta)
 	if mode_name != "tdm" or match_over:
 		return
 	tdm_time_left = maxf(0.0, tdm_time_left - delta)
@@ -86,21 +94,28 @@ func _create_environment() -> void:
 	env.background_color = SKY_COLOR
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color = Color(0.78, 0.88, 0.98)
-	env.ambient_light_energy = 0.92
+	env.ambient_light_energy = 0.72
 	env.adjustment_enabled = true
 	env.adjustment_saturation = 1.18
 	env.adjustment_contrast = 1.04
+	env.fog_enabled = true
+	env.fog_mode = Environment.FOG_MODE_DEPTH
+	env.fog_light_color = Color(0.70, 0.84, 0.95)
+	env.fog_depth_begin = 28.0
+	env.fog_depth_end = 72.0
+	env.fog_depth_curve = 0.85
+	env.fog_sky_affect = 0.35
 	world.environment = env
 	add_child(world)
 
 	var sun := DirectionalLight3D.new()
 	sun.rotation_degrees = Vector3(-52, -28, 0)
-	sun.light_energy = 1.35
+	sun.light_energy = 1.12
 	sun.light_color = Color(1.0, 0.98, 0.92)
 	sun.shadow_enabled = true
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
-	sun.directional_shadow_max_distance = 40.0
-	sun.shadow_blur = 0.15
+	sun.directional_shadow_max_distance = 28.0
+	sun.shadow_blur = 0.05
 	sun.shadow_bias = 0.03
 	sun.shadow_normal_bias = 0.8
 	add_child(sun)
@@ -159,11 +174,20 @@ func _create_snowfall() -> void:
 func _create_menu_camera() -> void:
 	menu_camera = Camera3D.new()
 	menu_camera.name = "MenuCamera"
-	menu_camera.fov = 70.0
-	menu_camera.position = Vector3(0.0, 3.4, 12.5)
-	menu_camera.rotation_degrees = Vector3(-12.0, 0.0, 0.0)
+	menu_camera.fov = 62.0
+	menu_camera.position = Vector3(0.0, 5.2, 13.5)
 	add_child(menu_camera)
 	menu_camera.current = true
+	_orbit_menu_camera(0.0)
+
+
+func _orbit_menu_camera(delta: float) -> void:
+	if menu_camera == null or mode_name != "menu":
+		return
+	menu_orbit_angle += delta * 0.12
+	var radius := 11.5
+	menu_camera.global_position = Vector3(sin(menu_orbit_angle) * radius, 8.6, cos(menu_orbit_angle) * radius)
+	menu_camera.look_at(Vector3(0.0, 0.6, 0.0), Vector3.UP)
 
 
 func _follow_atmosphere() -> void:
@@ -186,17 +210,7 @@ func _follow_atmosphere() -> void:
 
 
 func _create_arena() -> void:
-	_add_box(Vector3(0, -0.5, 0), Vector3(32, 1, 32), Color(0.88, 0.95, 1.0), true)
-	_add_box(Vector3(0, 1.0, -16), Vector3(32, 2, 0.5), Color(0.78, 0.9, 0.98), true)
-	_add_box(Vector3(0, 1.0, 16), Vector3(32, 2, 0.5), Color(0.78, 0.9, 0.98), true)
-	_add_box(Vector3(-16, 1.0, 0), Vector3(0.5, 2, 32), Color(0.78, 0.9, 0.98), true)
-	_add_box(Vector3(16, 1.0, 0), Vector3(0.5, 2, 32), Color(0.78, 0.9, 0.98), true)
-
-	for p in [Vector3(-5, 0.65, 1), Vector3(5, 0.65, -2), Vector3(0, 0.65, -6), Vector3(-8, 0.65, -7), Vector3(8, 0.65, 7)]:
-		_add_box(p, Vector3(2.4, 1.3, 1.5), Color(0.65, 0.84, 0.96), true)
-
-	for p in [Vector3(-11, 0, -10), Vector3(11, 0, -10), Vector3(-12, 0, 10), Vector3(12, 0, 10)]:
-		_create_tree(p)
+	ArenaBuilder.build(self)
 
 
 func _bake_navigation() -> void:
@@ -205,7 +219,7 @@ func _bake_navigation() -> void:
 	var navmesh := NavigationMesh.new()
 	navmesh.agent_radius = 0.5
 	navmesh.agent_height = 2.0
-	navmesh.agent_max_climb = 0.3
+	navmesh.agent_max_climb = 0.55
 	navmesh.cell_size = 0.25
 	navmesh.cell_height = 0.25
 	navmesh.geometry_parsed_geometry_type = NavigationMesh.PARSED_GEOMETRY_STATIC_COLLIDERS
@@ -283,6 +297,7 @@ func return_to_menu() -> void:
 	mode_name = "menu"
 	match_over = false
 	if hud:
+		hud.visible = true
 		hud.show_menu()
 	if menu_camera != null:
 		menu_camera.current = true
@@ -295,6 +310,7 @@ func start_waves() -> void:
 	score = 0
 	current_wave = 1
 	_spawn_player(Vector3(0, 1.2, 7), MatchRules.TEAM_BLUE)
+	hud.visible = true
 	hud.hide_menu()
 	hud.set_mode("waves")
 	hud.set_score(score)
@@ -315,6 +331,7 @@ func start_tdm() -> void:
 		_spawn_tdm_bot(MatchRules.TEAM_BLUE, i, BLUE_SPAWNS[i + 1], BOT_TYPES[i % BOT_TYPES.size()])
 	for i in range(4):
 		_spawn_tdm_bot(MatchRules.TEAM_RED, i, RED_SPAWNS[i], BOT_TYPES[i % BOT_TYPES.size()])
+	hud.visible = true
 	hud.hide_menu()
 	hud.set_mode("tdm")
 	hud.set_player_kills(0)
@@ -329,6 +346,9 @@ func _spawn_player(spawn_at: Vector3, team: int) -> void:
 	player.set("team_id", team)
 	if player.has_method("set_spawn_position"):
 		player.call("set_spawn_position", spawn_at)
+	var visual = player.get("visual")
+	if visual != null and visual.has_method("apply_team_look"):
+		visual.call("apply_team_look", team)
 	if menu_camera != null:
 		menu_camera.current = false
 	var player_camera: Camera3D = player.get("camera") as Camera3D
@@ -434,6 +454,8 @@ func _note_player_kill() -> void:
 	last_kill_time = now
 	if hud:
 		hud.show_hit_banner(MatchRules.kill_banner(kill_streak))
+		if kill_streak >= 2 and game_audio != null and game_audio.has_method("play_stinger"):
+			game_audio.call("play_stinger")
 		if mode_name == "tdm":
 			hud.set_player_kills(player_kills)
 
@@ -495,6 +517,38 @@ func _run_shot(shot: String) -> void:
 	match shot:
 		"menu":
 			return_to_menu()
+		"waves":
+			start_waves()
+		"map", "overview":
+			start_tdm()
+			if menu_camera != null:
+				menu_camera.current = false
+			if is_instance_valid(player) and player.get("camera") != null:
+				var play_camera: Camera3D = player.get("camera") as Camera3D
+				if play_camera != null:
+					play_camera.current = false
+			var overview := Camera3D.new()
+			overview.name = "OverviewCamera"
+			overview.fov = 58.0
+			add_child(overview)
+			overview.global_position = Vector3(14.5, 16.5, 16.5)
+			overview.look_at(Vector3(0.0, 0.4, 0.0), Vector3.UP)
+			overview.current = true
+			if hud != null:
+				hud.visible = false
+		"end":
+			start_tdm()
+			await get_tree().create_timer(0.25).timeout
+			blue_score = 12
+			red_score = 9
+			player_kills = 7
+			_finish_tdm("blue")
+		"hitmarker":
+			start_tdm()
+			await get_tree().create_timer(0.3).timeout
+			if hud != null and hud.has_method("show_hit_marker"):
+				hud.call("show_hit_marker")
+				hud.set("hit_marker_timer", 4.0)
 		"tdm", "sky", "snow":
 			start_tdm()
 		"reticle":

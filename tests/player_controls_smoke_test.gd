@@ -63,7 +63,7 @@ func _run_test() -> void:
 		_fail("HUD is missing БРОСОК or БЕГ: " + str(button_texts))
 		return
 	var throw_button := hud.get("throw_button") as Button
-	if throw_button == null or throw_button.size.x < 160.0 or throw_button.size.y < 96.0:
+	if throw_button == null or throw_button.size.x < 88.0 or throw_button.size.y < 88.0:
 		_fail("Throw button was not enlarged after the action buttons were removed.")
 		return
 
@@ -298,6 +298,9 @@ func _run_test() -> void:
 	print("PLAYER_AUTOMATIC_DROPS_OK")
 	print("PLAYER_THROW_MECHANIC_OK")
 	print("PLAYER_JUMP_VARIANTS_OK")
+	if current_scene != null:
+		current_scene.free()
+	await create_timer(0.35).timeout
 	quit(0)
 
 

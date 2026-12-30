@@ -111,6 +111,13 @@ var held_snowball_visible := true
 var invuln_blink := false
 var blink_time := 0.0
 var ko_locked := false
+var team_look_id := -1
+var jacket_shader_material: ShaderMaterial
+var rim_shader_materials: Array[ShaderMaterial] = []
+const TEAM_JACKET_SHADER := preload("res://assets/ui/team_jacket.gdshader")
+const CHARACTER_RIM_SHADER := preload("res://assets/ui/character_rim.gdshader")
+const CHARACTER_OUTLINE_SHADER := preload("res://assets/ui/character_outline.gdshader")
+const HELD_SNOWBALL_RADIUS := 0.075
 
 
 func configure(jacket_color: Color, pants_color: Color, character_role: String = "standard") -> void:
@@ -260,6 +267,7 @@ func _try_load_rigged_model() -> void:
 		return
 
 	_apply_rigged_material_tint()
+	_apply_character_look_shaders()
 	_hide_procedural_meshes(self, rigged_model)
 	_enable_character_shadows()
 	_ensure_blob_shadow()
@@ -785,6 +793,30 @@ func get_right_hand_global_position() -> Vector3:
 		var index_position := rigged_target_skeleton.global_transform * rigged_target_skeleton.get_bone_global_pose(index_bone).origin
 		return hand_position.lerp(index_position, 0.45)
 	return hand_position
+
+
+func get_right_palm_global_position() -> Vector3:
+	if rigged_target_skeleton == null or not rigged_target_skeleton.is_inside_tree():
+		return Vector3.INF
+	_apply_throw_aim_modifier()
+	rigged_target_skeleton.force_update_all_bone_transforms()
+	var hand_index := _find_named_bone(RIGHT_HAND_BONES)
+	if hand_index < 0:
+		return Vector3.INF
+	var skeleton_xform := rigged_target_skeleton.global_transform
+	var hand_pose := rigged_target_skeleton.get_bone_global_pose(hand_index)
+	var palm_local := hand_pose.origin
+	var index_bone := _find_named_bone(RIGHT_HAND_INDEX_BONES)
+	if index_bone >= 0:
+		var index_origin := rigged_target_skeleton.get_bone_global_pose(index_bone).origin
+		palm_local = hand_pose.origin.lerp(index_origin, 0.78)
+	# Mixamo bones live in centimetres under a 0.01 armature. Push the ball
+	# into the palm and slightly off the glove so the full sphere reads.
+	var finger_dir := (palm_local - hand_pose.origin)
+	if finger_dir.length() > 0.01:
+		palm_local += finger_dir.normalized() * 2.4
+	palm_local += hand_pose.basis.z.normalized() * 2.2
+	return skeleton_xform * palm_local
 
 func _find_named_bone(candidates: Array) -> int:
 	if rigged_target_skeleton == null:
@@ -1318,6 +1350,8 @@ func clear_ko() -> void:
 	_refresh_rigged_material_tint(Color.WHITE)
 	if is_instance_valid(jacket_material):
 		jacket_material.albedo_color = jacket_base_color
+	if team_look_id >= 0:
+		apply_team_look(team_look_id)
 
 
 func play_defeat() -> void:
@@ -1482,6 +1516,9 @@ func _enable_character_shadows() -> void:
 		var mesh_instance := node as MeshInstance3D
 		if mesh_instance == null or mesh_instance.name == "BlobShadow":
 			continue
+		if mesh_instance.name == "HeldSnowball":
+			mesh_instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			continue
 		mesh_instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 		mesh_instance.extra_cull_margin = maxf(mesh_instance.extra_cull_margin, 0.4)
 
@@ -1520,6 +1557,8 @@ func _apply_rigged_material_tint() -> void:
 		var mesh_instance := node as MeshInstance3D
 		if mesh_instance.mesh == null:
 			continue
+		if String(mesh_instance.name) == "Jacket":
+			continue
 		for surface_index in mesh_instance.mesh.get_surface_count():
 			var source_material := mesh_instance.get_active_material(surface_index)
 			if not source_material is StandardMaterial3D:
@@ -1529,6 +1568,44 @@ func _apply_rigged_material_tint() -> void:
 			rigged_material_instances.append(tinted_material)
 			rigged_material_base_colors.append(tinted_material.albedo_color)
 	_refresh_rigged_material_tint(Color.WHITE)
+
+
+func _apply_character_look_shaders() -> void:
+	if rigged_model == null:
+		return
+	rim_shader_materials.clear()
+	var outline := ShaderMaterial.new()
+	outline.shader = CHARACTER_OUTLINE_SHADER
+	for node in rigged_model.find_children("*", "MeshInstance3D", true, false):
+		var mesh_instance := node as MeshInstance3D
+		if mesh_instance == null or mesh_instance.mesh == null:
+			continue
+		if String(mesh_instance.name) == "Jacket":
+			var source := mesh_instance.get_active_material(0) as StandardMaterial3D
+			if source == null:
+				source = mesh_instance.mesh.surface_get_material(0) as StandardMaterial3D
+			jacket_shader_material = ShaderMaterial.new()
+			jacket_shader_material.shader = TEAM_JACKET_SHADER
+			if source != null:
+				if source.albedo_texture != null:
+					jacket_shader_material.set_shader_parameter("albedo_tex", source.albedo_texture)
+				if source.normal_texture != null:
+					jacket_shader_material.set_shader_parameter("normal_tex", source.normal_texture)
+				if source.roughness_texture != null:
+					jacket_shader_material.set_shader_parameter("roughness_tex", source.roughness_texture)
+			mesh_instance.set_surface_override_material(0, jacket_shader_material)
+			mesh_instance.material_overlay = outline
+			continue
+		for surface_index in mesh_instance.mesh.get_surface_count():
+			var active := mesh_instance.get_active_material(surface_index)
+			if active is StandardMaterial3D:
+				var standard := active as StandardMaterial3D
+				standard.rim_enabled = true
+				standard.rim = 0.42
+				standard.rim_tint = 0.35
+		mesh_instance.material_overlay = outline
+	if team_look_id >= 0:
+		apply_team_look(team_look_id)
 
 
 func _refresh_rigged_material_tint(tint: Color) -> void:
@@ -1546,6 +1623,7 @@ func set_jacket_tint(tint: Color) -> void:
 
 
 func set_team_marker(team_id: int) -> void:
+	apply_team_look(team_id)
 	_ensure_team_marker()
 	if team_marker == null:
 		return
@@ -1558,7 +1636,23 @@ func set_team_marker(team_id: int) -> void:
 		material.albedo_color = Color(0.92, 0.18, 0.2)
 	else:
 		material.albedo_color = Color(0.95, 0.55, 0.16)
-	team_marker.visible = team_id >= 0
+	# Jacket tint now carries team color; the old floating marker read as a stray orb.
+	team_marker.visible = false
+
+
+func apply_team_look(team_id: int) -> void:
+	team_look_id = team_id
+	if jacket_shader_material == null:
+		_apply_character_look_shaders()
+	if jacket_shader_material == null:
+		return
+	var team_color := Color(0.16, 0.42, 0.92)
+	if team_id == 1:
+		team_color = Color(0.86, 0.16, 0.20)
+	elif team_id < 0:
+		team_color = Color(0.20, 0.38, 0.72)
+	jacket_shader_material.set_shader_parameter("team_color", team_color)
+	jacket_shader_material.set_shader_parameter("team_amount", 1.0)
 
 
 func set_held_snowball_visible(visible_now: bool) -> void:
@@ -1587,14 +1681,19 @@ func _ensure_held_snowball() -> void:
 	held_snowball = MeshInstance3D.new()
 	held_snowball.name = "HeldSnowball"
 	var mesh := SphereMesh.new()
-	mesh.radius = 0.13
-	mesh.height = 0.26
+	mesh.radius = HELD_SNOWBALL_RADIUS
+	mesh.height = HELD_SNOWBALL_RADIUS * 2.0
+	mesh.radial_segments = 12
+	mesh.rings = 8
 	held_snowball.mesh = mesh
 	var material := StandardMaterial3D.new()
 	material.albedo_color = Color(0.98, 0.99, 1.0)
-	material.roughness = 0.55
+	material.roughness = 0.38
+	material.emission_enabled = true
+	material.emission = Color(0.92, 0.96, 1.0)
+	material.emission_energy_multiplier = 0.18
 	held_snowball.material_override = material
-	held_snowball.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	held_snowball.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(held_snowball)
 	_update_held_snowball()
 
@@ -1628,7 +1727,12 @@ func _update_held_snowball() -> void:
 	if hand == Vector3.INF:
 		held_snowball.position = Vector3(0.28, 1.15, -0.22)
 		return
-	held_snowball.global_position = hand
+	var away := hand - global_position
+	away.y = 0.0
+	if away.length() < 0.04:
+		away = global_basis.x
+	# Sit the ball outside the glove so the over-shoulder camera sees a full sphere.
+	held_snowball.global_position = hand + away.normalized() * 0.11 + Vector3.UP * 0.035
 
 
 func _update_invuln_blink(delta: float) -> void:
@@ -1647,6 +1751,10 @@ func _set_rigged_alpha(alpha: float) -> void:
 		else:
 			material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 			material.albedo_color.a = alpha
+	if jacket_shader_material != null:
+		jacket_shader_material.set_shader_parameter("fade", alpha)
+	for rim_material in rim_shader_materials:
+		rim_material.set_shader_parameter("fade", alpha)
 	if is_instance_valid(jacket_material):
 		jacket_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA if alpha < 0.99 else BaseMaterial3D.TRANSPARENCY_DISABLED
 		jacket_material.albedo_color.a = alpha

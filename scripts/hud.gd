@@ -6,46 +6,69 @@ signal mode_selected(mode_name: String)
 signal restart_requested
 signal menu_requested
 
+const UiKit = preload("res://scripts/ui_kit.gd")
 const FONT_PATH := "res://assets/fonts/Nunito-ExtraBold.ttf"
 const SKULL_PATH := "res://assets/ui/skull.svg"
+const SNOWBALL_ICON := "res://assets/ui/icon_snowball.svg"
+const RUN_ICON := "res://assets/ui/icon_run.svg"
+const MENU_ICON := "res://assets/ui/icon_menu.svg"
+const HIT_SHADER := preload("res://assets/ui/hit_text.gdshader")
+const COOLDOWN_SHADER := preload("res://assets/ui/cooldown_fill.gdshader")
+const SETTINGS_PATH := "user://snowball_shooter_settings.cfg"
 
 var move_vector := Vector2.ZERO
 var status_label: Label
 var score_label: Label
 var wave_label: Label
 var tdm_score_label: Label
+var tdm_blue_label: Label
+var tdm_timer_label: Label
+var tdm_red_label: Label
+var tdm_panel: Control
 var kill_label: Label
 var kill_icon: TextureRect
+var kill_row: Control
 var active_touch := -1
-var joystick_radius := 72.0
+var joystick_radius := 68.0
 var joystick_center := Vector2.ZERO
+var joystick_home := Vector2.ZERO
 var joystick_base: Panel
 var joystick_knob: Panel
 var crosshair_root: Control
 var reticle_ring: Panel
 var reticle_dot: Panel
+var hit_marker: Control
 var bracket_nodes: Array[ColorRect] = []
 var camera_sensitivity_multiplier := 1.5
 var sensitivity_slider: HSlider
 var sensitivity_value_label: Label
+var sound_slider: HSlider
+var sound_value_label: Label
 var quick_run_button: Button
 var throw_button: Button
+var throw_cooldown_overlay: ColorRect
 var ui_action_buttons: Array[Control] = []
 var settings_panel: Panel
 var menu_panel: Control
 var end_panel: Control
+var end_card: Panel
 var end_title: Label
 var end_detail: Label
 var banner_label: Label
+var banner_root: Control
 var banner_tween: Tween
+var flash_rect: ColorRect
 var hud_font: Font
 var root_control: Control
+var safe_margin: MarginContainer
 var match_hud_visible := false
 var aim_locked := false
 var throw_cooldown_ratio := 0.0
 var offscreen_dots: Array[ColorRect] = []
 var mode_name := "menu"
-const SETTINGS_PATH := "user://snowball_shooter_settings.cfg"
+var hit_marker_timer := 0.0
+var hint_label: Label
+var menu_button: Button
 
 
 func _ready() -> void:
@@ -57,52 +80,24 @@ func _ready() -> void:
 	root_control.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(root_control)
 
-	status_label = _make_label("SNOWBALL SHOOTER", 26)
-	status_label.position = Vector2(20, 18)
+	safe_margin = MarginContainer.new()
+	safe_margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	safe_margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root_control.add_child(safe_margin)
+
+	status_label = _make_label("SNOWBALL SHOOTER", 20)
+	status_label.position = Vector2(16, 14)
+	status_label.size = Vector2(250, 28)
 	root_control.add_child(status_label)
 
-	score_label = _make_label("Очки: 0", 24)
-	score_label.position = Vector2(20, 52)
+	score_label = _make_label("Очки: 0", 20)
+	score_label.position = Vector2(16, 44)
+	score_label.size = Vector2(220, 28)
 	root_control.add_child(score_label)
 
 	wave_label = null
-
-	var tdm_panel := Panel.new()
-	tdm_panel.name = "TdmScoreboard"
-	tdm_panel.set_anchors_preset(Control.PRESET_CENTER_TOP)
-	tdm_panel.position = Vector2(-210, 14)
-	tdm_panel.size = Vector2(420, 44)
-	tdm_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var tdm_style := StyleBoxFlat.new()
-	tdm_style.bg_color = Color(0.05, 0.08, 0.12, 0.62)
-	tdm_style.set_corner_radius_all(10)
-	tdm_panel.add_theme_stylebox_override("panel", tdm_style)
-	tdm_panel.visible = false
-	root_control.add_child(tdm_panel)
-	tdm_score_label = _make_label("", 22)
-	tdm_score_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	tdm_score_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	tdm_score_label.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	tdm_panel.add_child(tdm_score_label)
-
-	kill_icon = TextureRect.new()
-	kill_icon.texture = load(SKULL_PATH) as Texture2D
-	kill_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	kill_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	kill_icon.size = Vector2(28, 28)
-	kill_icon.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
-	kill_icon.position = Vector2(-52, -78)
-	kill_icon.visible = false
-	kill_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	root_control.add_child(kill_icon)
-
-	kill_label = _make_label("0", 26)
-	kill_label.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
-	kill_label.position = Vector2(-16, -78)
-	kill_label.size = Vector2(70, 32)
-	kill_label.visible = false
-	root_control.add_child(kill_label)
-
+	_create_tdm_scoreboard(root_control)
+	_create_kill_row(root_control)
 	_create_joystick(root_control)
 	_create_crosshair(root_control)
 	_load_settings()
@@ -110,50 +105,55 @@ func _ready() -> void:
 	_create_banner(root_control)
 	_create_menu(root_control)
 	_create_end_screen(root_control)
+	_create_flash(root_control)
 
-	quick_run_button = _make_button(
-		"БЕГ",
-		Vector2(18, -168),
-		Vector2(156, 64),
-		Control.PRESET_BOTTOM_LEFT
-	)
+	quick_run_button = _make_icon_button("БЕГ", RUN_ICON, Vector2(18, -248), Vector2(92, 78), Color(0.18, 0.46, 0.78), Control.PRESET_BOTTOM_LEFT)
 	quick_run_button.toggle_mode = true
 	quick_run_button.toggled.connect(_on_quick_run_toggled)
 	root_control.add_child(quick_run_button)
 	ui_action_buttons.append(quick_run_button)
 
-	throw_button = _make_button("БРОСОК", Vector2(-196, -148), Vector2(176, 112))
-	throw_button.add_theme_font_size_override("font_size", 28)
-	throw_button.button_down.connect(func(): throw_requested.emit())
-	root_control.add_child(throw_button)
-	ui_action_buttons.append(throw_button)
+	_create_throw_button(root_control)
 
-	var hint := _make_label("Слева — движение | Справа — камера", 14)
-	hint.position = Vector2(20, -34)
-	hint.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
-	root_control.add_child(hint)
+	hint_label = _make_label("Слева — движение | Справа — камера", 16)
+	hint_label.position = Vector2(16, -28)
+	hint_label.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	hint_label.visible = false
+	root_control.add_child(hint_label)
 
+	get_viewport().size_changed.connect(_on_viewport_resized)
+	_on_viewport_resized()
+	_apply_safe_area()
 	set_match_hud_visible(false)
 	show_menu()
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 	_update_offscreen_indicators()
-	if throw_button != null:
-		var ready := throw_cooldown_ratio <= 0.02
-		throw_button.modulate = Color(1, 1, 1, 1) if ready else Color(0.75, 0.82, 0.9, 0.72)
+	_place_idle_joystick()
+	if hit_marker_timer > 0.0:
+		hit_marker_timer = maxf(0.0, hit_marker_timer - delta)
+		if hit_marker != null:
+			hit_marker.visible = hit_marker_timer > 0.0 and match_hud_visible
+			hit_marker.modulate.a = clampf(hit_marker_timer / 0.18, 0.0, 1.0)
+	if throw_cooldown_overlay != null:
+		var mat := throw_cooldown_overlay.material as ShaderMaterial
+		if mat != null:
+			mat.set_shader_parameter("remaining", throw_cooldown_ratio)
+
+
+func _place_anchored(control: Control, preset: int, offset: Vector2, size_value: Vector2) -> void:
+	control.set_anchors_preset(preset)
+	control.offset_left = offset.x
+	control.offset_top = offset.y
+	control.offset_right = offset.x + size_value.x
+	control.offset_bottom = offset.y + size_value.y
 
 
 func _make_label(text_value: String, font_size: int) -> Label:
 	var label := Label.new()
 	label.text = text_value
-	label.add_theme_font_size_override("font_size", font_size)
-	if hud_font != null:
-		label.add_theme_font_override("font", hud_font)
-	label.add_theme_color_override("font_color", Color(0.96, 0.99, 1.0))
-	label.add_theme_color_override("font_outline_color", Color(0.08, 0.16, 0.24, 0.9))
-	label.add_theme_constant_override("outline_size", 6)
-	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	UiKit.apply_label(label, font_size)
 	return label
 
 
@@ -169,38 +169,114 @@ func _load_settings() -> void:
 
 func _save_settings() -> void:
 	var config := ConfigFile.new()
+	config.load(SETTINGS_PATH)
 	config.set_value("controls", "camera_sensitivity", camera_sensitivity_multiplier)
 	config.save(SETTINGS_PATH)
 
 
+func _create_tdm_scoreboard(root: Control) -> void:
+	tdm_panel = Control.new()
+	tdm_panel.name = "TdmScoreboard"
+	_place_anchored(tdm_panel, Control.PRESET_CENTER_TOP, Vector2(-148, 78), Vector2(296, 48))
+	tdm_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tdm_panel.visible = false
+	root.add_child(tdm_panel)
+
+	var blue := Panel.new()
+	blue.position = Vector2(0, 2)
+	blue.size = Vector2(104, 44)
+	blue.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	blue.add_theme_stylebox_override("panel", UiKit.pill_style(Color(0.14, 0.40, 0.86, 0.94)))
+	tdm_panel.add_child(blue)
+	tdm_blue_label = _make_label("СИНИЕ 0", 18)
+	tdm_blue_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	tdm_blue_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	tdm_blue_label.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	blue.add_child(tdm_blue_label)
+
+	var timer_pill := Panel.new()
+	timer_pill.position = Vector2(108, 4)
+	timer_pill.size = Vector2(80, 40)
+	timer_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	timer_pill.add_theme_stylebox_override("panel", UiKit.pill_style(Color(0.97, 0.99, 1.0, 0.95)))
+	tdm_panel.add_child(timer_pill)
+	tdm_timer_label = _make_label("5:00", 20)
+	tdm_timer_label.add_theme_color_override("font_color", Color(0.10, 0.18, 0.30))
+	tdm_timer_label.add_theme_color_override("font_outline_color", Color(1, 1, 1, 0.0))
+	tdm_timer_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	tdm_timer_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	tdm_timer_label.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	timer_pill.add_child(tdm_timer_label)
+
+	var red := Panel.new()
+	red.position = Vector2(192, 2)
+	red.size = Vector2(104, 44)
+	red.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	red.add_theme_stylebox_override("panel", UiKit.pill_style(Color(0.82, 0.18, 0.22, 0.94)))
+	tdm_panel.add_child(red)
+	tdm_red_label = _make_label("0 КРАСНЫЕ", 18)
+	tdm_red_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	tdm_red_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	tdm_red_label.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	red.add_child(tdm_red_label)
+
+	# Hidden combined label kept for existing tests and debug reads.
+	tdm_score_label = _make_label("", 18)
+	tdm_score_label.visible = false
+	tdm_panel.add_child(tdm_score_label)
+
+
+func _create_kill_row(root: Control) -> void:
+	kill_row = Control.new()
+	_place_anchored(kill_row, Control.PRESET_CENTER_BOTTOM, Vector2(-54, -86), Vector2(108, 40))
+	kill_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	kill_row.visible = false
+	root.add_child(kill_row)
+
+	kill_icon = TextureRect.new()
+	kill_icon.texture = load(SKULL_PATH) as Texture2D
+	kill_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	kill_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	kill_icon.position = Vector2(8, 4)
+	kill_icon.size = Vector2(32, 32)
+	kill_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	kill_row.add_child(kill_icon)
+
+	kill_label = _make_label("0", 26)
+	kill_label.position = Vector2(46, 4)
+	kill_label.size = Vector2(54, 32)
+	kill_row.add_child(kill_label)
+
+
 func _create_settings_ui(root: Control) -> void:
-	var settings_button := _make_button("МЕНЮ", Vector2(-108, 18), Vector2(90, 48))
-	settings_button.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	settings_button.add_theme_font_size_override("font_size", 20)
-	settings_button.pressed.connect(_toggle_settings)
-	root.add_child(settings_button)
-	ui_action_buttons.append(settings_button)
+	menu_button = _make_icon_button("", MENU_ICON, Vector2(-86, 12), Vector2(70, 64), Color(0.16, 0.34, 0.58), Control.PRESET_TOP_RIGHT)
+	menu_button.pressed.connect(_toggle_settings)
+	root.add_child(menu_button)
+	ui_action_buttons.append(menu_button)
 
 	settings_panel = Panel.new()
-	settings_panel.position = Vector2(-300, 76)
-	settings_panel.size = Vector2(280, 168)
-	settings_panel.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	_place_anchored(settings_panel, Control.PRESET_TOP_RIGHT, Vector2(-292, 84), Vector2(276, 248))
 	settings_panel.visible = false
+	settings_panel.add_theme_stylebox_override("panel", UiKit.icy_button_style(Color(0.12, 0.28, 0.48, 0.94)))
 	root.add_child(settings_panel)
 
-	var panel_title := _make_label("Чувствительность камеры", 16)
-	panel_title.position = Vector2(12, 8)
+	var panel_title := _make_label("Настройки", 20)
+	panel_title.position = Vector2(16, 10)
 	settings_panel.add_child(panel_title)
 
-	sensitivity_value_label = _make_label("", 15)
-	sensitivity_value_label.position = Vector2(220, 8)
-	sensitivity_value_label.size = Vector2(50, 24)
+	var sens_title := _make_label("Камера", 18)
+	sens_title.position = Vector2(16, 44)
+	settings_panel.add_child(sens_title)
+
+	sensitivity_value_label = _make_label("", 18)
+	sensitivity_value_label.position = Vector2(200, 44)
+	sensitivity_value_label.size = Vector2(60, 24)
 	sensitivity_value_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	settings_panel.add_child(sensitivity_value_label)
 
 	sensitivity_slider = HSlider.new()
-	sensitivity_slider.position = Vector2(12, 48)
-	sensitivity_slider.size = Vector2(252, 28)
+	sensitivity_slider.position = Vector2(16, 72)
+	sensitivity_slider.size = Vector2(244, 28)
 	sensitivity_slider.min_value = 0.5
 	sensitivity_slider.max_value = 3.0
 	sensitivity_slider.step = 0.1
@@ -209,9 +285,30 @@ func _create_settings_ui(root: Control) -> void:
 	settings_panel.add_child(sensitivity_slider)
 	_update_sensitivity_label()
 
-	var menu_button := _make_button("В меню", Vector2(12, 96), Vector2(252, 48), Control.PRESET_TOP_LEFT)
-	menu_button.pressed.connect(func(): menu_requested.emit())
-	settings_panel.add_child(menu_button)
+	var sound_title := _make_label("Звук", 18)
+	sound_title.position = Vector2(16, 108)
+	settings_panel.add_child(sound_title)
+
+	sound_value_label = _make_label("", 18)
+	sound_value_label.position = Vector2(200, 108)
+	sound_value_label.size = Vector2(60, 24)
+	sound_value_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	settings_panel.add_child(sound_value_label)
+
+	sound_slider = HSlider.new()
+	sound_slider.position = Vector2(16, 136)
+	sound_slider.size = Vector2(244, 28)
+	sound_slider.min_value = 0.0
+	sound_slider.max_value = 1.0
+	sound_slider.step = 0.05
+	sound_slider.value = 0.85
+	sound_slider.value_changed.connect(_on_sound_changed)
+	settings_panel.add_child(sound_slider)
+	_update_sound_label()
+
+	var back := _make_button("В меню", Vector2(16, 180), Vector2(244, 52), Color(0.18, 0.42, 0.72), Control.PRESET_TOP_LEFT)
+	back.pressed.connect(func(): menu_requested.emit())
+	settings_panel.add_child(back)
 
 
 func _create_menu(root: Control) -> void:
@@ -221,26 +318,43 @@ func _create_menu(root: Control) -> void:
 	root.add_child(menu_panel)
 
 	var dim := ColorRect.new()
-	dim.color = Color(0.05, 0.12, 0.2, 0.42)
+	dim.color = Color(0.05, 0.12, 0.22, 0.28)
 	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	menu_panel.add_child(dim)
 
-	var title := _make_label("SNOWBALL SHOOTER", 36)
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.set_anchors_preset(Control.PRESET_CENTER)
-	title.position = Vector2(-220, -150)
-	title.size = Vector2(440, 50)
-	menu_panel.add_child(title)
+	var logo := _make_label("SNOWBALL\nSHOOTER", 40)
+	logo.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	logo.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	logo.add_theme_color_override("font_color", Color(0.86, 0.95, 1.0))
+	logo.add_theme_color_override("font_outline_color", Color(0.05, 0.16, 0.36, 1.0))
+	logo.add_theme_constant_override("outline_size", 14)
+	_place_anchored(logo, Control.PRESET_CENTER_TOP, Vector2(-170, 64), Vector2(340, 108))
+	menu_panel.add_child(logo)
 
-	var waves := _make_button("Волны", Vector2(-140, -40), Vector2(280, 64), Control.PRESET_CENTER)
+	var subtitle := _make_label("Зимняя аркада", 18)
+	subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_place_anchored(subtitle, Control.PRESET_CENTER_TOP, Vector2(-140, 176), Vector2(280, 28))
+	menu_panel.add_child(subtitle)
+
+	var waves := _make_button("Волны", Vector2(-150, -20), Vector2(300, 78), Color(0.16, 0.46, 0.82), Control.PRESET_CENTER)
 	waves.pressed.connect(func(): mode_selected.emit("waves"))
 	menu_panel.add_child(waves)
 	ui_action_buttons.append(waves)
 
-	var tdm := _make_button("Команда на команду", Vector2(-140, 40), Vector2(280, 64), Control.PRESET_CENTER)
+	var waves_desc := _make_label("Переживи волны ботов", 16)
+	waves_desc.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_place_anchored(waves_desc, Control.PRESET_CENTER, Vector2(-150, 62), Vector2(300, 24))
+	menu_panel.add_child(waves_desc)
+
+	var tdm := _make_button("Команда на команду", Vector2(-150, 100), Vector2(300, 78), Color(0.72, 0.22, 0.28), Control.PRESET_CENTER)
 	tdm.pressed.connect(func(): mode_selected.emit("tdm"))
 	menu_panel.add_child(tdm)
 	ui_action_buttons.append(tdm)
+
+	var tdm_desc := _make_label("Синие против красных, 25 KO", 16)
+	tdm_desc.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_place_anchored(tdm_desc, Control.PRESET_CENTER, Vector2(-150, 182), Vector2(300, 24))
+	menu_panel.add_child(tdm_desc)
 
 
 func _create_end_screen(root: Control) -> void:
@@ -251,51 +365,86 @@ func _create_end_screen(root: Control) -> void:
 	root.add_child(end_panel)
 
 	var dim := ColorRect.new()
-	dim.color = Color(0.04, 0.08, 0.14, 0.7)
+	dim.color = Color(0.04, 0.08, 0.14, 0.55)
 	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	end_panel.add_child(dim)
 
-	end_title = _make_label("ПОБЕДА", 40)
+	end_card = Panel.new()
+	_place_anchored(end_card, Control.PRESET_CENTER, Vector2(-160, -190), Vector2(320, 380))
+	end_card.add_theme_stylebox_override("panel", UiKit.icy_button_style(Color(0.10, 0.22, 0.40, 0.94)))
+	end_panel.add_child(end_card)
+
+	end_title = _make_hit_label("ПОБЕДА", 32)
 	end_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	end_title.set_anchors_preset(Control.PRESET_CENTER)
-	end_title.position = Vector2(-200, -120)
-	end_title.size = Vector2(400, 52)
-	end_panel.add_child(end_title)
+	end_title.position = Vector2(16, 28)
+	end_title.size = Vector2(288, 70)
+	end_card.add_child(end_title)
 
-	end_detail = _make_label("", 24)
+	end_detail = _make_label("", 20)
 	end_detail.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	end_detail.set_anchors_preset(Control.PRESET_CENTER)
-	end_detail.position = Vector2(-200, -60)
-	end_detail.size = Vector2(400, 36)
-	end_panel.add_child(end_detail)
+	end_detail.position = Vector2(16, 112)
+	end_detail.size = Vector2(288, 56)
+	end_card.add_child(end_detail)
 
-	var again := _make_button("Играть снова", Vector2(-140, 10), Vector2(280, 60), Control.PRESET_CENTER)
+	var again := _make_button("Играть снова", Vector2(24, 190), Vector2(272, 68), Color(0.16, 0.46, 0.82), Control.PRESET_TOP_LEFT)
 	again.pressed.connect(func(): restart_requested.emit())
-	end_panel.add_child(again)
+	end_card.add_child(again)
 	ui_action_buttons.append(again)
 
-	var menu := _make_button("Меню", Vector2(-140, 84), Vector2(280, 60), Control.PRESET_CENTER)
+	var menu := _make_button("Меню", Vector2(24, 274), Vector2(272, 68), Color(0.18, 0.34, 0.56), Control.PRESET_TOP_LEFT)
 	menu.pressed.connect(func(): menu_requested.emit())
-	end_panel.add_child(menu)
+	end_card.add_child(menu)
 	ui_action_buttons.append(menu)
 
 
 func _create_banner(root: Control) -> void:
-	banner_label = _make_label("", 54)
+	banner_root = Control.new()
+	_place_anchored(banner_root, Control.PRESET_CENTER, Vector2(-180, -130), Vector2(360, 120))
+	banner_root.pivot_offset = Vector2(180, 60)
+	banner_root.visible = false
+	banner_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(banner_root)
+
+	var banner_outline := _make_label("", 78)
+	banner_outline.name = "BannerOutline"
+	banner_outline.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	banner_outline.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	banner_outline.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	banner_outline.add_theme_color_override("font_color", Color(0.05, 0.14, 0.34, 1.0))
+	banner_outline.add_theme_color_override("font_outline_color", Color(0.04, 0.10, 0.26, 1.0))
+	banner_outline.add_theme_constant_override("outline_size", 18)
+	banner_root.add_child(banner_outline)
+
+	banner_label = _make_hit_label("", 78)
 	banner_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	banner_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	banner_label.set_anchors_preset(Control.PRESET_CENTER)
-	banner_label.position = Vector2(-220, -40)
-	banner_label.size = Vector2(440, 80)
-	banner_label.pivot_offset = Vector2(220, 40)
-	banner_label.visible = false
-	banner_label.add_theme_color_override("font_color", Color(0.9, 0.97, 1.0))
-	banner_label.add_theme_color_override("font_outline_color", Color(0.18, 0.48, 0.82))
-	banner_label.add_theme_constant_override("outline_size", 12)
-	banner_label.add_theme_color_override("font_shadow_color", Color(0.05, 0.12, 0.22, 0.85))
-	banner_label.add_theme_constant_override("shadow_offset_x", 0)
-	banner_label.add_theme_constant_override("shadow_offset_y", 4)
-	root.add_child(banner_label)
+	banner_label.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	banner_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	banner_label.add_theme_constant_override("outline_size", 0)
+	banner_root.add_child(banner_label)
+
+
+func _create_flash(root: Control) -> void:
+	flash_rect = ColorRect.new()
+	flash_rect.color = Color(0.86, 0.95, 1.0, 0.0)
+	flash_rect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	flash_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(flash_rect)
+
+
+func _make_hit_label(text_value: String, font_size: int) -> Label:
+	var label := Label.new()
+	label.text = text_value
+	UiKit.apply_label(label, font_size, Color(0.95, 0.99, 1.0))
+	label.add_theme_color_override("font_outline_color", Color(0.05, 0.14, 0.34, 1.0))
+	label.add_theme_constant_override("outline_size", 16)
+	label.add_theme_color_override("font_shadow_color", Color(0.04, 0.10, 0.22, 0.7))
+	label.add_theme_constant_override("shadow_offset_y", 5)
+	var material := ShaderMaterial.new()
+	material.shader = HIT_SHADER
+	material.set_shader_parameter("label_height", float(font_size) + 18.0)
+	label.material = material
+	return label
 
 
 func _toggle_settings() -> void:
@@ -308,16 +457,26 @@ func _on_sensitivity_changed(value: float) -> void:
 	_save_settings()
 
 
+func _on_sound_changed(value: float) -> void:
+	_update_sound_label()
+	var audio := get_tree().get_first_node_in_group("game_audio")
+	if audio != null and audio.has_method("set_sfx_volume"):
+		audio.call("set_sfx_volume", value)
+
+
 func _update_sensitivity_label() -> void:
 	if is_instance_valid(sensitivity_value_label):
 		sensitivity_value_label.text = "%.1fx" % camera_sensitivity_multiplier
 
 
+func _update_sound_label() -> void:
+	if is_instance_valid(sound_value_label) and sound_slider != null:
+		sound_value_label.text = "%d%%" % int(round(sound_slider.value * 100.0))
+
+
 func _create_crosshair(root: Control) -> void:
 	crosshair_root = Control.new()
-	crosshair_root.set_anchors_preset(Control.PRESET_CENTER)
-	crosshair_root.position = Vector2(-48, -48)
-	crosshair_root.size = Vector2(96, 96)
+	_place_anchored(crosshair_root, Control.PRESET_CENTER, Vector2(-48, -48), Vector2(96, 96))
 	crosshair_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(crosshair_root)
 
@@ -325,15 +484,23 @@ func _create_crosshair(root: Control) -> void:
 	reticle_ring.position = Vector2(28, 28)
 	reticle_ring.size = Vector2(40, 40)
 	reticle_ring.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	reticle_ring.add_theme_stylebox_override("panel", _circle_style(Color(1, 1, 1, 0.0), Color(1, 1, 1, 0.95), 3))
+	reticle_ring.add_theme_stylebox_override("panel", UiKit.circle_style(Color(1, 1, 1, 0.0), Color(1, 1, 1, 0.95), 3))
 	crosshair_root.add_child(reticle_ring)
 
 	reticle_dot = Panel.new()
 	reticle_dot.position = Vector2(44, 44)
 	reticle_dot.size = Vector2(8, 8)
 	reticle_dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	reticle_dot.add_theme_stylebox_override("panel", _circle_style(Color(1, 1, 1, 0.95), Color(1, 1, 1, 0.95), 1))
+	reticle_dot.add_theme_stylebox_override("panel", UiKit.circle_style(Color(1, 1, 1, 0.95), Color(1, 1, 1, 0.95), 1))
 	crosshair_root.add_child(reticle_dot)
+
+	hit_marker = Control.new()
+	hit_marker.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	hit_marker.visible = false
+	hit_marker.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	crosshair_root.add_child(hit_marker)
+	_add_hit_x(hit_marker, 28.0)
+	_add_hit_x(hit_marker, -28.0)
 
 	var offsets := [Vector2(6, 6), Vector2(70, 6), Vector2(6, 70), Vector2(70, 70)]
 	for offset in offsets:
@@ -355,6 +522,17 @@ func _create_crosshair(root: Control) -> void:
 		bracket_nodes.append(vertical)
 
 
+func _add_hit_x(parent: Control, angle: float) -> void:
+	var arm := ColorRect.new()
+	arm.color = Color(1.0, 0.95, 0.55, 0.98)
+	arm.size = Vector2(28, 4)
+	arm.position = Vector2(34, 46)
+	arm.pivot_offset = Vector2(14, 2)
+	arm.rotation_degrees = angle
+	arm.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	parent.add_child(arm)
+
+
 func get_aim_position() -> Vector2:
 	return get_viewport().get_visible_rect().size * 0.5
 
@@ -369,6 +547,13 @@ func set_throw_cooldown(remaining: float, duration: float) -> void:
 	throw_cooldown_ratio = 0.0 if duration <= 0.0 else clampf(remaining / duration, 0.0, 1.0)
 
 
+func show_hit_marker() -> void:
+	hit_marker_timer = 0.22
+	if hit_marker != null:
+		hit_marker.visible = match_hud_visible
+		hit_marker.modulate.a = 1.0
+
+
 func _create_joystick(root: Control) -> void:
 	joystick_base = Panel.new()
 	joystick_base.size = Vector2(joystick_radius * 2.0, joystick_radius * 2.0)
@@ -376,7 +561,7 @@ func _create_joystick(root: Control) -> void:
 	joystick_base.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	joystick_base.add_theme_stylebox_override(
 		"panel",
-		_circle_style(Color(0.12, 0.18, 0.23, 0.42), Color(0.75, 0.88, 0.96, 0.65), 3)
+		UiKit.circle_style(Color(0.82, 0.92, 0.98, 0.22), Color(0.95, 0.99, 1.0, 0.72), 4)
 	)
 	root.add_child(joystick_base)
 
@@ -385,34 +570,100 @@ func _create_joystick(root: Control) -> void:
 	joystick_knob.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	joystick_knob.add_theme_stylebox_override(
 		"panel",
-		_circle_style(Color(0.55, 0.82, 0.95, 0.88), Color(1, 1, 1, 0.9), 2)
+		UiKit.circle_style(Color(0.90, 0.96, 1.0, 0.78), Color(1, 1, 1, 0.92), 3)
 	)
 	joystick_base.add_child(joystick_knob)
+	_reset_joystick_knob()
 
 
-func _circle_style(fill: Color, outline: Color, border_width: int) -> StyleBoxFlat:
-	var style := StyleBoxFlat.new()
-	style.bg_color = fill
-	style.border_color = outline
-	style.set_border_width_all(border_width)
-	style.set_corner_radius_all(100)
-	return style
+func _create_throw_button(root: Control) -> void:
+	throw_button = Button.new()
+	throw_button.text = "БРОСОК"
+	_place_anchored(throw_button, Control.PRESET_BOTTOM_RIGHT, Vector2(-128, -136), Vector2(112, 112))
+	throw_button.add_theme_stylebox_override("normal", UiKit.circle_style(Color(0.16, 0.48, 0.86, 0.94), Color(1, 1, 1, 0.95), 4, 80))
+	throw_button.add_theme_stylebox_override("hover", UiKit.circle_style(Color(0.20, 0.54, 0.92, 0.96), Color(1, 1, 1, 0.98), 4, 80))
+	throw_button.add_theme_stylebox_override("pressed", UiKit.circle_style(Color(0.12, 0.38, 0.72, 0.96), Color(1, 1, 1, 0.95), 4, 80))
+	throw_button.add_theme_stylebox_override("focus", UiKit.circle_style(Color(0.16, 0.48, 0.86, 0.94), Color(1, 1, 1, 0.95), 4, 80))
+	throw_button.button_down.connect(func(): throw_requested.emit())
+	throw_button.button_down.connect(func(): throw_button.scale = Vector2(0.94, 0.94))
+	throw_button.button_up.connect(func(): throw_button.scale = Vector2.ONE)
+	throw_button.pivot_offset = Vector2(56, 56)
+	throw_button.add_theme_font_size_override("font_size", 14)
+	if hud_font != null:
+		throw_button.add_theme_font_override("font", hud_font)
+	throw_button.add_theme_color_override("font_color", Color(0.98, 0.995, 1.0, 0.0))
+	throw_button.add_theme_color_override("font_pressed_color", Color(0.98, 0.995, 1.0, 0.0))
+	throw_button.add_theme_color_override("font_hover_color", Color(0.98, 0.995, 1.0, 0.0))
+	throw_button.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	throw_button.vertical_icon_alignment = VERTICAL_ALIGNMENT_BOTTOM
+	root.add_child(throw_button)
+	ui_action_buttons.append(throw_button)
+
+	var throw_icon := TextureRect.new()
+	throw_icon.texture = load(SNOWBALL_ICON) as Texture2D
+	throw_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	throw_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	throw_icon.position = Vector2(26, 10)
+	throw_icon.size = Vector2(60, 60)
+	throw_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	throw_button.add_child(throw_icon)
+
+	var throw_caption := _make_label("БРОСОК", 13)
+	throw_caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	throw_caption.position = Vector2(8, 78)
+	throw_caption.size = Vector2(96, 20)
+	throw_button.add_child(throw_caption)
+
+	throw_cooldown_overlay = ColorRect.new()
+	throw_cooldown_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	throw_cooldown_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var mat := ShaderMaterial.new()
+	mat.shader = COOLDOWN_SHADER
+	throw_cooldown_overlay.material = mat
+	throw_button.add_child(throw_cooldown_overlay)
+
+
+func _make_icon_button(
+	text_value: String,
+	icon_path: String,
+	button_offset: Vector2,
+	size_value: Vector2,
+	fill: Color,
+	anchor_preset: int
+) -> Button:
+	var button := _make_button(text_value, button_offset, size_value, fill, anchor_preset)
+	if icon_path.is_empty():
+		return button
+	var icon := TextureRect.new()
+	icon.texture = load(icon_path) as Texture2D
+	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	if text_value.is_empty():
+		icon.position = Vector2(16, 12)
+		icon.size = Vector2(38, 38)
+	else:
+		icon.position = Vector2((size_value.x - 28.0) * 0.5, 8)
+		icon.size = Vector2(28, 28)
+		button.add_theme_constant_override("align_to_largest_stylebox", 0)
+	button.add_child(icon)
+	return button
 
 
 func _make_button(
 	text_value: String,
 	button_offset: Vector2,
 	size_value: Vector2,
+	fill: Color,
 	anchor_preset: int = Control.PRESET_BOTTOM_RIGHT
 ) -> Button:
 	var button := Button.new()
 	button.text = text_value
-	button.size = size_value
-	button.position = button_offset
-	button.set_anchors_preset(anchor_preset)
-	button.add_theme_font_size_override("font_size", 24)
-	if hud_font != null:
-		button.add_theme_font_override("font", hud_font)
+	button.custom_minimum_size = size_value
+	_place_anchored(button, anchor_preset, button_offset, size_value)
+	UiKit.style_button(button, fill, 22 if size_value.y >= 64.0 else 18)
+	if not text_value.is_empty() and size_value.y >= 74.0:
+		button.alignment = HORIZONTAL_ALIGNMENT_CENTER
 	return button
 
 
@@ -432,8 +683,8 @@ func _input(event: InputEvent) -> void:
 		elif not event.pressed and event.index == active_touch:
 			active_touch = -1
 			move_vector = Vector2.ZERO
-			joystick_base.visible = false
 			_reset_joystick_knob()
+			_place_idle_joystick()
 	elif event is InputEventScreenDrag and event.index == active_touch:
 		_update_joystick(event.position)
 
@@ -442,6 +693,8 @@ func _touch_hits_action_ui(position: Vector2) -> bool:
 	for control in ui_action_buttons:
 		if is_instance_valid(control) and control.is_visible_in_tree() and control.get_global_rect().has_point(position):
 			return true
+	if settings_panel != null and settings_panel.visible and settings_panel.get_global_rect().has_point(position):
+		return true
 	return false
 
 
@@ -472,12 +725,78 @@ func _reset_joystick_knob() -> void:
 		joystick_knob.position = (joystick_base.size - joystick_knob.size) / 2.0
 
 
+func _place_idle_joystick() -> void:
+	if joystick_base == null or not match_hud_visible:
+		return
+	if active_touch != -1:
+		return
+	var viewport_size := get_viewport().get_visible_rect().size
+	joystick_home = Vector2(86.0, viewport_size.y - 118.0)
+	joystick_center = joystick_home
+	joystick_base.position = joystick_home - Vector2(joystick_radius, joystick_radius)
+	joystick_base.visible = true
+	_reset_joystick_knob()
+
+
+func _on_viewport_resized() -> void:
+	_apply_safe_area()
+	_place_idle_joystick()
+	if banner_label != null:
+		var width := get_viewport().get_visible_rect().size.x
+		var font_size := int(clampf(width * 0.18, 64.0, 92.0))
+		banner_label.add_theme_font_size_override("font_size", font_size)
+		var mat := banner_label.material as ShaderMaterial
+		if mat != null:
+			mat.set_shader_parameter("label_height", float(font_size) + 18.0)
+
+
+func _apply_safe_area() -> void:
+	var win := Rect2(DisplayServer.window_get_position(), DisplayServer.window_get_size())
+	var safe := Rect2(DisplayServer.get_display_safe_area())
+	var ui_size := get_viewport().get_visible_rect().size
+	var left := 10
+	var top := 10
+	var right := 10
+	var bottom := 12
+	if win.has_area() and safe.has_area() and ui_size.x > 0.0 and ui_size.y > 0.0:
+		var inner := safe.intersection(win)
+		if inner.has_area():
+			var units := ui_size / win.size
+			left = maxi(left, ceili((inner.position.x - win.position.x) * units.x))
+			top = maxi(top, ceili((inner.position.y - win.position.y) * units.y))
+			right = maxi(right, ceili((win.end.x - inner.end.x) * units.x))
+			bottom = maxi(bottom, ceili((win.end.y - inner.end.y) * units.y))
+	if safe_margin != null:
+		safe_margin.add_theme_constant_override("margin_left", left)
+		safe_margin.add_theme_constant_override("margin_top", top)
+		safe_margin.add_theme_constant_override("margin_right", right)
+		safe_margin.add_theme_constant_override("margin_bottom", bottom)
+	if status_label:
+		status_label.position = Vector2(left + 6, top + 8)
+	if score_label:
+		score_label.position = Vector2(left + 6, top + 38)
+	if tdm_panel:
+		_place_anchored(tdm_panel, Control.PRESET_CENTER_TOP, Vector2(-148, top + 74), Vector2(296, 48))
+	if menu_button:
+		_place_anchored(menu_button, Control.PRESET_TOP_RIGHT, Vector2(-86 - right, top + 8), Vector2(70, 64))
+	if settings_panel:
+		_place_anchored(settings_panel, Control.PRESET_TOP_RIGHT, Vector2(-292 - right, top + 80), Vector2(276, 248))
+	if throw_button:
+		_place_anchored(throw_button, Control.PRESET_BOTTOM_RIGHT, Vector2(-128 - right, -136 - bottom), Vector2(112, 112))
+	if quick_run_button:
+		_place_anchored(quick_run_button, Control.PRESET_BOTTOM_LEFT, Vector2(18 + left, -248 - bottom), Vector2(92, 78))
+	if kill_row:
+		_place_anchored(kill_row, Control.PRESET_CENTER_BOTTOM, Vector2(-54, -86 - bottom), Vector2(108, 40))
+
+
 func show_menu() -> void:
 	mode_name = "menu"
 	if menu_panel:
 		menu_panel.visible = true
 	if end_panel:
 		end_panel.visible = false
+	if settings_panel:
+		settings_panel.visible = false
 	set_match_hud_visible(false)
 
 
@@ -491,6 +810,12 @@ func show_end_screen(title: String, detail: String) -> void:
 		end_panel.visible = true
 	if end_title:
 		end_title.text = title
+		if title.find("КРАСН") >= 0:
+			end_card.add_theme_stylebox_override("panel", UiKit.icy_button_style(Color(0.55, 0.14, 0.18, 0.95)))
+		elif title.find("СИН") >= 0:
+			end_card.add_theme_stylebox_override("panel", UiKit.icy_button_style(Color(0.12, 0.32, 0.68, 0.95)))
+		else:
+			end_card.add_theme_stylebox_override("panel", UiKit.icy_button_style(Color(0.16, 0.24, 0.36, 0.95)))
 	if end_detail:
 		end_detail.text = detail
 	set_match_hud_visible(false)
@@ -502,23 +827,26 @@ func set_match_hud_visible(visible_now: bool) -> void:
 		status_label.visible = visible_now and mode_name != "tdm"
 	if score_label:
 		score_label.visible = visible_now and mode_name != "tdm"
-	var tdm_panel := root_control.get_node_or_null("TdmScoreboard") as CanvasItem
 	if tdm_panel:
 		tdm_panel.visible = visible_now and mode_name == "tdm"
-	if tdm_score_label:
-		tdm_score_label.visible = visible_now and mode_name == "tdm"
-	if kill_label:
-		kill_label.visible = visible_now and mode_name == "tdm"
-	if kill_icon:
-		kill_icon.visible = visible_now and mode_name == "tdm"
+	if kill_row:
+		kill_row.visible = visible_now and mode_name == "tdm"
 	if throw_button:
 		throw_button.visible = visible_now
 	if quick_run_button:
 		quick_run_button.visible = visible_now
 	if crosshair_root:
 		crosshair_root.visible = visible_now
+	if joystick_base:
+		joystick_base.visible = visible_now
+	if menu_button:
+		menu_button.visible = visible_now
 	if not visible_now:
 		set_aim_locked(false)
+		if hit_marker:
+			hit_marker.visible = false
+		if settings_panel:
+			settings_panel.visible = false
 
 
 func set_mode(value: String) -> void:
@@ -552,6 +880,14 @@ func set_health(_value: int, _maximum: int = 1) -> void:
 func set_tdm_scoreboard(text_value: String) -> void:
 	if is_instance_valid(tdm_score_label):
 		tdm_score_label.text = text_value
+	var parts := text_value.split("|")
+	if parts.size() >= 3:
+		if tdm_blue_label:
+			tdm_blue_label.text = parts[0].strip_edges()
+		if tdm_timer_label:
+			tdm_timer_label.text = parts[1].strip_edges()
+		if tdm_red_label:
+			tdm_red_label.text = parts[2].strip_edges()
 
 
 func set_player_kills(value: int) -> void:
@@ -560,20 +896,37 @@ func set_player_kills(value: int) -> void:
 
 
 func show_hit_banner(text_value: String) -> void:
-	if banner_label == null:
+	if banner_label == null or banner_root == null:
 		return
 	if banner_tween != null and banner_tween.is_running():
 		banner_tween.kill()
 	banner_label.text = text_value
-	banner_label.visible = true
-	banner_label.scale = Vector2(0.55, 0.55)
-	banner_label.modulate = Color(1, 1, 1, 1)
+	var banner_outline := banner_root.get_node_or_null("BannerOutline") as Label
+	if banner_outline != null:
+		banner_outline.text = text_value
+		banner_outline.add_theme_font_size_override("font_size", banner_label.get_theme_font_size("font_size"))
+	banner_root.visible = true
+	banner_root.scale = Vector2.ZERO
+	banner_root.rotation_degrees = -8.0
+	banner_root.modulate = Color(1, 1, 1, 1)
+	var mat := banner_label.material as ShaderMaterial
+	if mat != null:
+		mat.set_shader_parameter("shine", 1.0)
+	if flash_rect != null:
+		flash_rect.color.a = 0.28
 	banner_tween = create_tween()
-	banner_tween.tween_property(banner_label, "scale", Vector2(1.12, 1.12), 0.12).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-	banner_tween.tween_property(banner_label, "scale", Vector2.ONE, 0.08)
-	banner_tween.tween_interval(0.7)
-	banner_tween.tween_property(banner_label, "modulate:a", 0.0, 0.28)
-	banner_tween.tween_callback(func(): banner_label.visible = false)
+	banner_tween.tween_property(banner_root, "scale", Vector2(1.2, 1.2), 0.14).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	banner_tween.parallel().tween_property(banner_root, "rotation_degrees", 6.0, 0.14)
+	banner_tween.tween_property(banner_root, "scale", Vector2.ONE, 0.10)
+	banner_tween.parallel().tween_property(banner_root, "rotation_degrees", -3.0, 0.10)
+	banner_tween.tween_property(banner_root, "rotation_degrees", 0.0, 0.08)
+	if flash_rect != null:
+		banner_tween.parallel().tween_property(flash_rect, "color:a", 0.0, 0.22)
+	if mat != null:
+		banner_tween.parallel().tween_method(func(value: float): mat.set_shader_parameter("shine", value), 1.0, 0.0, 0.28)
+	banner_tween.tween_interval(0.62)
+	banner_tween.tween_property(banner_root, "modulate:a", 0.0, 0.26)
+	banner_tween.tween_callback(func(): banner_root.visible = false)
 
 
 func _update_offscreen_indicators() -> void:
@@ -591,7 +944,7 @@ func _update_offscreen_indicators() -> void:
 	if camera == null:
 		return
 	var viewport_size := get_viewport().get_visible_rect().size
-	var margin := 22.0
+	var margin := 28.0
 	var needed := 0
 	for node in get_tree().get_nodes_in_group("combatant"):
 		if node == player or not (node is Node3D):

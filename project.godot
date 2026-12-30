@@ -21,8 +21,9 @@ config/features=PackedStringArray("4.7", "GL Compatibility")
 
 [display]
 
-window/size/viewport_width=1280
-window/size/viewport_height=720
+window/size/viewport_width=390
+window/size/viewport_height=844
+window/handheld/orientation=1
 window/stretch/mode="canvas_items"
 window/stretch/aspect="expand"
 
@@ -68,5 +69,5 @@ throw_snowball={
 renderer/rendering_method="gl_compatibility"
 renderer/rendering_method.mobile="gl_compatibility"
 environment/defaults/default_clear_color=Color(0.55, 0.78, 0.95, 1)
-lights_and_shadows/directional_shadow/size=2048
-lights_and_shadows/positional_shadow/atlas_size=1024
+lights_and_shadows/directional_shadow/size=1024
+lights_and_shadows/positional_shadow/atlas_size=512
