@@ -5,15 +5,16 @@ signal hit_landed
 
 const SnowballScript = preload("res://scripts/snowball.gd")
 const CharacterVisualScript = preload("res://scripts/character_visual.gd")
+const MatchRules = preload("res://scripts/match_rules.gd")
 
-var max_health := 3
-var move_speed := 2.5
+var max_health := 1
+var move_speed := 3.6
 var approach_distance := 7.0
 var retreat_distance := 4.5
 var max_attack_distance := 11.0
-var throw_speed := 13.0
+var throw_speed := 22.0
 var bot_type := "runner"
-var throw_interval := 1.8
+var throw_interval := 0.85
 const ACCELERATION := 8.0
 const HIT_KNOCKBACK := 3.2
 const HIT_REACT_SECONDS := 0.55
@@ -26,8 +27,16 @@ const MIN_SEPARATION := 1.05
 const LOCOMOTION_BLEND := 8.0
 
 var target: Node3D
-var health := 3
+var health := 1
+var knocked_out := false
+var team_id := MatchRules.TEAM_RED
+var spawn_position := Vector3.ZERO
+var respawns := false
 var bot_color := Color(0.92, 0.28, 0.24)
+var ko_elapsed := 0.0
+var respawn_timer := 0.0
+var invuln_timer := 0.0
+var invulnerable := false
 var gravity: float = ProjectSettings.get_setting("physics/3d/default_gravity")
 var throw_timer := 1.0
 var strafe_sign := 1.0
@@ -50,6 +59,9 @@ func _ready() -> void:
 	_apply_archetype()
 	health = max_health
 	add_to_group("damageable")
+	add_to_group("combatant")
+	if spawn_position == Vector3.ZERO:
+		spawn_position = global_position
 	strafe_sign = -1.0 if get_instance_id() % 2 == 0 else 1.0
 	throw_timer = 0.8 + float(get_instance_id() % 10) * 0.12
 	_build_character()
@@ -64,23 +76,23 @@ func _apply_archetype() -> void:
 			approach_distance = 5.0
 			retreat_distance = 2.5
 			max_attack_distance = 9.5
-			throw_speed = 12.5
-			move_speed *= 1.28
-			throw_interval *= 0.82
+			throw_speed = 21.0
+			move_speed *= 1.18
+			throw_interval *= 0.88
 		"tank":
 			approach_distance = 6.0
 			retreat_distance = 3.2
 			max_attack_distance = 10.0
-			throw_speed = 14.5
-			move_speed *= 0.72
-			throw_interval *= 1.22
+			throw_speed = 23.0
+			move_speed *= 0.86
+			throw_interval *= 1.12
 		"sniper":
 			approach_distance = 11.0
 			retreat_distance = 8.5
 			max_attack_distance = 16.0
-			throw_speed = 15.5
-			move_speed *= 0.78
-			throw_interval *= 1.45
+			throw_speed = 25.0
+			move_speed *= 0.9
+			throw_interval *= 1.2
 
 
 func _build_character() -> void:
@@ -88,6 +100,10 @@ func _build_character() -> void:
 	visual.name = "CharacterVisual"
 	visual.call("configure", bot_color, Color(0.12, 0.16, 0.2), bot_type)
 	add_child(visual)
+	if visual.has_method("set_team_marker"):
+		visual.call("set_team_marker", team_id)
+	if visual.has_method("set_jacket_tint"):
+		visual.call("set_jacket_tint", Color(0.55, 0.75, 1.15) if team_id == MatchRules.TEAM_BLUE else Color(1.15, 0.55, 0.55))
 
 	var collision := CollisionShape3D.new()
 	var shape := CapsuleShape3D.new()
@@ -159,8 +175,27 @@ func _clamp_speed_to_animation() -> void:
 		nav_agent.max_speed = maxf(move_speed, 1.0)
 
 
+func get_team_id() -> int:
+	return team_id
+
+
+func is_knocked_out() -> bool:
+	return knocked_out
+
+
+func set_spawn_position(value: Vector3) -> void:
+	spawn_position = value
+
+
 func _physics_process(delta: float) -> void:
 	_tick_throw_release(delta)
+	_tick_ko(delta)
+	if knocked_out:
+		_stop_horizontal(delta)
+		_apply_gravity(delta)
+		move_and_slide()
+		return
+	_refresh_target()
 	if not is_instance_valid(target):
 		_stop_horizontal(delta)
 		var separation := _separation_force()
@@ -378,7 +413,9 @@ func _try_throw_snowball() -> void:
 
 	throw_timer = throw_interval
 	_play_throw_animation()
-	pending_throw_target = target.global_position + Vector3.UP * 0.9
+	if visual != null and visual.has_method("set_held_snowball_visible"):
+		visual.call("set_held_snowball_visible", false)
+	pending_throw_target = target.global_position + Vector3.UP * 1.15
 	if visual != null and visual.has_method("begin_throw_aim"):
 		visual.call("begin_throw_aim", pending_throw_target - global_position)
 	if target is CharacterBody3D:
@@ -396,9 +433,9 @@ func _tick_throw_release(delta: float) -> void:
 	var released := false
 	if visual != null and visual.has_method("is_throw_release_ready"):
 		released = bool(visual.call("is_throw_release_ready"))
-		if not released and throw_release_elapsed >= 0.85:
+		if not released and throw_release_elapsed >= 0.2:
 			released = true
-	elif throw_release_elapsed >= 0.28:
+	elif throw_release_elapsed >= 0.14:
 		released = true
 	if released:
 		throw_release_pending = false
@@ -427,6 +464,8 @@ func _release_snowball() -> void:
 	ball.release_hand_position = start
 	ball.velocity = SnowballScript.ballistic_velocity(ball.global_position, target_point, throw_speed)
 	ball.owner_player = self
+	if visual != null and visual.has_method("set_held_snowball_visible"):
+		get_tree().create_timer(0.16).timeout.connect(_restore_held_snowball)
 
 
 func _play_throw_animation() -> void:
@@ -443,40 +482,98 @@ func _play_throw_animation() -> void:
 	action_tween.tween_property(visual, "rotation:x", 0.0, 0.14)
 
 
-func take_hit(source_position: Vector3 = Vector3.ZERO) -> void:
-	if health <= 0:
+func take_hit(source_position: Vector3 = Vector3.ZERO, killer: Node = null) -> void:
+	if knocked_out or invulnerable or health <= 0:
 		return
 
-	health -= 1
+	health = 0
+	knocked_out = true
+	ko_elapsed = 0.0
+	respawn_timer = MatchRules.PLAYER_RESPAWN
 	hit_landed.emit()
-
-	hit_react_timer = HIT_REACT_SECONDS
-	if source_position != Vector3.ZERO:
-		var knockback := global_position - source_position
-		knockback.y = 0.0
-		if knockback.length_squared() > 0.01:
-			velocity += knockback.normalized() * HIT_KNOCKBACK
-	velocity.x *= HIT_MOVE_SCALE
-	velocity.z *= HIT_MOVE_SCALE
+	throw_release_pending = false
+	hit_react_timer = MatchRules.KO_FADE
+	velocity = Vector3.ZERO
 
 	if is_instance_valid(visual):
-		visual.call("play_hit")
-		visual.call("set_jacket_tint", Color.WHITE if health > 0 else Color(0.18, 0.2, 0.22))
-		if action_tween != null and action_tween.is_running():
-			action_tween.kill()
-		visual.scale = Vector3.ONE
-		visual.rotation.z = 0.0
-		action_tween = create_tween()
-		action_tween.tween_property(visual, "scale", Vector3(1.08, 0.94, 1.08), 0.07)
-		action_tween.parallel().tween_property(visual, "rotation:z", 0.12, 0.07)
-		action_tween.tween_property(visual, "scale", Vector3.ONE, 0.13)
-		action_tween.parallel().tween_property(visual, "rotation:z", 0.0, 0.13)
+		visual.call("play_ko")
+		visual.call("set_held_snowball_visible", false)
 
-	if health <= 0:
-		health = 0
-		defeated.emit()
-		collision_layer = 0
-		collision_mask = 0
-		if hurtbox != null:
-			hurtbox.collision_layer = 0
+	collision_layer = 0
+	collision_mask = 0
+	if hurtbox != null:
+		hurtbox.collision_layer = 0
+	defeated.emit()
+	var scene := get_tree().current_scene
+	if scene != null and scene.has_method("register_knockout"):
+		scene.call("register_knockout", self, killer)
+
+
+func _restore_held_snowball() -> void:
+	if knocked_out or not is_instance_valid(visual):
+		return
+	if visual.has_method("set_held_snowball_visible"):
+		visual.call("set_held_snowball_visible", true)
+
+
+func _tick_ko(delta: float) -> void:
+	if invuln_timer > 0.0:
+		invuln_timer = maxf(0.0, invuln_timer - delta)
+		if invuln_timer <= 0.0:
+			invulnerable = false
+			if is_instance_valid(visual) and visual.has_method("set_invulnerable_blink"):
+				visual.call("set_invulnerable_blink", false)
+	if not knocked_out:
+		return
+	ko_elapsed += delta
+	if is_instance_valid(visual) and visual.has_method("set_ko_progress"):
+		var fade := 0.0 if ko_elapsed < 0.85 else clampf((ko_elapsed - 0.85) / maxf(MatchRules.KO_FADE - 0.85, 0.2), 0.0, 1.0)
+		visual.call("set_ko_progress", fade)
+	if respawns:
+		respawn_timer = maxf(0.0, respawn_timer - delta)
+		if respawn_timer <= 0.0:
+			_respawn()
+	elif ko_elapsed >= MatchRules.KO_FADE:
 		queue_free()
+
+
+func _respawn() -> void:
+	knocked_out = false
+	health = 1
+	ko_elapsed = 0.0
+	global_position = spawn_position if spawn_position != Vector3.ZERO else global_position
+	velocity = Vector3.ZERO
+	collision_layer = 1
+	collision_mask = 1
+	if hurtbox != null:
+		hurtbox.collision_layer = HURTBOX_LAYER_BIT
+	invulnerable = true
+	invuln_timer = MatchRules.PLAYER_INVULN
+	throw_timer = 0.6
+	if is_instance_valid(visual):
+		if visual.has_method("clear_ko"):
+			visual.call("clear_ko")
+		if visual.has_method("set_invulnerable_blink"):
+			visual.call("set_invulnerable_blink", true)
+		if visual.has_method("set_held_snowball_visible"):
+			visual.call("set_held_snowball_visible", true)
+		if visual.has_method("set_team_marker"):
+			visual.call("set_team_marker", team_id)
+
+
+func _refresh_target() -> void:
+	var best: Node3D = null
+	var best_distance := INF
+	for node in get_tree().get_nodes_in_group("combatant"):
+		if node == self or not (node is Node3D):
+			continue
+		if node.has_method("is_knocked_out") and bool(node.call("is_knocked_out")):
+			continue
+		if node.has_method("get_team_id") and int(node.call("get_team_id")) == team_id:
+			continue
+		var distance := global_position.distance_to((node as Node3D).global_position)
+		if distance < best_distance:
+			best_distance = distance
+			best = node as Node3D
+	if best != null:
+		target = best
