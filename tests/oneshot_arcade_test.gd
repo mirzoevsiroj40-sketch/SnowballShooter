@@ -146,7 +146,7 @@ func _run_test() -> void:
 	print("ONESHOT_ARCADE_OK")
 	if current_scene != null:
 		current_scene.free()
-	await process_frame
+	await create_timer(0.35).timeout
 	quit(0)
 
 func _collect_button_text(node: Node, texts: Array[String]) -> void:

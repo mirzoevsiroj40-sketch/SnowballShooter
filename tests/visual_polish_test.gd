@@ -134,7 +134,7 @@ func _run_test() -> void:
 	print("VISUAL_POLISH_OK")
 	if current_scene != null:
 		current_scene.free()
-	await process_frame
+	await create_timer(0.35).timeout
 	quit(0)
 
 func _collect_buttons(node: Node, buttons: Array[Button]) -> void:

@@ -61,7 +61,7 @@ func _run_test() -> void:
 	print("GAMEPLAY_POLISH_OK")
 	if current_scene != null:
 		current_scene.free()
-	await process_frame
+	await create_timer(0.35).timeout
 	quit(0)
 
 func _test_throw_release(scene: Node, player: CharacterBody3D) -> bool:
