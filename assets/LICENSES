@@ -15,15 +15,24 @@ This folder records third-party and original assets added for visual polish.
 
 ## Audio
 
-These WAV files were generated for this project and released as CC0 (public domain):
+These effects were generated for this project and released as CC0 (public domain). Runtime playback uses the OGG copies:
 
-- `assets/audio/throw_whoosh.wav`
-- `assets/audio/hit_thud.wav`
-- `assets/audio/multi_kill.wav`
+- `assets/audio/throw_whoosh.ogg`
+- `assets/audio/hit_thud.ogg`
+- `assets/audio/multi_kill.ogg`
 
 ## World materials
 
-Snow, brick, concrete, dumpster, crate, pipe, fence, barrel, and shed surfaces are original procedural or primitive materials created in-engine. No Kenney, Quaternius, or ambientCG packs were bundled.
+Poly Haven textures, CC0, downscaled to 512px for the web build:
+
+- `brick_wall_001` — brick walls (`assets/world/textures/brick_*.jpg`)
+- `concrete_block_wall` — concrete props and platforms (`concrete_*.jpg`)
+- `brown_planks_03` — wooden crates and the shed (`wood_*.jpg`)
+- `rusty_painted_metal` — dumpsters and barrels (`rust_*.jpg`)
+- `metal_plate` — pipes, fence rails, and lamp poles (`metal_*.jpg`)
+- `snow_02` — ground, snow mounds, and snow caps (`snow_*.jpg`)
+
+Source: https://polyhaven.com/license. No Kenney, Quaternius, or ambientCG packs were bundled.
 
 ## Characters
 

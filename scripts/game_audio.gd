@@ -1,8 +1,8 @@
 extends Node
 
-const THROW_PATH := "res://assets/audio/throw_whoosh.wav"
-const HIT_PATH := "res://assets/audio/hit_thud.wav"
-const STING_PATH := "res://assets/audio/multi_kill.wav"
+const THROW_PATH := "res://assets/audio/throw_whoosh.ogg"
+const HIT_PATH := "res://assets/audio/hit_thud.ogg"
+const STING_PATH := "res://assets/audio/multi_kill.ogg"
 const SETTINGS_PATH := "user://snowball_shooter_settings.cfg"
 
 var throw_player: AudioStreamPlayer

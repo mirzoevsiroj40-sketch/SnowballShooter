@@ -7,6 +7,10 @@ const MatchRules = preload("res://scripts/match_rules.gd")
 const CombatFx = preload("res://scripts/combat_fx.gd")
 const ArenaBuilder = preload("res://scripts/arena_builder.gd")
 const GameAudioScript = preload("res://scripts/game_audio.gd")
+const RenderPrewarmScript = preload("res://scripts/render_prewarm.gd")
+const SnowballScript = preload("res://scripts/snowball.gd")
+const CharacterScene = preload("res://assets/characters/mixamo_character_work.glb")
+const BreathingIdleScene = preload("res://assets/characters/animations/Breathing Idle.fbx")
 
 var player: CharacterBody3D
 var hud: CanvasLayer
@@ -72,7 +76,17 @@ func _ready() -> void:
 	hud.mode_selected.connect(_on_mode_selected)
 	hud.restart_requested.connect(_on_restart_requested)
 	hud.menu_requested.connect(return_to_menu)
+	_apply_god_query()
+	await _prewarm_runtime()
 	_apply_shot_director()
+
+
+func _prewarm_runtime() -> void:
+	# Draw match materials once during the menu so the first seconds do not compile them.
+	if CharacterScene == null or BreathingIdleScene == null or SnowballScript == null:
+		push_warning("Runtime preload missed a match scene.")
+	var prewarm := RenderPrewarmScript.new()
+	await prewarm.start(self, hud)
 
 
 func _process(delta: float) -> void:
@@ -364,7 +378,7 @@ func _clear_match() -> void:
 			node.free()
 	player = null
 	for child in get_children():
-		if child.get_script() == load("res://scripts/snowball.gd"):
+		if child.get_script() == SnowballScript:
 			child.queue_free()
 	if hud:
 		if hud.throw_requested.get_connections().size() > 0:
@@ -498,6 +512,20 @@ func _apply_shot_director() -> void:
 	if shot.is_empty():
 		return
 	call_deferred("_run_shot", shot)
+
+
+func _apply_god_query() -> void:
+	if hud == null or not hud.has_method("set_god_mode"):
+		return
+	var god_value := ""
+	if OS.has_feature("web"):
+		god_value = str(JavaScriptBridge.eval("new URLSearchParams(location.search).get('god')", true))
+	else:
+		for arg in OS.get_cmdline_user_args():
+			if String(arg).begins_with("god="):
+				god_value = String(arg).substr(4)
+	if god_value == "1":
+		hud.call("set_god_mode", true, false)
 
 
 func _read_shot_param() -> String:

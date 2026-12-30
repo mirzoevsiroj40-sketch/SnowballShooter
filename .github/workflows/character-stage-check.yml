@@ -81,6 +81,20 @@ jobs:
             exit 1
           fi
 
+      - name: Verify player god mode ignores hits without blocking score
+        shell: bash
+        run: |
+          set -euo pipefail
+          godot --headless --path . --script res://tests/god_mode_test.gd 2>&1 | tee god-mode.log
+          grep -q 'GOD_MODE_OK' god-mode.log
+          grep -q 'GOD_MODE_DEFAULT_OFF_OK' god-mode.log
+          grep -q 'GOD_MODE_BLOCKS_KO_OK' god-mode.log
+          grep -q 'GOD_MODE_SCORE_OK' god-mode.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|ERROR:' god-mode.log; then
+            echo "God mode validation reported an error."
+            exit 1
+          fi
+
       - name: Verify visual polish UI scale, team tint, and held ball
         shell: bash
         run: |

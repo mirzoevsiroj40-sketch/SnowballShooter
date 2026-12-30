@@ -158,6 +158,7 @@ func _process(delta: float) -> void:
 	camera_yaw_pivot.rotation.y = lerp_angle(camera_yaw_pivot.rotation.y, target_camera_yaw, rotation_weight)
 	camera_pivot.rotation.x = lerp_angle(camera_pivot.rotation.x, target_camera_pitch, rotation_weight)
 	_tick_camera_shake(delta)
+	_fade_camera_blockers()
 
 
 func _physics_process(delta: float) -> void:
@@ -295,6 +296,48 @@ func _apply_camera_drag(relative: Vector2, sensitivity: float) -> void:
 	target_camera_pitch = clampf(target_camera_pitch, CAMERA_MIN_PITCH, CAMERA_MAX_PITCH)
 
 
+var _faded_meshes: Array[MeshInstance3D] = []
+
+
+func _fade_camera_blockers() -> void:
+	for mesh in _faded_meshes:
+		if is_instance_valid(mesh):
+			_set_mesh_fade(mesh, 0.0)
+	_faded_meshes.clear()
+	if camera == null:
+		return
+	var space := get_world_3d().direct_space_state
+	var from := camera.global_position
+	var to := global_position + Vector3.UP * 1.25
+	var query := PhysicsRayQueryParameters3D.create(from, to)
+	query.exclude = [get_rid()]
+	query.collision_mask = 1
+	var hit := space.intersect_ray(query)
+	if hit.is_empty():
+		return
+	var collider := hit.get("collider") as Node
+	if collider == null or collider == self:
+		return
+	if collider.is_in_group("combatant"):
+		return
+	for node in collider.find_children("*", "MeshInstance3D", true, false):
+		var mesh := node as MeshInstance3D
+		if mesh == null:
+			continue
+		_set_mesh_fade(mesh, 0.72)
+		_faded_meshes.append(mesh)
+
+
+func _set_mesh_fade(mesh: MeshInstance3D, fade: float) -> void:
+	var material := mesh.material_override
+	if material is ShaderMaterial:
+		mesh.set_instance_shader_parameter("fade", fade)
+	elif fade > 0.0:
+		mesh.visible = false
+	else:
+		mesh.visible = true
+
+
 func _punch_camera_shake(amount: float) -> void:
 	camera_trauma = minf(camera_trauma + amount, 1.0)
 
@@ -345,6 +388,9 @@ func take_strong_hit(source_position: Vector3 = Vector3.ZERO, killer: Node = nul
 
 
 func _apply_player_hit(source_position: Vector3, killer: Node = null) -> void:
+	var hud = get_tree().get_first_node_in_group("hud")
+	if hud != null and hud.has_method("is_god_mode") and bool(hud.call("is_god_mode")):
+		return
 	if knocked_out or invulnerable or damage_cooldown > 0.0:
 		return
 	health = 0

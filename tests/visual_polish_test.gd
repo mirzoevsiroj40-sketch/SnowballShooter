@@ -96,7 +96,7 @@ func _run_test() -> void:
 	if jacket_mat == null:
 		_fail("Jacket team shader was not applied.")
 		return
-	var blue_color: Color = jacket_mat.get_shader_parameter("team_color")
+	var blue_color: Color = visual.call("get_team_look_color")
 	if blue_color.b <= blue_color.r:
 		_fail("Blue team jacket tint is not blue.")
 		return
@@ -114,9 +114,12 @@ func _run_test() -> void:
 	if red_mat == null:
 		_fail("Red bot jacket shader was not applied.")
 		return
-	var red_color: Color = red_mat.get_shader_parameter("team_color")
+	var red_color: Color = red_visual.call("get_team_look_color")
 	if red_color.r <= red_color.b:
 		_fail("Red team jacket tint is not red.")
+		return
+	if jacket_mat != red_mat:
+		_fail("Team jacket shader material is duplicated per character.")
 		return
 
 	if scene.get_node_or_null("SnowGround") == null:
