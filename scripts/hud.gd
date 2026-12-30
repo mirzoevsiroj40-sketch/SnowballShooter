@@ -18,6 +18,7 @@ const SETTINGS_PATH := "user://snowball_shooter_settings.cfg"
 
 var move_vector := Vector2.ZERO
 var status_label: Label
+var objective_label: Label
 var score_label: Label
 var wave_label: Label
 var tdm_score_label: Label
@@ -40,6 +41,9 @@ var reticle_dot: Panel
 var hit_marker: Control
 var bracket_nodes: Array[ColorRect] = []
 var camera_sensitivity_multiplier := 1.5
+var god_mode := false
+var god_button: Button
+var god_badge: Label
 var sensitivity_slider: HSlider
 var sensitivity_value_label: Label
 var sound_slider: HSlider
@@ -86,13 +90,20 @@ func _ready() -> void:
 	root_control.add_child(safe_margin)
 
 	status_label = _make_label("SNOWBALL SHOOTER", 20)
-	status_label.position = Vector2(16, 14)
-	status_label.size = Vector2(250, 28)
+	status_label.position = Vector2(16, 12)
+	status_label.size = Vector2(250, 26)
+	status_label.clip_text = true
 	root_control.add_child(status_label)
 
-	score_label = _make_label("Очки: 0", 20)
-	score_label.position = Vector2(16, 44)
-	score_label.size = Vector2(220, 28)
+	objective_label = _make_label("", 16)
+	objective_label.position = Vector2(16, 38)
+	objective_label.size = Vector2(250, 22)
+	objective_label.clip_text = true
+	root_control.add_child(objective_label)
+
+	score_label = _make_label("Очки: 0", 18)
+	score_label.position = Vector2(16, 60)
+	score_label.size = Vector2(200, 24)
 	root_control.add_child(score_label)
 
 	wave_label = null
@@ -165,12 +176,14 @@ func _load_settings() -> void:
 			0.5,
 			3.0
 		)
+		god_mode = bool(config.get_value("controls", "god_mode", false))
 
 
 func _save_settings() -> void:
 	var config := ConfigFile.new()
 	config.load(SETTINGS_PATH)
 	config.set_value("controls", "camera_sensitivity", camera_sensitivity_multiplier)
+	config.set_value("controls", "god_mode", god_mode)
 	config.save(SETTINGS_PATH)
 
 
@@ -255,7 +268,7 @@ func _create_settings_ui(root: Control) -> void:
 	ui_action_buttons.append(menu_button)
 
 	settings_panel = Panel.new()
-	_place_anchored(settings_panel, Control.PRESET_TOP_RIGHT, Vector2(-292, 84), Vector2(276, 248))
+	_place_anchored(settings_panel, Control.PRESET_TOP_RIGHT, Vector2(-292, 84), Vector2(276, 312))
 	settings_panel.visible = false
 	settings_panel.add_theme_stylebox_override("panel", UiKit.icy_button_style(Color(0.12, 0.28, 0.48, 0.94)))
 	root.add_child(settings_panel)
@@ -306,9 +319,22 @@ func _create_settings_ui(root: Control) -> void:
 	settings_panel.add_child(sound_slider)
 	_update_sound_label()
 
-	var back := _make_button("В меню", Vector2(16, 180), Vector2(244, 52), Color(0.18, 0.42, 0.72), Control.PRESET_TOP_LEFT)
+	god_button = _make_button("Бессмертие", Vector2(16, 176), Vector2(244, 52), Color(0.22, 0.40, 0.62), Control.PRESET_TOP_LEFT)
+	god_button.toggle_mode = true
+	god_button.toggled.connect(_on_god_toggled)
+	settings_panel.add_child(god_button)
+	ui_action_buttons.append(god_button)
+
+	var back := _make_button("В меню", Vector2(16, 240), Vector2(244, 52), Color(0.18, 0.42, 0.72), Control.PRESET_TOP_LEFT)
 	back.pressed.connect(func(): menu_requested.emit())
 	settings_panel.add_child(back)
+
+	god_badge = _make_label("БЕССМЕРТИЕ", 14)
+	god_badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_place_anchored(god_badge, Control.PRESET_CENTER_TOP, Vector2(-70, 132), Vector2(140, 22))
+	god_badge.visible = false
+	root.add_child(god_badge)
+	_refresh_god_ui()
 
 
 func _create_menu(root: Control) -> void:
@@ -432,6 +458,19 @@ func _create_flash(root: Control) -> void:
 	root.add_child(flash_rect)
 
 
+func prewarm_hit_shader() -> void:
+	if banner_label == null:
+		return
+	var previous := banner_label.text
+	banner_label.text = "HIT"
+	banner_root.visible = true
+	banner_label.modulate.a = 0.02
+	await get_tree().process_frame
+	banner_label.text = previous
+	banner_label.modulate.a = 1.0
+	banner_root.visible = false
+
+
 func _make_hit_label(text_value: String, font_size: int) -> Label:
 	var label := Label.new()
 	label.text = text_value
@@ -449,6 +488,29 @@ func _make_hit_label(text_value: String, font_size: int) -> Label:
 
 func _toggle_settings() -> void:
 	settings_panel.visible = not settings_panel.visible
+
+
+func set_god_mode(enabled: bool, persist: bool = true) -> void:
+	god_mode = enabled
+	if persist:
+		_save_settings()
+	_refresh_god_ui()
+
+
+func is_god_mode() -> bool:
+	return god_mode
+
+
+func _on_god_toggled(enabled: bool) -> void:
+	set_god_mode(enabled, true)
+
+
+func _refresh_god_ui() -> void:
+	if god_button != null:
+		god_button.set_pressed_no_signal(god_mode)
+		god_button.text = "Бессмертие ✓" if god_mode else "Бессмертие"
+	if god_badge != null:
+		god_badge.visible = god_mode and match_hud_visible
 
 
 func _on_sensitivity_changed(value: float) -> void:
@@ -771,16 +833,22 @@ func _apply_safe_area() -> void:
 		safe_margin.add_theme_constant_override("margin_top", top)
 		safe_margin.add_theme_constant_override("margin_right", right)
 		safe_margin.add_theme_constant_override("margin_bottom", bottom)
+	var text_width := maxf(180.0, get_viewport().get_visible_rect().size.x - 108.0 - float(left + right))
 	if status_label:
 		status_label.position = Vector2(left + 6, top + 8)
+		status_label.size = Vector2(text_width, 26)
+	if objective_label:
+		objective_label.position = Vector2(left + 6, top + 34)
+		objective_label.size = Vector2(text_width, 22)
 	if score_label:
-		score_label.position = Vector2(left + 6, top + 38)
+		score_label.position = Vector2(left + 6, top + 56)
+		score_label.size = Vector2(minf(200.0, text_width), 24)
 	if tdm_panel:
 		_place_anchored(tdm_panel, Control.PRESET_CENTER_TOP, Vector2(-148, top + 74), Vector2(296, 48))
 	if menu_button:
 		_place_anchored(menu_button, Control.PRESET_TOP_RIGHT, Vector2(-86 - right, top + 8), Vector2(70, 64))
 	if settings_panel:
-		_place_anchored(settings_panel, Control.PRESET_TOP_RIGHT, Vector2(-292 - right, top + 80), Vector2(276, 248))
+		_place_anchored(settings_panel, Control.PRESET_TOP_RIGHT, Vector2(-292 - right, top + 80), Vector2(276, 312))
 	if throw_button:
 		_place_anchored(throw_button, Control.PRESET_BOTTOM_RIGHT, Vector2(-128 - right, -136 - bottom), Vector2(112, 112))
 	if quick_run_button:
@@ -825,6 +893,8 @@ func set_match_hud_visible(visible_now: bool) -> void:
 	match_hud_visible = visible_now
 	if status_label:
 		status_label.visible = visible_now and mode_name != "tdm"
+	if objective_label:
+		objective_label.visible = visible_now and mode_name != "tdm"
 	if score_label:
 		score_label.visible = visible_now and mode_name != "tdm"
 	if tdm_panel:
@@ -841,6 +911,7 @@ func set_match_hud_visible(visible_now: bool) -> void:
 		joystick_base.visible = visible_now
 	if menu_button:
 		menu_button.visible = visible_now
+	_refresh_god_ui()
 	if not visible_now:
 		set_aim_locked(false)
 		if hit_marker:
@@ -855,8 +926,17 @@ func set_mode(value: String) -> void:
 
 
 func set_status(value: String) -> void:
-	if is_instance_valid(status_label):
+	if not is_instance_valid(status_label):
+		return
+	var split_at := value.find(":")
+	if split_at > 0 and value.begins_with("Волна"):
+		status_label.text = value.substr(0, split_at).strip_edges()
+		if objective_label:
+			objective_label.text = value.substr(split_at + 1).strip_edges()
+	else:
 		status_label.text = value
+		if objective_label:
+			objective_label.text = ""
 
 
 func set_score(value: int) -> void:

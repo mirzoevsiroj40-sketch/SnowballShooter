@@ -14,6 +14,8 @@ var previous_position := Vector3.ZERO
 var start_position := Vector3.ZERO
 var release_hand_position := Vector3.ZERO
 var release_elapsed := 0.0
+static var _ball_material: StandardMaterial3D
+static var _shard_material: StandardMaterial3D
 
 
 static func ballistic_velocity(from: Vector3, to: Vector3, speed: float) -> Vector3:
@@ -21,6 +23,22 @@ static func ballistic_velocity(from: Vector3, to: Vector3, speed: float) -> Vect
 	var flight_time := maxf(displacement.length() / maxf(speed, 0.1), 0.06)
 	var gravity_vector := Vector3.DOWN * GRAVITY
 	return displacement / flight_time - 0.5 * gravity_vector * flight_time
+
+
+static func _shared_ball_material() -> StandardMaterial3D:
+	if _ball_material == null:
+		_ball_material = StandardMaterial3D.new()
+		_ball_material.albedo_color = Color(0.98, 0.99, 1.0)
+		_ball_material.roughness = 0.62
+	return _ball_material
+
+
+static func _shared_shard_material() -> StandardMaterial3D:
+	if _shard_material == null:
+		_shard_material = StandardMaterial3D.new()
+		_shard_material.albedo_color = Color(0.95, 0.98, 1.0)
+		_shard_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	return _shard_material
 
 
 func _ready() -> void:
@@ -34,10 +52,7 @@ func _ready() -> void:
 	mesh.radius = BALL_RADIUS
 	mesh.height = BALL_RADIUS * 2.0
 	mesh_instance.mesh = mesh
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color(0.98, 0.99, 1.0)
-	mat.roughness = 0.62
-	mesh_instance.material_override = mat
+	mesh_instance.material_override = _shared_ball_material()
 	mesh_instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 	add_child(mesh_instance)
 
@@ -177,10 +192,7 @@ func _shatter() -> void:
 		mesh.radius = 0.07
 		mesh.height = 0.14
 		shard.mesh = mesh
-		var mat := StandardMaterial3D.new()
-		mat.albedo_color = Color(0.95, 0.98, 1.0)
-		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		shard.material_override = mat
+		shard.material_override = _shared_shard_material()
 		shard_root.add_child(shard)
 		var offset := Vector3(randf_range(-0.22, 0.22), randf_range(0.02, 0.26), randf_range(-0.22, 0.22))
 		var tween := shard.create_tween()

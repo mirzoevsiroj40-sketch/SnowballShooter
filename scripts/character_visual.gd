@@ -34,6 +34,8 @@ const THROW_RELEASE_CLIP_TIME := 0.367
 const RIGHT_HAND_BONES := ["mixamorig6_RightHand", "mixamorig6:RightHand", "RightHand"]
 const RIGHT_HAND_INDEX_BONES := ["mixamorig6_RightHandIndex1", "mixamorig6:RightHandIndex1"]
 const MIXAMO_CHARACTER_PATH := "res://assets/characters/mixamo_character_work.glb"
+const MIXAMO_CHARACTER_SCENE := preload("res://assets/characters/mixamo_character_work.glb")
+const BREATHING_IDLE_SCENE := preload("res://assets/characters/animations/Breathing Idle.fbx")
 const ASSIGNED_ANIMATION_CLIPS := [
 	"Breathing Idle", "Climbing", "Happy Idle", "Idle (1)", "Idle",
 	"Jump (1)", "Jumping Down (1)", "Jumping Down",
@@ -113,8 +115,18 @@ var blink_time := 0.0
 var ko_locked := false
 var team_look_id := -1
 var jacket_shader_material: ShaderMaterial
+var beanie_shader_material: ShaderMaterial
+var outline_material: ShaderMaterial
 var rim_shader_materials: Array[ShaderMaterial] = []
+var jacket_mesh: MeshInstance3D
+var beanie_mesh: MeshInstance3D
+var outline_meshes: Array[MeshInstance3D] = []
+var team_look_color := Color(0.20, 0.38, 0.72)
+static var _shared_jacket_materials: Dictionary = {}
+static var _shared_beanie_materials: Dictionary = {}
+static var _shared_outline_materials: Dictionary = {}
 const TEAM_JACKET_SHADER := preload("res://assets/ui/team_jacket.gdshader")
+const TEAM_BEANIE_SHADER := preload("res://assets/ui/team_beanie.gdshader")
 const CHARACTER_RIM_SHADER := preload("res://assets/ui/character_rim.gdshader")
 const CHARACTER_OUTLINE_SHADER := preload("res://assets/ui/character_outline.gdshader")
 const HELD_SNOWBALL_RADIUS := 0.075
@@ -228,7 +240,9 @@ func _try_load_rigged_model() -> void:
 		push_warning("New Mixamo character GLB is missing: " + model_path)
 		return
 
-	var packed_model := load(model_path) as PackedScene
+	var packed_model := MIXAMO_CHARACTER_SCENE
+	if packed_model == null:
+		packed_model = load(model_path) as PackedScene
 	if packed_model == null:
 		push_warning("Could not load the new Mixamo character GLB as a PackedScene.")
 		return
@@ -454,7 +468,9 @@ func _import_breathing_idle_fbx() -> bool:
 	if not ResourceLoader.exists(source_path):
 		push_warning("Breathing Idle FBX is missing; assigned breathing animation is unavailable.")
 		return false
-	var packed := load(source_path) as PackedScene
+	var packed := BREATHING_IDLE_SCENE
+	if packed == null:
+		packed = load(source_path) as PackedScene
 	if packed == null:
 		push_warning("Could not load the Breathing Idle FBX scene.")
 		return false
@@ -1574,8 +1590,9 @@ func _apply_character_look_shaders() -> void:
 	if rigged_model == null:
 		return
 	rim_shader_materials.clear()
-	var outline := ShaderMaterial.new()
-	outline.shader = CHARACTER_OUTLINE_SHADER
+	outline_meshes.clear()
+	outline_material = _shared_outline()
+	var outline := outline_material
 	for node in rigged_model.find_children("*", "MeshInstance3D", true, false):
 		var mesh_instance := node as MeshInstance3D
 		if mesh_instance == null or mesh_instance.mesh == null:
@@ -1584,17 +1601,16 @@ func _apply_character_look_shaders() -> void:
 			var source := mesh_instance.get_active_material(0) as StandardMaterial3D
 			if source == null:
 				source = mesh_instance.mesh.surface_get_material(0) as StandardMaterial3D
-			jacket_shader_material = ShaderMaterial.new()
-			jacket_shader_material.shader = TEAM_JACKET_SHADER
+			jacket_mesh = mesh_instance
+			jacket_shader_material = null
+			var jacket_tint := StandardMaterial3D.new()
 			if source != null:
-				if source.albedo_texture != null:
-					jacket_shader_material.set_shader_parameter("albedo_tex", source.albedo_texture)
-				if source.normal_texture != null:
-					jacket_shader_material.set_shader_parameter("normal_tex", source.normal_texture)
-				if source.roughness_texture != null:
-					jacket_shader_material.set_shader_parameter("roughness_tex", source.roughness_texture)
-			mesh_instance.set_surface_override_material(0, jacket_shader_material)
-			mesh_instance.material_overlay = outline
+				jacket_tint = source.duplicate() as StandardMaterial3D
+			jacket_tint.albedo_texture = null
+			jacket_tint.albedo_color = team_look_color
+			mesh_instance.set_surface_override_material(0, jacket_tint)
+			mesh_instance.material_overlay = null
+			outline_meshes.append(mesh_instance)
 			continue
 		for surface_index in mesh_instance.mesh.get_surface_count():
 			var active := mesh_instance.get_active_material(surface_index)
@@ -1603,9 +1619,116 @@ func _apply_character_look_shaders() -> void:
 				standard.rim_enabled = true
 				standard.rim = 0.42
 				standard.rim_tint = 0.35
-		mesh_instance.material_overlay = outline
+		mesh_instance.material_overlay = null
+		outline_meshes.append(mesh_instance)
+		if String(mesh_instance.name) == "Helmet":
+			beanie_mesh = mesh_instance
 	if team_look_id >= 0:
 		apply_team_look(team_look_id)
+	else:
+		_apply_team_instance_params(team_look_color, 1.0)
+
+
+func _apply_beanie_shader(helmet: MeshInstance3D) -> void:
+	if helmet.mesh == null:
+		return
+	for surface_index in helmet.mesh.get_surface_count():
+		var source := helmet.mesh.surface_get_material(surface_index) as StandardMaterial3D
+		if source == null or String(source.resource_name) != "WS_Beanie":
+			continue
+		beanie_mesh = helmet
+		beanie_shader_material = _shared_beanie(source)
+		helmet.set_surface_override_material(surface_index, beanie_shader_material)
+		return
+
+
+func _shared_outline() -> ShaderMaterial:
+	return _outline_for_team(team_look_color)
+
+
+func _outline_for_team(team_color: Color) -> ShaderMaterial:
+	var key := team_color.to_html()
+	if _shared_outline_materials.has(key):
+		return _shared_outline_materials[key]
+	var material := ShaderMaterial.new()
+	material.shader = CHARACTER_OUTLINE_SHADER
+	material.set_shader_parameter("outline_width", 0.022)
+	material.set_shader_parameter("outline_color", team_color)
+	_shared_outline_materials[key] = material
+	return material
+
+
+func _shared_jacket(source: StandardMaterial3D) -> ShaderMaterial:
+	var key := "jacket"
+	if source != null:
+		key += str(source.albedo_texture) + str(source.normal_texture) + str(source.roughness_texture)
+	if _shared_jacket_materials.has(key):
+		return _shared_jacket_materials[key]
+	var material := ShaderMaterial.new()
+	material.shader = TEAM_JACKET_SHADER
+	material.set_shader_parameter("team_amount", 1.0)
+	if source != null:
+		if source.albedo_texture != null:
+			material.set_shader_parameter("albedo_tex", source.albedo_texture)
+		if source.normal_texture != null:
+			material.set_shader_parameter("normal_tex", source.normal_texture)
+		if source.roughness_texture != null:
+			material.set_shader_parameter("roughness_tex", source.roughness_texture)
+	_shared_jacket_materials[key] = material
+	return material
+
+
+func _shared_beanie(source: StandardMaterial3D) -> ShaderMaterial:
+	var key := "beanie"
+	if source != null:
+		key += str(source.albedo_texture)
+	if _shared_beanie_materials.has(key):
+		return _shared_beanie_materials[key]
+	var material := ShaderMaterial.new()
+	material.shader = TEAM_BEANIE_SHADER
+	if source != null and source.albedo_texture != null:
+		material.set_shader_parameter("albedo_tex", source.albedo_texture)
+	_shared_beanie_materials[key] = material
+	return material
+
+
+func get_team_look_color() -> Color:
+	return team_look_color
+
+
+func _tint_named_mesh(mesh_name: String, team_color: Color) -> void:
+	if rigged_model == null:
+		return
+	var mesh_instance := rigged_model.find_child(mesh_name, true, false) as MeshInstance3D
+	_tint_mesh_surfaces(mesh_instance, team_color, mesh_name != "Helmet")
+
+
+func _tint_mesh_surfaces(mesh_instance: MeshInstance3D, team_color: Color, clear_texture: bool) -> void:
+	if mesh_instance == null or mesh_instance.mesh == null:
+		return
+	for surface_index in mesh_instance.mesh.get_surface_count():
+		var source := mesh_instance.get_active_material(surface_index) as StandardMaterial3D
+		if source == null:
+			source = mesh_instance.mesh.surface_get_material(surface_index) as StandardMaterial3D
+		if source == null:
+			continue
+		if mesh_instance.name == "Helmet" and String(source.resource_name) != "WS_Beanie" and not String(source.resource_name).contains("Beanie"):
+			continue
+		var tinted := source.duplicate() as StandardMaterial3D
+		if clear_texture:
+			tinted.albedo_texture = null
+		tinted.albedo_color = team_color
+		tinted.rim_enabled = true
+		tinted.rim = 0.35
+		mesh_instance.set_surface_override_material(surface_index, tinted)
+
+
+func _apply_team_instance_params(team_color: Color, fade: float) -> void:
+	team_look_color = team_color
+	var outline := _outline_for_team(team_color)
+	for mesh_instance in outline_meshes:
+		if is_instance_valid(mesh_instance):
+			mesh_instance.material_overlay = null
 
 
 func _refresh_rigged_material_tint(tint: Color) -> void:
@@ -1631,28 +1754,29 @@ func set_team_marker(team_id: int) -> void:
 	if material == null:
 		return
 	if team_id == 0:
-		material.albedo_color = Color(0.18, 0.48, 0.98)
+		material.albedo_color = Color(0.10, 0.42, 1.0)
 	elif team_id == 1:
-		material.albedo_color = Color(0.92, 0.18, 0.2)
+		material.albedo_color = Color(1.0, 0.16, 0.18)
 	else:
 		material.albedo_color = Color(0.95, 0.55, 0.16)
-	# Jacket tint now carries team color; the old floating marker read as a stray orb.
-	team_marker.visible = false
+	team_marker.visible = team_id >= 0
 
 
 func apply_team_look(team_id: int) -> void:
 	team_look_id = team_id
-	if jacket_shader_material == null:
+	if jacket_mesh == null:
 		_apply_character_look_shaders()
-	if jacket_shader_material == null:
-		return
-	var team_color := Color(0.16, 0.42, 0.92)
+	var team_color := Color(0.08, 0.36, 0.98)
 	if team_id == 1:
-		team_color = Color(0.86, 0.16, 0.20)
+		team_color = Color(0.95, 0.12, 0.14)
 	elif team_id < 0:
 		team_color = Color(0.20, 0.38, 0.72)
-	jacket_shader_material.set_shader_parameter("team_color", team_color)
-	jacket_shader_material.set_shader_parameter("team_amount", 1.0)
+	team_look_id = team_id
+	team_look_color = team_color
+	_tint_mesh_surfaces(jacket_mesh, team_color, true)
+	_tint_named_mesh("Hood", team_color)
+	_tint_named_mesh("Helmet", team_color)
+	_apply_team_instance_params(team_color, 1.0)
 
 
 func set_held_snowball_visible(visible_now: bool) -> void:
@@ -1683,8 +1807,8 @@ func _ensure_held_snowball() -> void:
 	var mesh := SphereMesh.new()
 	mesh.radius = HELD_SNOWBALL_RADIUS
 	mesh.height = HELD_SNOWBALL_RADIUS * 2.0
-	mesh.radial_segments = 12
-	mesh.rings = 8
+	mesh.radial_segments = 16
+	mesh.rings = 10
 	held_snowball.mesh = mesh
 	var material := StandardMaterial3D.new()
 	material.albedo_color = Color(0.98, 0.99, 1.0)
@@ -1704,14 +1828,14 @@ func _ensure_team_marker() -> void:
 	team_marker = MeshInstance3D.new()
 	team_marker.name = "TeamMarker"
 	var mesh := SphereMesh.new()
-	mesh.radius = 0.11
-	mesh.height = 0.22
+	mesh.radius = 0.07
+	mesh.height = 0.14
 	team_marker.mesh = mesh
 	var material := StandardMaterial3D.new()
 	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	material.albedo_color = Color(0.95, 0.55, 0.16)
 	team_marker.material_override = material
-	team_marker.position = Vector3(0.0, 2.28, 0.0)
+	team_marker.position = Vector3(0.20, 1.46, 0.08)
 	team_marker.visible = false
 	add_child(team_marker)
 
@@ -1731,8 +1855,14 @@ func _update_held_snowball() -> void:
 	away.y = 0.0
 	if away.length() < 0.04:
 		away = global_basis.x
-	# Sit the ball outside the glove so the over-shoulder camera sees a full sphere.
-	held_snowball.global_position = hand + away.normalized() * 0.11 + Vector3.UP * 0.035
+	# Pull the ball out of the glove toward the camera so the sphere stays visible.
+	var toward_camera := global_basis.z
+	var camera := get_viewport().get_camera_3d()
+	if camera != null:
+		toward_camera = camera.global_position - hand
+	if toward_camera.length() < 0.001:
+		toward_camera = global_basis.z
+	held_snowball.global_position = hand + toward_camera.normalized() * 0.09 + Vector3.UP * 0.02
 
 
 func _update_invuln_blink(delta: float) -> void:
@@ -1751,8 +1881,7 @@ func _set_rigged_alpha(alpha: float) -> void:
 		else:
 			material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 			material.albedo_color.a = alpha
-	if jacket_shader_material != null:
-		jacket_shader_material.set_shader_parameter("fade", alpha)
+	pass
 	for rim_material in rim_shader_materials:
 		rim_material.set_shader_parameter("fade", alpha)
 	if is_instance_valid(jacket_material):

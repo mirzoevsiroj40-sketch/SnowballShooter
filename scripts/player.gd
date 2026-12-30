@@ -129,7 +129,8 @@ func _build_character() -> void:
 	var spring := SpringArm3D.new()
 	spring.name = "CameraCollisionArm"
 	spring.spring_length = CAMERA_DISTANCE
-	spring.margin = 0.12
+	spring.margin = 0.18
+	spring.collision_mask = 1
 	var camera_collision_shape := SphereShape3D.new()
 	camera_collision_shape.radius = CAMERA_COLLISION_RADIUS
 	spring.shape = camera_collision_shape
@@ -158,6 +159,7 @@ func _process(delta: float) -> void:
 	camera_yaw_pivot.rotation.y = lerp_angle(camera_yaw_pivot.rotation.y, target_camera_yaw, rotation_weight)
 	camera_pivot.rotation.x = lerp_angle(camera_pivot.rotation.x, target_camera_pitch, rotation_weight)
 	_tick_camera_shake(delta)
+	_fade_camera_blockers()
 
 
 func _physics_process(delta: float) -> void:
@@ -295,6 +297,71 @@ func _apply_camera_drag(relative: Vector2, sensitivity: float) -> void:
 	target_camera_pitch = clampf(target_camera_pitch, CAMERA_MIN_PITCH, CAMERA_MAX_PITCH)
 
 
+var _faded_meshes: Array[MeshInstance3D] = []
+
+
+func _fade_camera_blockers() -> void:
+	for mesh in _faded_meshes:
+		if is_instance_valid(mesh):
+			_set_mesh_fade(mesh, 0.0)
+	_faded_meshes.clear()
+	if camera == null:
+		return
+	var space := get_world_3d().direct_space_state
+	var from := camera.global_position
+	var to := global_position + Vector3.UP * 1.25
+	var query := PhysicsRayQueryParameters3D.create(from, to)
+	query.exclude = [get_rid()]
+	query.collision_mask = 1
+	var hit := space.intersect_ray(query)
+	if hit.is_empty():
+		return
+	var collider := hit.get("collider") as Node
+	if collider == null or collider == self:
+		return
+	if collider.is_in_group("combatant"):
+		return
+	if collider.name == "SnowGround":
+		return
+	var blocker_size := _collider_extent(collider)
+	if blocker_size > 3.2:
+		# Large walls stay solid. The spring arm pulls the camera forward instead.
+		return
+	for node in collider.find_children("*", "MeshInstance3D", true, false):
+		var mesh := node as MeshInstance3D
+		if mesh == null:
+			continue
+		_set_mesh_fade(mesh, 0.86)
+		_faded_meshes.append(mesh)
+
+
+func _collider_extent(collider: Node) -> float:
+	var extent := 0.0
+	for node in collider.find_children("*", "CollisionShape3D", true, false):
+		var shape_node := node as CollisionShape3D
+		if shape_node == null or shape_node.shape == null:
+			continue
+		if shape_node.shape is BoxShape3D:
+			var box := shape_node.shape as BoxShape3D
+			extent = maxf(extent, maxf(box.size.x, maxf(box.size.y, box.size.z)))
+		elif shape_node.shape is CylinderShape3D:
+			var cyl := shape_node.shape as CylinderShape3D
+			extent = maxf(extent, maxf(cyl.height, cyl.radius * 2.0))
+	return extent
+
+
+func _set_mesh_fade(mesh: MeshInstance3D, fade: float) -> void:
+	var material := mesh.material_override
+	if material is ShaderMaterial:
+		var faded := (material as ShaderMaterial).duplicate() as ShaderMaterial
+		faded.set_shader_parameter("fade", fade)
+		mesh.material_override = faded
+	elif fade > 0.0:
+		mesh.visible = false
+	else:
+		mesh.visible = true
+
+
 func _punch_camera_shake(amount: float) -> void:
 	camera_trauma = minf(camera_trauma + amount, 1.0)
 
@@ -345,6 +412,9 @@ func take_strong_hit(source_position: Vector3 = Vector3.ZERO, killer: Node = nul
 
 
 func _apply_player_hit(source_position: Vector3, killer: Node = null) -> void:
+	var hud = get_tree().get_first_node_in_group("hud")
+	if hud != null and hud.has_method("is_god_mode") and bool(hud.call("is_god_mode")):
+		return
 	if knocked_out or invulnerable or damage_cooldown > 0.0:
 		return
 	health = 0
