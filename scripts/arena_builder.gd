@@ -55,8 +55,8 @@ static func _add_boundary_buildings(host: Node3D) -> void:
 
 
 static func _add_cover(host: Node3D) -> void:
-	_dumpster(host, Vector3(-6.4, 0.0, 1.6), 12.0)
-	_dumpster(host, Vector3(6.8, 0.0, -3.4), -18.0)
+	_dumpster(host, Vector3(-7.2, 0.0, -1.4), 18.0)
+	_dumpster(host, Vector3(4.6, 0.0, 5.4), -28.0)
 	_crate(host, Vector3(-3.4, 0.0, -3.6), 0.95)
 	_crate(host, Vector3(-2.3, 0.0, -3.5), 0.78)
 	_crate(host, Vector3(3.6, 0.0, 3.2), 0.9)
@@ -85,16 +85,24 @@ static func _add_elevation(host: Node3D) -> void:
 
 static func _add_dressing(host: Node3D) -> void:
 	_window_strip(host, Vector3(-11.6, 2.15, -10.25), Vector3(4.6, 0.7, 0.08))
+	_window_strip(host, Vector3(-11.6, 2.15, -14.55), Vector3(4.6, 0.7, 0.08))
 	_window_strip(host, Vector3(11.4, 2.05, 10.15), Vector3(4.2, 0.64, 0.08))
 	_window_strip(host, Vector3(-4.5, 2.2, -15.55), Vector3(2.2, 0.7, 0.08))
 	_window_strip(host, Vector3(4.5, 2.2, -15.55), Vector3(2.2, 0.7, 0.08))
+	_window_strip(host, Vector3(-8.0, 2.25, 15.55), Vector3(2.4, 0.72, 0.08))
+	_window_strip(host, Vector3(8.0, 2.25, 15.55), Vector3(2.4, 0.72, 0.08))
+	_window_strip(host, Vector3(15.55, 2.3, 6.0), Vector3(0.08, 0.72, 2.2))
+	_window_strip(host, Vector3(15.55, 2.3, -6.0), Vector3(0.08, 0.72, 2.2))
+	_door(host, Vector3(0.0, 0.0, 15.55))
+	_door(host, Vector3(15.55, 0.0, 2.0))
 	_lamp(host, Vector3(-13.6, 0.0, -8.4))
 	_lamp(host, Vector3(13.6, 0.0, 8.6))
 	_lamp(host, Vector3(-13.4, 0.0, 8.2))
+	_lamp(host, Vector3(8.2, 0.0, 7.6))
 
 
 static func _building(host: Node3D, pos: Vector3, size: Vector3, kind: String, tint: Color) -> void:
-	_solid_box(host, pos, size, kind, tint, 0.55, maxf(size.x, size.z) * 0.18)
+	_solid_box(host, pos, size, kind, tint, 0.55, 1.0)
 	_snow_cap(host, pos + Vector3(0.0, size.y * 0.5 + 0.05, 0.0), Vector3(size.x + 0.16, 0.12, size.z + 0.16))
 
 
@@ -325,7 +333,6 @@ static func _collision_box(parent: Node, pos: Vector3, size: Vector3) -> void:
 
 static func _apply_fade_material(mesh_instance: MeshInstance3D, material: Material) -> void:
 	mesh_instance.material_override = material
-	mesh_instance.set_instance_shader_parameter("fade", 0.0)
 
 
 static func _snow_material_shared() -> ShaderMaterial:
@@ -337,8 +344,24 @@ static func _snow_material_shared() -> ShaderMaterial:
 	return _snow_material
 
 
+static func _world_tile_scale(kind: String) -> float:
+	# Brick texture has about 16 courses. 0.25 repeats/m makes each brick about 0.25 m tall.
+	match kind:
+		"brick":
+			return 0.25
+		"wood":
+			return 0.55
+		"concrete":
+			return 0.40
+		"rust", "metal":
+			return 0.50
+		_:
+			return 0.35
+
+
 static func _pbr(kind: String, tint: Color, snow: float, uv_scale: float, metallic: float) -> ShaderMaterial:
-	var key := "%s|%s|%.2f|%.2f|%.2f" % [kind, tint.to_html(), snow, uv_scale, metallic]
+	var tile := _world_tile_scale(kind)
+	var key := "%s|%s|%.2f|%.2f|%.2f" % [kind, tint.to_html(), snow, tile, metallic]
 	if _pbr_materials.has(key):
 		return _pbr_materials[key]
 	var material := ShaderMaterial.new()
@@ -350,7 +373,7 @@ static func _pbr(kind: String, tint: Color, snow: float, uv_scale: float, metall
 	material.set_shader_parameter("snow_tex", load(TEX.snow[0]))
 	material.set_shader_parameter("tint", tint)
 	material.set_shader_parameter("snow_amount", snow)
-	material.set_shader_parameter("uv_scale", uv_scale)
+	material.set_shader_parameter("uv_scale", tile)
 	material.set_shader_parameter("metallic_value", metallic)
 	_pbr_materials[key] = material
 	return material

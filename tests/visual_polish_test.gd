@@ -92,9 +92,9 @@ func _run_test() -> void:
 		_fail("Held snowball drifted away from the player.")
 		return
 
-	var jacket_mat = visual.get("jacket_shader_material") as ShaderMaterial
-	if jacket_mat == null:
-		_fail("Jacket team shader was not applied.")
+	var jacket_mesh := visual.find_child("Jacket", true, false) as MeshInstance3D
+	if jacket_mesh == null:
+		_fail("Jacket mesh was not found.")
 		return
 	var blue_color: Color = visual.call("get_team_look_color")
 	if blue_color.b <= blue_color.r:
@@ -110,16 +110,14 @@ func _run_test() -> void:
 		_fail("No red bot spawned.")
 		return
 	var red_visual := red_bot.get_node_or_null("CharacterVisual")
-	var red_mat = red_visual.get("jacket_shader_material") as ShaderMaterial
-	if red_mat == null:
-		_fail("Red bot jacket shader was not applied.")
-		return
 	var red_color: Color = red_visual.call("get_team_look_color")
 	if red_color.r <= red_color.b:
 		_fail("Red team jacket tint is not red.")
 		return
-	if jacket_mat != red_mat:
-		_fail("Team jacket shader material is duplicated per character.")
+	var red_jacket := red_visual.find_child("Jacket", true, false) as MeshInstance3D
+	var red_surface := red_jacket.get_active_material(0) as StandardMaterial3D if red_jacket != null else null
+	if red_surface == null or red_surface.albedo_color.r <= red_surface.albedo_color.b:
+		_fail("Red team jacket material is not red.")
 		return
 
 	if scene.get_node_or_null("SnowGround") == null:

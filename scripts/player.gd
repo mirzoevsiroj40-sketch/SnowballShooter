@@ -129,7 +129,8 @@ func _build_character() -> void:
 	var spring := SpringArm3D.new()
 	spring.name = "CameraCollisionArm"
 	spring.spring_length = CAMERA_DISTANCE
-	spring.margin = 0.12
+	spring.margin = 0.18
+	spring.collision_mask = 1
 	var camera_collision_shape := SphereShape3D.new()
 	camera_collision_shape.radius = CAMERA_COLLISION_RADIUS
 	spring.shape = camera_collision_shape
@@ -320,18 +321,41 @@ func _fade_camera_blockers() -> void:
 		return
 	if collider.is_in_group("combatant"):
 		return
+	if collider.name == "SnowGround":
+		return
+	var blocker_size := _collider_extent(collider)
+	if blocker_size > 3.2:
+		# Large walls stay solid. The spring arm pulls the camera forward instead.
+		return
 	for node in collider.find_children("*", "MeshInstance3D", true, false):
 		var mesh := node as MeshInstance3D
 		if mesh == null:
 			continue
-		_set_mesh_fade(mesh, 0.72)
+		_set_mesh_fade(mesh, 0.86)
 		_faded_meshes.append(mesh)
+
+
+func _collider_extent(collider: Node) -> float:
+	var extent := 0.0
+	for node in collider.find_children("*", "CollisionShape3D", true, false):
+		var shape_node := node as CollisionShape3D
+		if shape_node == null or shape_node.shape == null:
+			continue
+		if shape_node.shape is BoxShape3D:
+			var box := shape_node.shape as BoxShape3D
+			extent = maxf(extent, maxf(box.size.x, maxf(box.size.y, box.size.z)))
+		elif shape_node.shape is CylinderShape3D:
+			var cyl := shape_node.shape as CylinderShape3D
+			extent = maxf(extent, maxf(cyl.height, cyl.radius * 2.0))
+	return extent
 
 
 func _set_mesh_fade(mesh: MeshInstance3D, fade: float) -> void:
 	var material := mesh.material_override
 	if material is ShaderMaterial:
-		mesh.set_instance_shader_parameter("fade", fade)
+		var faded := (material as ShaderMaterial).duplicate() as ShaderMaterial
+		faded.set_shader_parameter("fade", fade)
+		mesh.material_override = faded
 	elif fade > 0.0:
 		mesh.visible = false
 	else:

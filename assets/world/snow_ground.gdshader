@@ -5,7 +5,7 @@ uniform sampler2D snow_tex : source_color, filter_linear_mipmap, repeat_enable;
 uniform sampler2D snow_nor : hint_normal, filter_linear_mipmap, repeat_enable;
 uniform vec4 snow_color : source_color = vec4(0.86, 0.92, 0.98, 1.0);
 uniform vec4 packed_color : source_color = vec4(0.70, 0.80, 0.90, 1.0);
-instance uniform float fade = 0.0;
+uniform float fade = 0.0;
 
 varying vec3 world_pos;
 

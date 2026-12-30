@@ -29,10 +29,10 @@ const BOT_SPAWN_POSITIONS := [
 	Vector3(5, 1.0, -8)
 ]
 const BLUE_SPAWNS := [
-	Vector3(0, 1.2, 10),
-	Vector3(-3.2, 1.0, 11),
-	Vector3(3.2, 1.0, 11),
-	Vector3(0, 1.0, 12.4)
+	Vector3(0, 1.2, 8.0),
+	Vector3(-3.2, 1.0, 6.2),
+	Vector3(3.2, 1.0, 6.2),
+	Vector3(0, 1.0, 4.8)
 ]
 const RED_SPAWNS := [
 	Vector3(-4.5, 1.0, -10),
@@ -170,18 +170,23 @@ func _create_snowfall() -> void:
 	snowfall.initial_velocity_min = 0.8
 	snowfall.initial_velocity_max = 1.6
 	snowfall.gravity = Vector3(0.0, -0.55, 0.0)
-	snowfall.scale_amount_min = 0.7
-	snowfall.scale_amount_max = 1.25
+	snowfall.scale_amount_min = 0.35
+	snowfall.scale_amount_max = 0.55
 	var mesh := SphereMesh.new()
-	mesh.radius = 0.09
-	mesh.height = 0.18
+	mesh.radius = 0.035
+	mesh.height = 0.07
 	var material := StandardMaterial3D.new()
 	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	material.albedo_color = Color(1.0, 1.0, 1.0, 0.95)
-	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	material.albedo_color = Color(1.0, 1.0, 1.0, 1.0)
+	material.transparency = BaseMaterial3D.TRANSPARENCY_DISABLED
 	mesh.material = material
 	snowfall.mesh = mesh
 	add_child(snowfall)
+	snowfall.emitting = true
+	if OS.has_feature("web"):
+		# WebGL can draw a snow particle as a stretched jacket glyph in TDM.
+		snowfall.visible = false
+		snowfall.emitting = false
 	snowfall.emitting = true
 
 
@@ -220,7 +225,7 @@ func _follow_atmosphere() -> void:
 			var camera: Camera3D = player.get("camera") as Camera3D
 			if camera != null:
 				ahead = -camera.global_basis.z * 5.0 + Vector3.UP * 1.8
-		snowfall.global_position = follow + ahead
+		snowfall.global_position = follow + ahead + Vector3(0.0, 1.4, 0.0)
 
 
 func _create_arena() -> void:
@@ -579,6 +584,10 @@ func _run_shot(shot: String) -> void:
 				hud.set("hit_marker_timer", 4.0)
 		"tdm", "sky", "snow":
 			start_tdm()
+		"close", "far":
+			start_tdm()
+			await get_tree().create_timer(0.35).timeout
+			_stage_team_read(shot == "close")
 		"reticle":
 			start_tdm()
 			await get_tree().create_timer(0.4).timeout
@@ -609,6 +618,21 @@ func _run_shot(shot: String) -> void:
 			_stage_offscreen()
 		_:
 			pass
+
+
+func _stage_team_read(close_view: bool) -> void:
+	if not is_instance_valid(player):
+		return
+	player.set("target_camera_yaw", 0.0)
+	player.set("target_camera_pitch", -0.08)
+	var distance := 3.2 if close_view else 11.0
+	for node in get_tree().get_nodes_in_group("combatant"):
+		if node == player:
+			continue
+		if node.has_method("get_team_id") and int(node.call("get_team_id")) == MatchRules.TEAM_RED:
+			node.global_position = player.global_position + Vector3(0.0, 0.0, -distance)
+			node.set("move_speed", 0.0)
+			break
 
 
 func _stage_reticle() -> void:
