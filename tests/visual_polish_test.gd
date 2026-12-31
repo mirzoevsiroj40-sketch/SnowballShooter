@@ -6,8 +6,8 @@ func _initialize() -> void:
 func _run_test() -> void:
 	var viewport_width := int(ProjectSettings.get_setting("display/window/size/viewport_width"))
 	var viewport_height := int(ProjectSettings.get_setting("display/window/size/viewport_height"))
-	if viewport_width < 390 or viewport_width > 430 or viewport_height < 800:
-		_fail("Viewport is not sized for a portrait phone: %dx%d" % [viewport_width, viewport_height])
+	if viewport_width < 800 or viewport_height < 360 or viewport_height > 430:
+		_fail("Viewport is not sized for a landscape phone: %dx%d" % [viewport_width, viewport_height])
 		return
 
 	if change_scene_to_file("res://scenes/main.tscn") != OK:

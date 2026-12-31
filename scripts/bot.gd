@@ -6,6 +6,8 @@ signal hit_landed
 const SnowballScript = preload("res://scripts/snowball.gd")
 const CharacterVisualScript = preload("res://scripts/character_visual.gd")
 const MatchRules = preload("res://scripts/match_rules.gd")
+const BotDifficulty = preload("res://scripts/bot_difficulty.gd")
+const FighterCommand = preload("res://scripts/fighter_command.gd")
 
 var max_health := 1
 var move_speed := 3.6
@@ -53,10 +55,15 @@ var smoothed_speed := 0.0
 var stuck_timer := 0.0
 var last_position := Vector3.ZERO
 var anim_sample_position := Vector3.ZERO
+var difficulty_id := BotDifficulty.NORMAL
+var reaction_left := 0.0
+var seen_target := false
+var last_command: FighterCommand
 
 
 func _ready() -> void:
 	_apply_archetype()
+	_apply_difficulty()
 	health = max_health
 	add_to_group("damageable")
 	add_to_group("combatant")
@@ -236,10 +243,12 @@ func _physics_process(delta: float) -> void:
 	elif distance < retreat_distance:
 		desired_direction = -toward_target
 	else:
+		var strafe := float(BotDifficulty.profile(difficulty_id).strafe)
 		desired_direction = toward_target.rotated(
 			Vector3.UP,
-			strafe_sign * 0.75
-		) * 0.65
+			strafe_sign * 0.75 * strafe
+		) * (0.35 + 0.40 * strafe)
+		desired_direction = _cover_direction(desired_direction, toward_target)
 
 	desired_direction = _navigate_direction(desired_direction, toward_target)
 	desired_direction = _avoid_obstacles(desired_direction, toward_target)
@@ -258,9 +267,9 @@ func _physics_process(delta: float) -> void:
 	_update_stuck(delta)
 	_update_visual(delta, toward_target, distance)
 
-	if distance >= retreat_distance and distance <= max_attack_distance:
-		if _has_line_of_sight():
-			_try_throw_snowball()
+	last_command = build_command(desired_direction, distance)
+	if last_command.throw_pressed:
+		_try_throw_snowball()
 
 
 func _on_avoidance_velocity_computed(safe_velocity: Vector3) -> void:
@@ -411,15 +420,18 @@ func _try_throw_snowball() -> void:
 	if throw_timer > 0.0 or not is_instance_valid(target):
 		return
 
-	throw_timer = throw_interval
+	throw_timer = throw_interval * float(BotDifficulty.profile(difficulty_id).throw_scale)
 	_play_throw_animation()
 	if visual != null and visual.has_method("set_held_snowball_visible"):
 		visual.call("set_held_snowball_visible", false)
+	var profile := BotDifficulty.profile(difficulty_id)
 	pending_throw_target = target.global_position + Vector3.UP * 1.15
 	if visual != null and visual.has_method("begin_throw_aim"):
 		visual.call("begin_throw_aim", pending_throw_target - global_position)
 	if target is CharacterBody3D:
-		pending_throw_target += target.velocity * 0.2
+		pending_throw_target += target.velocity * float(profile.lead)
+	var miss := float(profile.aim_error)
+	pending_throw_target += Vector3(randf_range(-miss, miss), 0.0, randf_range(-miss, miss))
 	if visual != null and visual.has_method("get_right_hand_global_position") and visual.get("rigged_model") != null:
 		throw_release_pending = true
 		throw_release_elapsed = 0.0
@@ -563,9 +575,46 @@ func _respawn() -> void:
 			visual.call("apply_team_look", team_id)
 
 
+func _apply_difficulty() -> void:
+	var scene := get_tree().current_scene if is_inside_tree() else null
+	if scene != null and scene.get("match_state") != null:
+		difficulty_id = BotDifficulty.normalize(String(scene.get("match_state").get("difficulty")))
+	else:
+		difficulty_id = BotDifficulty.NORMAL
+	reaction_left = float(BotDifficulty.profile(difficulty_id).reaction)
+
+
+func build_command(desired_direction: Vector3, distance: float) -> FighterCommand:
+	var command := FighterCommand.new()
+	command.move = Vector2(desired_direction.x, desired_direction.z)
+	var profile := BotDifficulty.profile(difficulty_id)
+	if not is_instance_valid(target) or not _has_line_of_sight():
+		seen_target = false
+		reaction_left = float(profile.reaction)
+		return command
+	if not seen_target:
+		seen_target = true
+		reaction_left = float(profile.reaction)
+	reaction_left = maxf(0.0, reaction_left - get_physics_process_delta_time())
+	var in_range := distance >= retreat_distance and distance <= max_attack_distance
+	command.throw_pressed = in_range and reaction_left <= 0.0 and throw_timer <= 0.0
+	if is_instance_valid(target):
+		command.aim_point = target.global_position + Vector3.UP * 1.15
+	return command
+
+
+func _cover_direction(desired_direction: Vector3, toward_target: Vector3) -> Vector3:
+	var cover := float(BotDifficulty.profile(difficulty_id).cover)
+	if cover <= 0.05 or not is_instance_valid(target):
+		return desired_direction
+	var side := Vector3(-toward_target.z, 0.0, toward_target.x) * strafe_sign
+	return (desired_direction + side * cover).normalized()
+
+
 func _refresh_target() -> void:
 	var best: Node3D = null
-	var best_distance := INF
+	var best_score := INF
+	var priority := String(BotDifficulty.profile(difficulty_id).target) == "priority"
 	for node in get_tree().get_nodes_in_group("combatant"):
 		if node == self or not (node is Node3D):
 			continue
@@ -574,8 +623,12 @@ func _refresh_target() -> void:
 		if node.has_method("get_team_id") and int(node.call("get_team_id")) == team_id:
 			continue
 		var distance := global_position.distance_to((node as Node3D).global_position)
-		if distance < best_distance:
-			best_distance = distance
+		var score := distance
+		if priority:
+			var health_value := float(node.get("health")) if node.get("health") != null else 1.0
+			score = health_value * 8.0 + distance
+		if score < best_score:
+			best_score = score
 			best = node as Node3D
 	if best != null:
 		target = best

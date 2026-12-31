@@ -3,6 +3,7 @@ extends CharacterBody3D
 const SnowballScript = preload("res://scripts/snowball.gd")
 const CharacterVisualScript = preload("res://scripts/character_visual.gd")
 const MatchRules = preload("res://scripts/match_rules.gd")
+const FighterCommand = preload("res://scripts/fighter_command.gd")
 
 const SPEED := 6.0
 const THROW_COOLDOWN := MatchRules.THROW_COOLDOWN
@@ -15,8 +16,8 @@ const AIM_DISTANCE := 80.0
 const CAMERA_FOLLOW_SMOOTHING := 8.0
 const CAMERA_ROTATION_SMOOTHING := 10.0
 const CAMERA_SHOULDER_OFFSET := Vector3(0.82, 1.52, 0.0)
-const CAMERA_DISTANCE := 3.10
-const CAMERA_FOV := 70.0
+const CAMERA_DISTANCE := 3.45
+const CAMERA_FOV := 76.0
 const CAMERA_COLLISION_RADIUS := 0.2
 const CAMERA_MIN_PITCH := -0.65
 const CAMERA_MAX_PITCH := 0.35
@@ -180,9 +181,8 @@ func _physics_process(delta: float) -> void:
 		return
 
 	var hud = get_tree().get_first_node_in_group("hud")
-	var input_dir := Input.get_vector("move_left", "move_right", "move_forward", "move_back")
-	if hud and hud.active_touch != -1:
-		input_dir = hud.move_vector
+	var command := read_local_command()
+	var input_dir := command.move
 
 	var direction := _get_camera_relative_direction(input_dir)
 	var input_magnitude := clampf(input_dir.length(), 0.0, 1.0)
@@ -781,7 +781,20 @@ func _respawn() -> void:
 			visual.call("apply_team_look", team_id)
 
 
+func read_local_command() -> FighterCommand:
+	var command := FighterCommand.new()
+	var hud = get_tree().get_first_node_in_group("hud")
+	command.move = Input.get_vector("move_left", "move_right", "move_forward", "move_back")
+	if hud and hud.active_touch != -1:
+		command.move = hud.move_vector
+	command.run = quick_run_enabled
+	return command
+
+
 func _apply_aim_assist(aim_point: Vector3, ray_origin: Vector3, ray_direction: Vector3) -> Vector3:
+	var hud = get_tree().get_first_node_in_group("hud")
+	if hud != null and hud.has_method("is_aim_assist_enabled") and not bool(hud.call("is_aim_assist_enabled")):
+		return aim_point
 	var target := _find_assist_target()
 	if target == null:
 		return aim_point

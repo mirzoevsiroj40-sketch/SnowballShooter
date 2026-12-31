@@ -30,7 +30,7 @@ const browser = await chromium.launch({
   ],
 });
 const context = await browser.newContext({
-  viewport: { width: 390, height: 844 },
+  viewport: { width: 844, height: 390 },
   isMobile: true,
   hasTouch: true,
   userAgent:

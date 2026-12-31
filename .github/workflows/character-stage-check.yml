@@ -170,6 +170,21 @@ jobs:
             exit 1
           fi
 
+      - name: Verify landscape menus, difficulty, and settings
+        shell: bash
+        run: |
+          set -euo pipefail
+          godot --headless --path . --script res://tests/phase1_landscape_test.gd 2>&1 | tee phase1-landscape.log
+          grep -q 'PHASE1_LANDSCAPE_OK' phase1-landscape.log
+          grep -q 'BOT_DIFFICULTY_OK' phase1-landscape.log
+          grep -q 'SETTINGS_PERSIST_OK' phase1-landscape.log
+          grep -q 'HUD_LAYOUT_OK' phase1-landscape.log
+          grep -q 'MATCH_STATE_OK' phase1-landscape.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|ERROR:' phase1-landscape.log; then
+            echo "Phase 1 landscape validation reported an error."
+            exit 1
+          fi
+
       - name: Run main scene for 180 frames
         shell: bash
         run: |
