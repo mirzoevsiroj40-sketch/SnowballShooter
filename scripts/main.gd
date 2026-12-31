@@ -135,7 +135,8 @@ func _create_environment() -> void:
 	add_child(sun)
 
 	_create_sky_dome()
-	_create_snowfall()
+	if not OS.has_feature("web"):
+		_create_snowfall()
 	_create_menu_camera()
 
 
@@ -187,7 +188,8 @@ func _create_snowfall() -> void:
 		# WebGL can draw a snow particle as a stretched jacket glyph in TDM.
 		snowfall.visible = false
 		snowfall.emitting = false
-	snowfall.emitting = true
+	else:
+		snowfall.emitting = true
 
 
 func _create_menu_camera() -> void:
@@ -584,6 +586,10 @@ func _run_shot(shot: String) -> void:
 				hud.set("hit_marker_timer", 4.0)
 		"tdm", "sky", "snow":
 			start_tdm()
+		"tdmscore":
+			start_tdm()
+			await get_tree().create_timer(0.35).timeout
+			_stage_red_score()
 		"close", "far":
 			start_tdm()
 			await get_tree().create_timer(0.35).timeout
@@ -618,6 +624,22 @@ func _run_shot(shot: String) -> void:
 			_stage_offscreen()
 		_:
 			pass
+
+
+func _stage_red_score() -> void:
+	if not is_instance_valid(player):
+		return
+	var blue_victim: Node = null
+	var red_killer: Node = null
+	for node in get_tree().get_nodes_in_group("damageable"):
+		if node == player:
+			continue
+		if node.has_method("get_team_id") and int(node.call("get_team_id")) == MatchRules.TEAM_BLUE and blue_victim == null:
+			blue_victim = node
+		elif node.has_method("get_team_id") and int(node.call("get_team_id")) == MatchRules.TEAM_RED and red_killer == null:
+			red_killer = node
+	if blue_victim != null and red_killer != null and blue_victim.has_method("take_hit"):
+		blue_victim.call("take_hit", red_killer.global_position, red_killer)
 
 
 func _stage_team_read(close_view: bool) -> void:

@@ -121,6 +121,8 @@ jobs:
           grep -q 'MULTI_KILL_TEXT_OK' oneshot-arcade.log
           grep -q 'THROW_COOLDOWN_OK' oneshot-arcade.log
           grep -q 'TDM_SCORE_OK' oneshot-arcade.log
+          grep -q 'TDM_RED_SCORE_OK' oneshot-arcade.log
+          grep -q 'TDM_SCOREBOARD_FIT_OK' oneshot-arcade.log
           grep -q 'TDM_TIMER_OK' oneshot-arcade.log
           if grep -E 'SCRIPT ERROR:|Parse Error:|ERROR:' oneshot-arcade.log; then
             echo "Oneshot arcade validation reported an error."

@@ -126,6 +126,13 @@ func _run_test() -> void:
 	if scene.get_node_or_null("ArenaNavigation") == null:
 		_fail("Arena navigation region is missing.")
 		return
+	if scene.find_child("ShippingContainer", true, false) == null:
+		_fail("Shipping container cover is missing from the yard.")
+		return
+	var player_marker := player.get_node_or_null("CharacterVisual/TeamMarker") as MeshInstance3D
+	if player_marker != null and player_marker.visible:
+		_fail("Team marker disc is still visible on the player.")
+		return
 
 	print("UI_SCALE_OK")
 	print("UI_MIN_SIZE_OK")

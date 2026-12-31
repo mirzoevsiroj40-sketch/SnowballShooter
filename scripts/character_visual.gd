@@ -1759,7 +1759,8 @@ func set_team_marker(team_id: int) -> void:
 		material.albedo_color = Color(1.0, 0.16, 0.18)
 	else:
 		material.albedo_color = Color(0.95, 0.55, 0.16)
-	team_marker.visible = team_id >= 0
+	# Jacket colors already identify the team. The old shoulder disc read as a stray blue blob.
+	team_marker.visible = false
 
 
 func apply_team_look(team_id: int) -> void:
