@@ -190,26 +190,27 @@ func _save_settings() -> void:
 func _create_tdm_scoreboard(root: Control) -> void:
 	tdm_panel = Control.new()
 	tdm_panel.name = "TdmScoreboard"
-	_place_anchored(tdm_panel, Control.PRESET_CENTER_TOP, Vector2(-148, 78), Vector2(296, 48))
+	_place_anchored(tdm_panel, Control.PRESET_CENTER_TOP, Vector2(-108, 78), Vector2(216, 44))
 	tdm_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	tdm_panel.visible = false
 	root.add_child(tdm_panel)
 
 	var blue := Panel.new()
+	blue.name = "BlueChip"
 	blue.position = Vector2(0, 2)
-	blue.size = Vector2(104, 44)
+	blue.size = Vector2(64, 40)
 	blue.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	blue.add_theme_stylebox_override("panel", UiKit.pill_style(Color(0.14, 0.40, 0.86, 0.94)))
 	tdm_panel.add_child(blue)
-	tdm_blue_label = _make_label("СИНИЕ 0", 18)
+	tdm_blue_label = _make_label("0", 22)
 	tdm_blue_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	tdm_blue_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	tdm_blue_label.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	blue.add_child(tdm_blue_label)
 
 	var timer_pill := Panel.new()
-	timer_pill.position = Vector2(108, 4)
-	timer_pill.size = Vector2(80, 40)
+	timer_pill.position = Vector2(68, 4)
+	timer_pill.size = Vector2(80, 36)
 	timer_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	timer_pill.add_theme_stylebox_override("panel", UiKit.pill_style(Color(0.97, 0.99, 1.0, 0.95)))
 	tdm_panel.add_child(timer_pill)
@@ -222,12 +223,13 @@ func _create_tdm_scoreboard(root: Control) -> void:
 	timer_pill.add_child(tdm_timer_label)
 
 	var red := Panel.new()
-	red.position = Vector2(192, 2)
-	red.size = Vector2(104, 44)
+	red.name = "RedChip"
+	red.position = Vector2(152, 2)
+	red.size = Vector2(64, 40)
 	red.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	red.add_theme_stylebox_override("panel", UiKit.pill_style(Color(0.82, 0.18, 0.22, 0.94)))
 	tdm_panel.add_child(red)
-	tdm_red_label = _make_label("0 КРАСНЫЕ", 18)
+	tdm_red_label = _make_label("0", 22)
 	tdm_red_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	tdm_red_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	tdm_red_label.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -844,7 +846,8 @@ func _apply_safe_area() -> void:
 		score_label.position = Vector2(left + 6, top + 56)
 		score_label.size = Vector2(minf(200.0, text_width), 24)
 	if tdm_panel:
-		_place_anchored(tdm_panel, Control.PRESET_CENTER_TOP, Vector2(-148, top + 74), Vector2(296, 48))
+		_place_anchored(tdm_panel, Control.PRESET_CENTER_TOP, Vector2(-108, top + 74), Vector2(216, 44))
+		_fit_scoreboard_fonts()
 	if menu_button:
 		_place_anchored(menu_button, Control.PRESET_TOP_RIGHT, Vector2(-86 - right, top + 8), Vector2(70, 64))
 	if settings_panel:
@@ -967,7 +970,56 @@ func set_tdm_scoreboard(text_value: String) -> void:
 		if tdm_timer_label:
 			tdm_timer_label.text = parts[1].strip_edges()
 		if tdm_red_label:
-			tdm_red_label.text = parts[2].strip_edges()
+			tdm_red_label.text = _score_digits(parts[2])
+		if tdm_blue_label:
+			tdm_blue_label.text = _score_digits(parts[0])
+		_fit_scoreboard_fonts()
+
+
+func _score_digits(part: String) -> String:
+	var digits := ""
+	for character in part:
+		if character >= "0" and character <= "9":
+			digits += character
+	return digits if not digits.is_empty() else "0"
+
+
+func scoreboard_fits(view_width: float) -> bool:
+	if tdm_panel == null or tdm_blue_label == null or tdm_red_label == null or tdm_timer_label == null:
+		return false
+	if tdm_panel.size.x > view_width - 24.0:
+		return false
+	return _label_fits(tdm_blue_label) and _label_fits(tdm_red_label) and _label_fits(tdm_timer_label)
+
+
+func _label_fits(label: Label) -> bool:
+	var font := label.get_theme_font("font")
+	var font_size := label.get_theme_font_size("font_size")
+	if font == null:
+		return label.text.length() <= 5
+	var text_width := font.get_string_size(label.text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
+	var width := label.size.x
+	if width < 8.0 and label.get_parent() is Control:
+		width = (label.get_parent() as Control).size.x
+	return text_width <= width - 6.0
+
+
+func _fit_scoreboard_fonts() -> void:
+	for label in [tdm_blue_label, tdm_red_label, tdm_timer_label]:
+		if label == null:
+			continue
+		var font_size := 22 if label != tdm_timer_label else 20
+		while font_size > 14 and not _label_fits_at(label, font_size):
+			font_size -= 1
+		label.add_theme_font_size_override("font_size", font_size)
+
+
+func _label_fits_at(label: Label, font_size: int) -> bool:
+	var font := label.get_theme_font("font")
+	if font == null:
+		return true
+	var text_width := font.get_string_size(label.text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
+	return text_width <= maxf(label.size.x, 48.0) - 6.0
 
 
 func set_player_kills(value: int) -> void:

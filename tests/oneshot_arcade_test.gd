@@ -126,6 +126,32 @@ func _run_test() -> void:
 	if board.find("СИНИЕ 1") < 0 or board.find("КРАСНЫЕ") < 0:
 		_fail("TDM scoreboard did not update: " + board)
 		return
+	var blue_victim: Node = null
+	var red_killer: Node = null
+	for node in get_nodes_in_group("damageable"):
+		if node == player:
+			continue
+		if int(node.get("team_id")) == MatchRules.TEAM_BLUE and blue_victim == null:
+			blue_victim = node
+		elif int(node.get("team_id")) == MatchRules.TEAM_RED and red_killer == null:
+			red_killer = node
+	if blue_victim == null or red_killer == null:
+		_fail("TDM was missing a blue victim or red killer.")
+		return
+	blue_victim.call("take_hit", red_killer.global_position, red_killer)
+	await physics_frame
+	if int(scene.get("red_score")) != 1:
+		_fail("A red kill did not raise the red score.")
+		return
+	board = String(hud.get("tdm_score_label").text)
+	if board.find("| 1 КРАСНЫЕ") < 0:
+		_fail("TDM scoreboard did not show the real red score: " + board)
+		return
+	var red_label := hud.get("tdm_red_label") as Label
+	if red_label == null or red_label.text != "1":
+		_fail("Red score chip did not show 1.")
+		return
+	print("TDM_RED_SCORE_OK")
 
 	scene.set("blue_score", 4)
 	scene.set("red_score", 2)
@@ -141,6 +167,14 @@ func _run_test() -> void:
 	print("ONESHOT_KO_OK")
 	print("MULTI_KILL_TEXT_OK")
 	print("THROW_COOLDOWN_OK")
+	if hud.has_method("scoreboard_fits"):
+		if not bool(hud.call("scoreboard_fits", 360.0)):
+			_fail("TDM scoreboard does not fit a 360 px portrait width.")
+			return
+		if not bool(hud.call("scoreboard_fits", 780.0)):
+			_fail("TDM scoreboard does not fit a 780 px landscape width.")
+			return
+	print("TDM_SCOREBOARD_FIT_OK")
 	print("TDM_SCORE_OK")
 	print("TDM_TIMER_OK")
 	print("ONESHOT_ARCADE_OK")

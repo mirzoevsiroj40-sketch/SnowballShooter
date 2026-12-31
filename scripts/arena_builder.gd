@@ -22,6 +22,7 @@ static func build(host: Node3D) -> void:
 	_add_cover(host)
 	_add_elevation(host)
 	_add_dressing(host)
+	_add_yard_props(host)
 
 
 static func _add_ground(host: Node3D) -> void:
@@ -99,6 +100,72 @@ static func _add_dressing(host: Node3D) -> void:
 	_lamp(host, Vector3(13.6, 0.0, 8.6))
 	_lamp(host, Vector3(-13.4, 0.0, 8.2))
 	_lamp(host, Vector3(8.2, 0.0, 7.6))
+
+
+static func _add_yard_props(host: Node3D) -> void:
+	_container(host, Vector3(-9.2, 0.0, -6.4), 8.0, Color(0.72, 0.22, 0.16))
+	_container(host, Vector3(9.6, 0.0, 8.4), -14.0, Color(0.18, 0.38, 0.62))
+	_container(host, Vector3(7.4, 0.0, -10.6), 90.0, Color(0.78, 0.55, 0.16))
+	_pallet_stack(host, Vector3(-5.6, 0.0, 2.2))
+	_pallet_stack(host, Vector3(2.2, 0.0, -6.8))
+	_ac_unit(host, Vector3(-13.8, 0.0, 4.6))
+	_ac_unit(host, Vector3(13.6, 0.0, -5.2))
+	_pipe(host, Vector3(-12.4, 1.55, -8.8), 4.2, 0.0)
+	_pipe(host, Vector3(12.6, 1.7, 3.4), 3.6, 90.0)
+	_fence(host, Vector3(-13.8, 0.0, -2.4), 7.0, 0.0)
+	_window_frame(host, Vector3(-8.0, 2.25, 15.48), Vector3(2.7, 0.98, 0.1))
+	_window_frame(host, Vector3(8.0, 2.25, 15.48), Vector3(2.7, 0.98, 0.1))
+	_window_frame(host, Vector3(-4.5, 2.2, -15.48), Vector3(2.5, 0.96, 0.1))
+	_window_frame(host, Vector3(4.5, 2.2, -15.48), Vector3(2.5, 0.96, 0.1))
+	_snow_ledge(host, Vector3(-11.6, 3.2, -12.4), Vector3(6.6, 0.1, 4.4))
+	_snow_ledge(host, Vector3(11.4, 3.0, 12.2), Vector3(6.2, 0.1, 4.2))
+
+
+static func _container(host: Node3D, pos: Vector3, yaw: float, tint: Color) -> void:
+	var body := StaticBody3D.new()
+	body.name = "ShippingContainer"
+	body.position = pos
+	body.rotation_degrees.y = yaw
+	host.add_child(body)
+	_mesh_box(body, Vector3(0.0, 1.2, 0.0), Vector3(5.4, 2.4, 2.2), "rust", tint, 0.28, 1.0)
+	_snow_cap(body, Vector3(0.0, 2.46, 0.0), Vector3(5.5, 0.1, 2.3))
+	_collision_box(body, Vector3(0.0, 1.2, 0.0), Vector3(5.4, 2.4, 2.2))
+
+
+static func _pallet_stack(host: Node3D, pos: Vector3) -> void:
+	var body := StaticBody3D.new()
+	body.name = "PalletStack"
+	body.position = pos
+	host.add_child(body)
+	_mesh_box(body, Vector3(0.0, 0.08, 0.0), Vector3(1.2, 0.16, 1.0), "wood", Color(0.72, 0.55, 0.34), 0.15, 1.0)
+	_mesh_box(body, Vector3(0.0, 0.42, 0.0), Vector3(0.9, 0.52, 0.8), "wood", Color(0.86, 0.7, 0.48), 0.2, 1.0)
+	_snow_cap(body, Vector3(0.0, 0.72, 0.0), Vector3(0.92, 0.06, 0.82))
+	_collision_box(body, Vector3(0.0, 0.4, 0.0), Vector3(1.2, 0.8, 1.0))
+
+
+static func _ac_unit(host: Node3D, pos: Vector3) -> void:
+	var body := StaticBody3D.new()
+	body.name = "AcUnit"
+	body.position = pos
+	host.add_child(body)
+	_mesh_box(body, Vector3(0.0, 0.55, 0.0), Vector3(1.3, 1.1, 0.9), "metal", Color(0.62, 0.66, 0.7), 0.35, 1.0)
+	_snow_cap(body, Vector3(0.0, 1.14, 0.0), Vector3(1.34, 0.08, 0.94))
+	_collision_box(body, Vector3(0.0, 0.55, 0.0), Vector3(1.3, 1.1, 0.9))
+
+
+static func _window_frame(host: Node3D, pos: Vector3, size: Vector3) -> void:
+	var outward := 0.04 if pos.z >= 0.0 else -0.04
+	var glass := Vector3(size.x * 0.72, size.y * 0.58, 0.06)
+	_window_strip(host, pos + Vector3(0.0, 0.0, outward), glass)
+	var bar := Color(0.22, 0.23, 0.25)
+	_mesh_box(host, pos + Vector3(0.0, size.y * 0.42, outward), Vector3(size.x, 0.08, 0.08), "metal", bar, 0.08, 1.0)
+	_mesh_box(host, pos + Vector3(0.0, -size.y * 0.42, outward), Vector3(size.x, 0.08, 0.08), "metal", bar, 0.08, 1.0)
+	_mesh_box(host, pos + Vector3(-size.x * 0.46, 0.0, outward), Vector3(0.08, size.y, 0.08), "metal", bar, 0.08, 1.0)
+	_mesh_box(host, pos + Vector3(size.x * 0.46, 0.0, outward), Vector3(0.08, size.y, 0.08), "metal", bar, 0.08, 1.0)
+
+
+static func _snow_ledge(host: Node3D, pos: Vector3, size: Vector3) -> void:
+	_snow_cap(host, pos, size)
 
 
 static func _building(host: Node3D, pos: Vector3, size: Vector3, kind: String, tint: Color) -> void:
@@ -207,9 +274,19 @@ static func _fence(host: Node3D, pos: Vector3, length: float, yaw: float) -> voi
 	body.rotation_degrees.y = yaw
 	host.add_child(body)
 	var posts := int(length / 1.3) + 1
+	var post_mesh := BoxMesh.new()
+	post_mesh.size = Vector3(0.1, 1.4, 0.1)
+	var multi := MultiMesh.new()
+	multi.transform_format = MultiMesh.TRANSFORM_3D
+	multi.mesh = post_mesh
+	multi.instance_count = posts
 	for i in posts:
 		var x := -length * 0.5 + float(i) * (length / float(maxi(posts - 1, 1)))
-		_mesh_box(body, Vector3(x, 0.7, 0.0), Vector3(0.1, 1.4, 0.1), "metal", Color(0.55, 0.57, 0.6), 0.2, 1.0)
+		multi.set_instance_transform(i, Transform3D(Basis.IDENTITY, Vector3(x, 0.7, 0.0)))
+	var post_instances := MultiMeshInstance3D.new()
+	post_instances.multimesh = multi
+	post_instances.material_override = _pbr("metal", Color(0.55, 0.57, 0.6), 0.2, 1.0, 0.05)
+	body.add_child(post_instances)
 	_mesh_box(body, Vector3(0.0, 1.15, 0.0), Vector3(length, 0.08, 0.06), "metal", Color(0.62, 0.64, 0.66), 0.2, 2.0)
 	_mesh_box(body, Vector3(0.0, 0.55, 0.0), Vector3(length, 0.08, 0.06), "metal", Color(0.62, 0.64, 0.66), 0.2, 2.0)
 	_collision_box(body, Vector3(0.0, 0.7, 0.0), Vector3(length, 1.4, 0.16))
@@ -341,6 +418,8 @@ static func _snow_material_shared() -> ShaderMaterial:
 		_snow_material.shader = SNOW_SHADER
 		_snow_material.set_shader_parameter("snow_tex", load(TEX.snow[0]))
 		_snow_material.set_shader_parameter("snow_nor", load(TEX.snow[1]))
+		_snow_material.set_shader_parameter("asphalt_tex", load("res://assets/world/textures/asphalt_diffuse.jpg"))
+		_snow_material.set_shader_parameter("asphalt_nor", load("res://assets/world/textures/asphalt_nor.jpg"))
 	return _snow_material
 
 

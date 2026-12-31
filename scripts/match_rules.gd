@@ -47,4 +47,4 @@ static func format_timer(time_left: float) -> String:
 
 
 static func tdm_scoreboard(blue_score: int, red_score: int, time_left: float, kill_limit: int = TDM_KILL_LIMIT) -> String:
-	return "СИНИЕ %d | %s | %d КРАСНЫЕ" % [blue_score, format_timer(time_left), kill_limit]
+	return "СИНИЕ %d | %s | %d КРАСНЫЕ" % [blue_score, format_timer(time_left), red_score]

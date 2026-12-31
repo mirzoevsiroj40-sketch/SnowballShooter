@@ -31,6 +31,7 @@ Poly Haven textures, CC0, downscaled to 512px for the web build:
 - `rusty_painted_metal` — dumpsters and barrels (`rust_*.jpg`)
 - `metal_plate` — pipes, fence rails, and lamp poles (`metal_*.jpg`)
 - `snow_02` — ground, snow mounds, and snow caps (`snow_*.jpg`)
+- `asphalt_02` — asphalt patches on the yard floor (`asphalt_*.jpg`)
 
 Source: https://polyhaven.com/license. No Kenney, Quaternius, or ambientCG packs were bundled.
 
