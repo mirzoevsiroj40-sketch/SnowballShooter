@@ -32,7 +32,7 @@ func reset_hud_layout() -> void:
 		"throw": {"x": 0.88, "y": 0.70, "scale": 1.0},
 		"run": {"x": 0.74, "y": 0.78, "scale": 1.0},
 		"menu": {"x": 0.94, "y": 0.10, "scale": 1.0},
-		"scoreboard": {"x": 0.50, "y": 0.16, "scale": 1.0},
+		"scoreboard": {"x": 0.50, "y": 0.14, "scale": 1.0},
 	}
 	hud_opacity = 1.0
 

@@ -180,6 +180,7 @@ jobs:
           grep -q 'SETTINGS_PERSIST_OK' phase1-landscape.log
           grep -q 'HUD_LAYOUT_OK' phase1-landscape.log
           grep -q 'MATCH_STATE_OK' phase1-landscape.log
+          grep -q 'PHASE1_REVIEW_OK' phase1-landscape.log
           if grep -E 'SCRIPT ERROR:|Parse Error:|ERROR:' phase1-landscape.log; then
             echo "Phase 1 landscape validation reported an error."
             exit 1
