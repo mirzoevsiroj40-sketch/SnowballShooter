@@ -36,6 +36,8 @@ var tdm_timer_label: Label
 var tdm_red_label: Label
 var tdm_panel: Control
 var kill_label: Label
+var fps_counter: Label
+var _fps_refresh := 0.0
 var kill_icon: TextureRect
 var kill_row: Control
 var active_touch := -1
@@ -222,6 +224,7 @@ func _ready() -> void:
 
 
 func _process(delta: float) -> void:
+	_update_fps_counter(delta)
 	_update_offscreen_indicators()
 	_place_idle_joystick()
 	_process_online()
@@ -382,6 +385,13 @@ func _create_kill_row(root: Control) -> void:
 	kill_label.position = Vector2(46, 4)
 	kill_label.size = Vector2(54, 32)
 	kill_row.add_child(kill_label)
+	fps_counter = _make_label("", 14)
+	fps_counter.name = "FpsCounter"
+	fps_counter.position = Vector2(16, 128)
+	fps_counter.size = Vector2(220, 22)
+	fps_counter.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	fps_counter.visible = false
+	root.add_child(fps_counter)
 
 
 func _create_settings_ui(root: Control) -> void:
@@ -1083,6 +1093,8 @@ func _apply_safe_area() -> void:
 		_place_hud_item(quick_run_button, "run", Vector2(92, 78))
 	if kill_row:
 		_place_anchored(kill_row, Control.PRESET_TOP_LEFT, Vector2(16 + left, top + 84), Vector2(108, 40))
+	if fps_counter:
+		fps_counter.position = Vector2(16 + left, top + 126)
 	_apply_hud_opacity()
 
 
@@ -1133,6 +1145,7 @@ func set_match_hud_visible(visible_now: bool) -> void:
 		tdm_panel.visible = visible_now and (mode_name == "tdm" or mode_name == "rounds")
 	if kill_row:
 		kill_row.visible = visible_now and mode_name == "tdm"
+	_refresh_fps_counter_visibility()
 	_refresh_round_buttons(visible_now)
 	if throw_button:
 		throw_button.visible = visible_now
@@ -2395,23 +2408,52 @@ func _build_settings_screen() -> void:
 	graphics_tab.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	graphics_tab.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	settings_screen.add_child(graphics_tab)
-	_add_tab_label(graphics_tab, "Качество", Vector2(36, 112))
-	var qualities := [["Низкие", "low", "QualityLow"], ["Средние", "medium", "QualityMedium"], ["Высокие", "high", "QualityHigh"]]
+	_add_tab_label(graphics_tab, "Качество", Vector2(24, 108))
+	var qualities := [
+		["Очень низко", "very_low", "QualityVeryLow"],
+		["Низко", "low", "QualityLow"],
+		["Средне", "medium", "QualityMedium"],
+		["Высоко", "high", "QualityHigh"],
+		["Ультра", "ultra", "QualityUltra"],
+		["Авто", "auto", "QualityAuto"],
+	]
 	for i in qualities.size():
-		var button := _make_button(String(qualities[i][0]), Vector2(36 + i * 150, 144), Vector2(140, 48), Color(0.18, 0.42, 0.70), Control.PRESET_TOP_LEFT)
+		var col := i % 3
+		var row := int(i / 3)
+		var button := _make_button(String(qualities[i][0]), Vector2(24 + col * 168, 128 + row * 46), Vector2(158, 42), Color(0.18, 0.42, 0.70), Control.PRESET_TOP_LEFT)
 		button.name = String(qualities[i][2])
 		button.pressed.connect(_set_quality.bind(String(qualities[i][1])))
 		graphics_tab.add_child(button)
-	var shadows_button := _make_button("Тени", Vector2(36, 208), Vector2(160, 48), Color(0.20, 0.38, 0.58), Control.PRESET_TOP_LEFT)
+	var auto_label := _make_label("", 16)
+	auto_label.name = "AutoPresetLabel"
+	auto_label.position = Vector2(530, 132)
+	auto_label.size = Vector2(280, 72)
+	auto_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	graphics_tab.add_child(auto_label)
+	var shadows_button := _make_button("Тени", Vector2(24, 226), Vector2(120, 40), Color(0.20, 0.38, 0.58), Control.PRESET_TOP_LEFT)
 	shadows_button.name = "ShadowsButton"
 	shadows_button.pressed.connect(_toggle_shadows)
 	graphics_tab.add_child(shadows_button)
-	_add_tab_label(graphics_tab, "Кадры", Vector2(220, 216))
-	for i in [30, 60]:
-		var fps_button := _make_button(str(i), Vector2(300 + (0 if i == 30 else 90), 208), Vector2(80, 48), Color(0.16, 0.40, 0.66), Control.PRESET_TOP_LEFT)
-		fps_button.name = "Fps%d" % i
-		fps_button.pressed.connect(_set_fps.bind(i))
+	_add_tab_label(graphics_tab, "Кадры", Vector2(156, 232))
+	var fps_x := 230
+	for fps_value in [30, 60, 90, 120]:
+		var fps_button := _make_button(str(fps_value), Vector2(fps_x, 226), Vector2(64, 40), Color(0.16, 0.40, 0.66), Control.PRESET_TOP_LEFT)
+		fps_button.name = "Fps%d" % fps_value
+		fps_button.pressed.connect(_set_fps.bind(fps_value))
 		graphics_tab.add_child(fps_button)
+		fps_x += 70
+	var dyn_button := _make_button("Динамика", Vector2(24, 274), Vector2(150, 40), Color(0.16, 0.38, 0.58), Control.PRESET_TOP_LEFT)
+	dyn_button.name = "DynResButton"
+	dyn_button.pressed.connect(_toggle_dynamic_resolution)
+	graphics_tab.add_child(dyn_button)
+	var fps_toggle := _make_button("Счётчик FPS", Vector2(184, 274), Vector2(160, 40), Color(0.16, 0.38, 0.58), Control.PRESET_TOP_LEFT)
+	fps_toggle.name = "FpsCounterButton"
+	fps_toggle.pressed.connect(_toggle_fps_counter)
+	graphics_tab.add_child(fps_toggle)
+	var fps_details := _make_button("мс и масштаб", Vector2(354, 274), Vector2(160, 40), Color(0.16, 0.38, 0.58), Control.PRESET_TOP_LEFT)
+	fps_details.name = "FpsDetailsButton"
+	fps_details.pressed.connect(_toggle_fps_details)
+	graphics_tab.add_child(fps_details)
 
 	var sound_tab := Control.new()
 	sound_tab.name = "SoundTab"
@@ -2589,6 +2631,10 @@ func _set_quality(value: String) -> void:
 	if game_settings == null:
 		return
 	game_settings.quality = value
+	if value == "very_low":
+		game_settings.fps_limit = 30
+	elif int(game_settings.fps_limit) == 30 and value != "very_low":
+		game_settings.fps_limit = 60
 	_save_settings()
 	_refresh_settings_labels()
 
@@ -2607,6 +2653,63 @@ func _set_fps(value: int) -> void:
 	game_settings.fps_limit = value
 	_save_settings()
 	_refresh_settings_labels()
+
+
+func _toggle_dynamic_resolution() -> void:
+	if game_settings == null:
+		return
+	game_settings.dynamic_resolution = not bool(game_settings.dynamic_resolution)
+	_save_settings()
+	_refresh_settings_labels()
+
+
+func _toggle_fps_counter() -> void:
+	if game_settings == null:
+		return
+	game_settings.show_fps = not bool(game_settings.show_fps)
+	_save_settings()
+	_refresh_settings_labels()
+	_refresh_fps_counter_visibility()
+
+
+func _toggle_fps_details() -> void:
+	if game_settings == null:
+		return
+	game_settings.show_fps_details = not bool(game_settings.show_fps_details)
+	_save_settings()
+	_refresh_settings_labels()
+
+
+func refresh_graphics_labels() -> void:
+	_refresh_settings_labels()
+
+
+func _refresh_fps_counter_visibility() -> void:
+	if fps_counter == null:
+		return
+	var show := game_settings != null and bool(game_settings.show_fps) and match_hud_visible
+	fps_counter.visible = show
+
+
+func _update_fps_counter(delta: float) -> void:
+	if fps_counter == null or not fps_counter.visible:
+		return
+	_fps_refresh -= delta
+	if _fps_refresh > 0.0:
+		return
+	_fps_refresh = 0.25
+	var fps := Engine.get_frames_per_second()
+	var text := "FPS %d" % int(round(fps))
+	if game_settings != null and bool(game_settings.show_fps_details):
+		var frame_ms := 0.0 if fps <= 0.0 else 1000.0 / fps
+		var scale := 1.0
+		var scene := get_tree().current_scene
+		if scene != null:
+			var runtime := scene.get_node_or_null("GraphicsRuntime")
+			if runtime != null and runtime.has_method("current_scale"):
+				scale = float(runtime.call("current_scale"))
+		text = "FPS %d  %.1fms  %.2f" % [int(round(fps)), frame_ms, scale]
+	fps_counter.text = text
 
 
 func _toggle_aim_assist() -> void:
@@ -2660,12 +2763,37 @@ func _refresh_settings_labels() -> void:
 	for i in settings_tab_buttons.size():
 		var selected := settings_tab_ids[i] == active_settings_tab
 		UiKit.style_choice(settings_tab_buttons[i], Color(0.16, 0.36, 0.60), selected, settings_tab_buttons[i].get_theme_font_size("font_size"))
+	_mark_choice(settings_screen.find_child("QualityVeryLow", true, false) as Button, String(game_settings.quality) == "very_low", Color(0.18, 0.42, 0.70))
 	_mark_choice(settings_screen.find_child("QualityLow", true, false) as Button, String(game_settings.quality) == "low", Color(0.18, 0.42, 0.70))
 	_mark_choice(settings_screen.find_child("QualityMedium", true, false) as Button, String(game_settings.quality) == "medium", Color(0.18, 0.42, 0.70))
 	_mark_choice(settings_screen.find_child("QualityHigh", true, false) as Button, String(game_settings.quality) == "high", Color(0.18, 0.42, 0.70))
+	_mark_choice(settings_screen.find_child("QualityUltra", true, false) as Button, String(game_settings.quality) == "ultra", Color(0.18, 0.42, 0.70))
+	_mark_choice(settings_screen.find_child("QualityAuto", true, false) as Button, String(game_settings.quality) == "auto", Color(0.18, 0.42, 0.70))
+	var refresh_hz := 60.0
+	var detect := load("res://scripts/device_detect.gd")
+	if detect != null:
+		refresh_hz = float(detect.read_refresh_hz())
+		var supported: Array = detect.supported_fps_targets(refresh_hz)
+		for fps_value in [30, 60, 90, 120]:
+			var fps_button := settings_screen.find_child("Fps%d" % fps_value, true, false) as Button
+			if fps_button != null:
+				fps_button.visible = supported.has(fps_value)
 	_mark_choice(settings_screen.find_child("Fps30", true, false) as Button, int(game_settings.fps_limit) == 30, Color(0.16, 0.40, 0.66))
 	_mark_choice(settings_screen.find_child("Fps60", true, false) as Button, int(game_settings.fps_limit) == 60, Color(0.16, 0.40, 0.66))
+	_mark_choice(settings_screen.find_child("Fps90", true, false) as Button, int(game_settings.fps_limit) == 90, Color(0.16, 0.40, 0.66))
+	_mark_choice(settings_screen.find_child("Fps120", true, false) as Button, int(game_settings.fps_limit) == 120, Color(0.16, 0.40, 0.66))
 	_mark_choice(shadows_button, bool(game_settings.shadows), Color(0.20, 0.38, 0.58))
+	_mark_choice(settings_screen.find_child("DynResButton", true, false) as Button, bool(game_settings.dynamic_resolution), Color(0.16, 0.38, 0.58))
+	_mark_choice(settings_screen.find_child("FpsCounterButton", true, false) as Button, bool(game_settings.show_fps), Color(0.16, 0.38, 0.58))
+	_mark_choice(settings_screen.find_child("FpsDetailsButton", true, false) as Button, bool(game_settings.show_fps_details), Color(0.16, 0.38, 0.58))
+	var auto_label := settings_screen.find_child("AutoPresetLabel", true, false) as Label
+	if auto_label != null:
+		var profile := load("res://scripts/graphics_profile.gd")
+		var resolved := String(game_settings.resolved_quality)
+		if String(game_settings.quality) == "auto":
+			auto_label.text = "Авто: %s" % (profile.label_for(resolved) if profile != null else resolved)
+		else:
+			auto_label.text = profile.label_for(String(game_settings.quality)) if profile != null else String(game_settings.quality)
 
 
 func _mark_choice(button: Button, selected: bool, fill: Color) -> void:

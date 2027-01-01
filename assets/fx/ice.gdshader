@@ -27,13 +27,13 @@ void fragment() {
 	float blue = 1.0 - smoothstep(0.03, 0.065, abs(abs(world.x) - 3.4));
 	float ring = abs(length(world) - 1.55);
 	float circle = 1.0 - smoothstep(0.03, 0.07, ring);
-	vec3 ice = mix(ice_color.rgb, vec3(0.78, 0.90, 0.96), 0.28) + vec3(grain) - vec3(0.08, 0.09, 0.10) * marks;
+	vec3 ice = mix(ice_color.rgb, vec3(0.62, 0.80, 0.90), 0.18) + vec3(grain) - vec3(0.08, 0.09, 0.10) * marks;
 	ice = mix(ice, vec3(0.70, 0.22, 0.24), center * 0.42);
 	ice = mix(ice, vec3(0.22, 0.42, 0.72), blue * 0.28);
 	ice = mix(ice, vec3(0.24, 0.44, 0.74), circle * 0.24);
 	ALBEDO = ice;
-	ROUGHNESS = mix(0.05, 0.18, marks);
-	METALLIC = 0.04;
-	SPECULAR = 0.86;
-	EMISSION = vec3(0.05, 0.09, 0.12) * (0.08 + grain);
+	ROUGHNESS = mix(0.28, 0.42, marks);
+	METALLIC = 0.0;
+	SPECULAR = 0.28;
+	EMISSION = vec3(0.02, 0.04, 0.06) * (0.04 + grain);
 }

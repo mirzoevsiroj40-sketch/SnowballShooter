@@ -1885,6 +1885,10 @@ func _enable_character_shadows() -> void:
 			continue
 		mesh_instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 		mesh_instance.extra_cull_margin = maxf(mesh_instance.extra_cull_margin, 0.4)
+		mesh_instance.lod_bias = 1.0
+		mesh_instance.visibility_range_end = 96.0
+		mesh_instance.visibility_range_end_margin = 6.0
+		mesh_instance.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
 
 func _wants_blob_shadow() -> bool:
 	# Real directional shadows stay on for phone web. Godot caps

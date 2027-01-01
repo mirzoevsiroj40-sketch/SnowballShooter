@@ -6,18 +6,26 @@ static var _burst_mesh: SphereMesh
 static var _burst_material: StandardMaterial3D
 
 
+static func _density() -> float:
+	var profile := load("res://scripts/graphics_profile.gd")
+	if profile == null:
+		return 1.0
+	return float(profile.particle_density)
+
+
 static func spawn_hit_burst(host: Node, world_position: Vector3) -> void:
-	_spawn_burst(host, world_position, 22, 0.9, 0.8, 1.8, 0.72)
+	_spawn_burst(host, world_position, maxi(4, int(round(22.0 * _density()))), 0.9, 0.8, 1.8, 0.72)
 
 
 static func spawn_snow_kick(host: Node, world_position: Vector3) -> void:
-	_spawn_burst(host, world_position + Vector3(0.0, 0.08, 0.0), 12, 0.55, 0.9, 1.8, 0.42)
+	_spawn_burst(host, world_position + Vector3(0.0, 0.08, 0.0), maxi(3, int(round(12.0 * _density()))), 0.55, 0.9, 1.8, 0.42)
 
 
 static func spawn_hit_puff(host: Node, world_position: Vector3) -> void:
 	if host == null or not host.is_inside_tree():
 		return
-	for index in range(7):
+	var puff_count := maxi(2, int(round(7.0 * _density())))
+	for index in range(puff_count):
 		var puff := MeshInstance3D.new()
 		puff.name = "HitPuff"
 		var mesh := SphereMesh.new()
@@ -40,7 +48,7 @@ static func spawn_hit_puff(host: Node, world_position: Vector3) -> void:
 
 
 static func spawn_impact_puff(host: Node, world_position: Vector3) -> void:
-	_spawn_burst(host, world_position, 16, 0.34, 1.6, 3.2, 0.46)
+	_spawn_burst(host, world_position, maxi(4, int(round(16.0 * _density()))), 0.34, 1.6, 3.2, 0.46)
 
 
 static func spawn_wall_decal(host: Node, world_position: Vector3, normal: Vector3) -> void:
