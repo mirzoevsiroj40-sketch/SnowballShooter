@@ -49,15 +49,31 @@ func _check_size(size: Vector2i) -> void:
 	root.add_child(hud)
 	await process_frame
 	await process_frame
-	hud.call("show_online_screen")
+	# Layout only: show_online_screen() opens the placeholder WebSocket, and a 404
+	# prints ERROR lines that fail the CI log scan.
+	var screen: Control = hud.get("online_screen")
+	if screen == null:
+		_fail("online screen missing at %s" % size)
+		hud.queue_free()
+		await process_frame
+		return
+	screen.visible = true
+	var ui: Node = hud.get("online_ui")
+	if ui == null:
+		_fail("online ui missing at %s" % size)
+		hud.queue_free()
+		await process_frame
+		return
+	ui.call("show_menu")
 	await process_frame
 	await process_frame
-	_check_tree(hud.get("online_ui"), "online_menu", size)
+	if hud.get("net_session") != null:
+		_fail("overlap check opened a network session at %s" % size)
+	_check_tree(ui, "online_menu", size)
 	hud.call("show_create_room")
 	await process_frame
 	await process_frame
 	await process_frame
-	var ui: Node = hud.get("online_ui")
 	_check_tree(ui, "create_room", size)
 	_check_selected(ui, size)
 	hud.call("show_code_panel")
