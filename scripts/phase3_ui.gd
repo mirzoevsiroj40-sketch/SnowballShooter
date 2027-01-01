@@ -319,24 +319,25 @@ func show_vote(cards: Array, seconds: int) -> void:
 	vote_panel.get_node("Timer").text = "Голосование: %d" % seconds
 	var bar := vote_panel.get_node_or_null("Bar") as ColorRect
 	if bar != null:
-		bar.size.x = 560.0 * clampf(float(seconds) / 15.0, 0.0, 1.0)
+		bar.size.x = 788.0 * clampf(float(seconds) / 15.0, 0.0, 1.0)
 	for card in cards:
 		var map_id := String(card.id)
-		var button := _button("", Vector2.ZERO, Vector2(180, 132))
+		var button := _button("", Vector2.ZERO, Vector2(152, 132))
 		button.clip_contents = false
 		var preview := TextureRect.new()
 		preview.texture = _map_preview(map_id)
 		preview.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		preview.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 		preview.position = Vector2(8, 8)
-		preview.size = Vector2(164, 52)
+		preview.size = Vector2(136, 52)
 		preview.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		if bool(card.get("repeat", false)):
 			preview.modulate = Color(0.82, 0.90, 1.0)
 		button.add_child(preview)
 		var name_label := _label(String(card.label), 13)
 		name_label.position = Vector2(8, 64)
-		name_label.size = Vector2(164, 20)
+		name_label.size = Vector2(136, 20)
+		name_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		button.add_child(name_label)
 		var count := _label("%d" % int(vote_counts.get(map_id, 0)), 16)
 		count.position = Vector2(8, 90)
@@ -512,13 +513,13 @@ func _build_chat() -> void:
 
 
 func _build_vote() -> void:
-	vote_panel = _panel(Vector2(122, 70), Vector2(600, 248))
+	vote_panel = _panel(Vector2(12, 54), Vector2(820, 268))
 	vote_panel.z_index = 2
 	var bar := ColorRect.new()
 	bar.name = "Bar"
 	bar.color = Color(0.95, 0.82, 0.28)
 	bar.position = Vector2(16, 42)
-	bar.size = Vector2(560, 8)
+	bar.size = Vector2(788, 8)
 	vote_panel.add_child(bar)
 	vote_panel.name = "VotePanel"
 	var timer := _label("Голосование", 20)
@@ -528,9 +529,9 @@ func _build_vote() -> void:
 	vote_panel.add_child(timer)
 	var cards := HBoxContainer.new()
 	cards.name = "Cards"
-	cards.position = Vector2(16, 56)
-	cards.size = Vector2(568, 148)
-	cards.add_theme_constant_override("separation", 12)
+	cards.position = Vector2(12, 56)
+	cards.size = Vector2(796, 148)
+	cards.add_theme_constant_override("separation", 8)
 	vote_panel.add_child(cards)
 	vote_panel.visible = false
 	add_child(vote_panel)

@@ -299,7 +299,13 @@ func _on_avoidance_velocity_computed(safe_velocity: Vector3) -> void:
 
 func _apply_horizontal_velocity(wanted: Vector3, delta: float) -> void:
 	var horizontal := Vector3(velocity.x, 0.0, velocity.z)
-	horizontal = horizontal.move_toward(wanted, ACCELERATION * delta)
+	var accel := ACCELERATION
+	var scene := get_tree().current_scene
+	if scene != null and scene.get("current_map_id") != null:
+		var MapCatalog = load("res://scripts/map_catalog.gd")
+		if MapCatalog.on_ice(String(scene.get("current_map_id")), global_position):
+			accel *= 0.38
+	horizontal = horizontal.move_toward(wanted, accel * delta)
 	velocity.x = horizontal.x
 	velocity.z = horizontal.z
 

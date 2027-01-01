@@ -70,6 +70,8 @@ var game_audio: Node
 var match_state: Node
 var game_settings: RefCounted
 var sun_light: DirectionalLight3D
+var current_map_id := "yard"
+var arena_root: Node3D
 
 
 func _ready() -> void:
@@ -258,10 +260,29 @@ func _follow_atmosphere() -> void:
 
 
 func _create_arena() -> void:
-	ArenaBuilder.build(self)
+	load_map("yard")
+
+
+func load_map(map_id: String) -> void:
+	var next_id := MapCatalog.sanitize(map_id)
+	if arena_root != null and current_map_id == next_id and arena_root.get_child_count() > 0:
+		return
+	current_map_id = next_id
+	if arena_root != null:
+		arena_root.free()
+	arena_root = Node3D.new()
+	arena_root.name = "ArenaRoot"
+	add_child(arena_root)
+	ArenaBuilder.build(arena_root, current_map_id)
+	_bake_navigation()
+	if match_state != null:
+		match_state.map_id = current_map_id
 
 
 func _bake_navigation() -> void:
+	var existing := get_node_or_null("ArenaNavigation")
+	if existing != null:
+		existing.free()
 	var region := NavigationRegion3D.new()
 	region.name = "ArenaNavigation"
 	var navmesh := NavigationMesh.new()
@@ -275,6 +296,10 @@ func _bake_navigation() -> void:
 	region.navigation_mesh = navmesh
 	add_child(region)
 	region.bake_navigation_mesh(false)
+
+
+func map_spawn(team: int, index: int) -> Vector3:
+	return MapCatalog.spawn_at(current_map_id, team, index)
 
 
 func _add_box(pos: Vector3, size: Vector3, color: Color, solid: bool) -> void:
@@ -379,7 +404,8 @@ func start_configured_match(config: Dictionary) -> void:
 	if match_state == null:
 		return
 	match_state.mode_name = String(config.get("mode", "tdm"))
-	match_state.map_id = "yard"
+	match_state.map_id = MapCatalog.sanitize(String(config.get("map", "yard")))
+	load_map(match_state.map_id)
 	match_state.team_size = clampi(int(config.get("team_size", 4)), 1, 5)
 	match_state.difficulty = BotDifficulty.normalize(String(config.get("difficulty", BotDifficulty.NORMAL)))
 	match_state.kill_limit = clampi(int(config.get("kill_limit", MatchRules.TDM_KILL_LIMIT)), 5, 50)
@@ -405,12 +431,16 @@ func start_online_match() -> void:
 	var session: Node = hud.call("active_net_session") if hud != null and hud.has_method("active_net_session") else null
 	if session != null and String(session.lobby.get("mode", "tdm")) == "rounds":
 		mode_name = "rounds"
+	var online_map := "yard"
+	if session != null:
+		online_map = MapCatalog.sanitize(String(session.lobby.get("map", "yard")))
+	load_map(online_map)
 	match_over = false
 	blue_score = 0
 	red_score = 0
 	player_kills = 0
 	tdm_time_left = 300.0
-	_spawn_player(BLUE_SPAWNS[0], MatchRules.TEAM_BLUE)
+	_spawn_player(map_spawn(MatchRules.TEAM_BLUE, 0), MatchRules.TEAM_BLUE)
 	if is_instance_valid(player):
 		player.set("online_visual_throw", true)
 	hud.visible = true
@@ -425,6 +455,9 @@ func start_online_match() -> void:
 func apply_online_snapshot(snapshot: Dictionary) -> void:
 	if not online_active:
 		return
+	var snap_map := MapCatalog.sanitize(String(snapshot.get("map", current_map_id)))
+	if snap_map != current_map_id:
+		load_map(snap_map)
 	blue_score = int(snapshot.get("b", blue_score))
 	red_score = int(snapshot.get("r", red_score))
 	tdm_time_left = float(snapshot.get("tm", tdm_time_left))
@@ -697,7 +730,9 @@ func start_waves() -> void:
 	match_over = false
 	score = 0
 	current_wave = 1
-	_spawn_player(Vector3(0, 1.2, 7), MatchRules.TEAM_BLUE)
+	if match_state != null:
+		load_map(String(match_state.map_id))
+	_spawn_player(MapCatalog.wave_player(current_map_id), MatchRules.TEAM_BLUE)
 	hud.visible = true
 	hud.hide_menu()
 	hud.set_mode("waves")
@@ -734,16 +769,18 @@ func start_rounds() -> void:
 	offline_owned = {}
 	loss_blue = 0
 	loss_red = 0
-	_spawn_player(BLUE_SPAWNS[0], MatchRules.TEAM_BLUE)
+	if match_state != null:
+		load_map(String(match_state.map_id))
+	_spawn_player(map_spawn(MatchRules.TEAM_BLUE, 0), MatchRules.TEAM_BLUE)
 	var allies := 1
 	var enemies := 2
 	if match_state != null:
 		allies = maxi(0, int(match_state.team_size) - 1)
 		enemies = int(match_state.team_size)
 	for i in range(allies):
-		_spawn_tdm_bot(MatchRules.TEAM_BLUE, i, BLUE_SPAWNS[mini(i + 1, BLUE_SPAWNS.size() - 1)], BOT_TYPES[i % BOT_TYPES.size()])
+		_spawn_tdm_bot(MatchRules.TEAM_BLUE, i, map_spawn(MatchRules.TEAM_BLUE, i + 1), BOT_TYPES[i % BOT_TYPES.size()])
 	for i in range(enemies):
-		_spawn_tdm_bot(MatchRules.TEAM_RED, i, RED_SPAWNS[mini(i, RED_SPAWNS.size() - 1)], BOT_TYPES[i % BOT_TYPES.size()])
+		_spawn_tdm_bot(MatchRules.TEAM_RED, i, map_spawn(MatchRules.TEAM_RED, i), BOT_TYPES[i % BOT_TYPES.size()])
 	hud.visible = true
 	hud.hide_menu()
 	hud.set_mode("rounds")
@@ -1072,7 +1109,7 @@ func _stage_phase3_shot(shot: String) -> void:
 			round_phase = "live"
 			round_time = 72.0
 			_refresh_round_hud("")
-			ui.vote_counts = {"yard": 2, "repeat": 1}
+			ui.vote_counts = {"yard": 2, "village": 1, "port": 1, "park": 0, "base": 1}
 			ui.own_vote = "yard"
 			ui.show_vote(MapCatalog.vote_cards("yard"), 11)
 			if hud.has_method("set_match_hud_visible"):
@@ -1120,16 +1157,18 @@ func start_tdm() -> void:
 	else:
 		tdm_time_left = MatchRules.TDM_DURATION
 	kill_streak = 0
-	_spawn_player(BLUE_SPAWNS[0], MatchRules.TEAM_BLUE)
+	if match_state != null:
+		load_map(String(match_state.map_id))
+	_spawn_player(map_spawn(MatchRules.TEAM_BLUE, 0), MatchRules.TEAM_BLUE)
 	var allies := 3
 	var enemies := 4
 	if match_state != null and match_state.mode_name == "tdm" and int(match_state.team_size) != 4:
 		allies = maxi(0, int(match_state.team_size) - 1)
 		enemies = int(match_state.team_size)
 	for i in range(allies):
-		_spawn_tdm_bot(MatchRules.TEAM_BLUE, i, BLUE_SPAWNS[i + 1], BOT_TYPES[i % BOT_TYPES.size()])
+		_spawn_tdm_bot(MatchRules.TEAM_BLUE, i, map_spawn(MatchRules.TEAM_BLUE, i + 1), BOT_TYPES[i % BOT_TYPES.size()])
 	for i in range(enemies):
-		_spawn_tdm_bot(MatchRules.TEAM_RED, i, RED_SPAWNS[i], BOT_TYPES[i % BOT_TYPES.size()])
+		_spawn_tdm_bot(MatchRules.TEAM_RED, i, map_spawn(MatchRules.TEAM_RED, i), BOT_TYPES[i % BOT_TYPES.size()])
 	hud.visible = true
 	hud.hide_menu()
 	hud.set_mode("tdm")
@@ -1196,8 +1235,9 @@ func _spawn_wave_bot(slot_index: int) -> void:
 	bot.move_speed = minf(3.4 + (current_wave - 1) * 0.08, 4.4)
 	bot.throw_interval = maxf(1.05 - (current_wave - 1) * 0.04, 0.7)
 	add_child(bot)
-	var spawn_at: Vector3 = BOT_SPAWN_POSITIONS[slot_index % BOT_SPAWN_POSITIONS.size()]
-	if slot_index >= BOT_SPAWN_POSITIONS.size():
+	var wave_spawns: Array = MapCatalog.wave_bots(current_map_id)
+	var spawn_at: Vector3 = wave_spawns[slot_index % wave_spawns.size()]
+	if slot_index >= wave_spawns.size():
 		spawn_at += Vector3(float(slot_index - 2) * 1.6, 0.0, -1.4)
 	bot.global_position = spawn_at
 	bot.set_spawn_position(spawn_at)
@@ -1387,6 +1427,15 @@ func _run_shot(shot: String) -> void:
 			return_to_menu()
 			if hud != null and hud.has_method("show_match_setup"):
 				hud.call("show_match_setup")
+		"yard_spawn", "village_spawn", "port_spawn", "park_spawn", "base_spawn", "yard_match", "village_match", "port_match", "park_match", "base_match":
+			var map_id := shot.get_slice("_", 0)
+			if match_state != null:
+				match_state.map_id = map_id
+				match_state.team_size = 4
+			start_tdm()
+			shot_lock = true
+			if shot.ends_with("_match"):
+				await get_tree().create_timer(4.0).timeout
 		"game", "waves":
 			start_waves()
 		"map", "overview":

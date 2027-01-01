@@ -33,7 +33,7 @@ func create_room(peer_id: int, spec: Dictionary) -> Dictionary:
 		"id": room_id,
 		"name": String(spec.get("name", "Комната")),
 		"mode": "rounds" if String(spec.get("mode", "tdm")) == "rounds" else "tdm",
-		"map": String(spec.get("map", "yard")) if MapCatalog.has_map(String(spec.get("map", "yard"))) else "yard",
+		"map": MapCatalog.sanitize(String(spec.get("map", "yard"))),
 		"wins": Phase3Balance.clamp_wins(int(spec.get("wins", Phase3Balance.WINS_DEFAULT))),
 		"round_time": clampf(float(spec.get("round_time", Phase3Balance.ROUND_TIME)), 8.0, Phase3Balance.ROUND_TIME),
 		"buy_time": clampf(float(spec.get("buy_time", Phase3Balance.BUY_TIME)), 2.0, Phase3Balance.BUY_TIME),

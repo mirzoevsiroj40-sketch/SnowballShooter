@@ -16,13 +16,40 @@ const TEX := {
 }
 
 
-static func build(host: Node3D) -> void:
-	_add_ground(host)
-	_add_boundary_buildings(host)
-	_add_cover(host)
-	_add_elevation(host)
-	_add_dressing(host)
-	_add_yard_props(host)
+static func build(host: Node3D, map_id: String = "yard") -> void:
+	match map_id:
+		"village":
+			preload("res://scripts/map_village.gd").build(host)
+		"port":
+			preload("res://scripts/map_port.gd").build(host)
+		"park":
+			preload("res://scripts/map_park.gd").build(host)
+		"base":
+			preload("res://scripts/map_base.gd").build(host)
+		_:
+			_add_ground(host)
+			_add_boundary_buildings(host)
+			_add_cover(host)
+			_add_elevation(host)
+			_add_dressing(host)
+			_add_yard_props(host)
+	if map_id != "yard":
+		_add_invisible_bounds(host, 15.6)
+
+
+static func _add_invisible_bounds(host: Node3D, edge: float) -> void:
+	_invisible_wall(host, Vector3(0.0, 2.0, -edge), Vector3(edge * 2.0 + 1.2, 4.0, 0.6))
+	_invisible_wall(host, Vector3(0.0, 2.0, edge), Vector3(edge * 2.0 + 1.2, 4.0, 0.6))
+	_invisible_wall(host, Vector3(-edge, 2.0, 0.0), Vector3(0.6, 4.0, edge * 2.0 + 1.2))
+	_invisible_wall(host, Vector3(edge, 2.0, 0.0), Vector3(0.6, 4.0, edge * 2.0 + 1.2))
+
+
+static func _invisible_wall(host: Node3D, pos: Vector3, size: Vector3) -> void:
+	var body := StaticBody3D.new()
+	body.name = "InvisibleBound"
+	body.position = pos
+	host.add_child(body)
+	_collision_box(body, Vector3.ZERO, size)
 
 
 static func _add_ground(host: Node3D) -> void:

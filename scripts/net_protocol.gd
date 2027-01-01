@@ -89,7 +89,7 @@ static func encode(message: Dictionary) -> PackedByteArray:
 			_put_str(buf, String(message.get("name", "Комната")))
 			_put_str(buf, String(message.get("nick", "Игрок")))
 			buf.put_u8(_mode_id(String(message.get("mode", "tdm"))))
-			buf.put_u8(1)
+			_put_str(buf, MapCatalog.sanitize(String(message.get("map", "yard"))))
 			buf.put_u8(clampi(int(message.get("team_size", 4)), 1, 5))
 			var flags := 0
 			if bool(message.get("private", false)):
@@ -140,7 +140,7 @@ static func encode(message: Dictionary) -> PackedByteArray:
 			for room in rooms:
 				buf.put_u16(int(room.get("id", 0)))
 				_put_str(buf, String(room.get("name", "")))
-				buf.put_u8(1 if String(room.get("map", "yard")) == "yard" else 0)
+				_put_str(buf, MapCatalog.sanitize(String(room.get("map", "yard"))))
 				buf.put_u8(1 if String(room.get("mode", "tdm")) == "tdm" else 0)
 				buf.put_u8(int(room.get("players", 0)))
 				buf.put_u8(int(room.get("max", 10)))
@@ -193,7 +193,7 @@ static func decode(payload: PackedByteArray) -> Dictionary:
 			message["name"] = _get_str(buf)
 			message["nick"] = _get_str(buf)
 			message["mode"] = _mode_name(buf.get_u8())
-			message["map"] = "yard" if buf.get_u8() == 1 else "yard"
+			message["map"] = MapCatalog.sanitize(_get_str(buf))
 			message["team_size"] = buf.get_u8()
 			var flags := buf.get_u8()
 			message["private"] = (flags & 1) != 0
@@ -239,7 +239,7 @@ static func decode(payload: PackedByteArray) -> Dictionary:
 				rooms.append({
 					"id": buf.get_u16(),
 					"name": _get_str(buf),
-					"map": "yard" if buf.get_u8() == 1 else "yard",
+					"map": MapCatalog.sanitize(_get_str(buf)),
 					"mode": _mode_name(buf.get_u8()),
 					"players": buf.get_u8(),
 					"max": buf.get_u8(),
