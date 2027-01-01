@@ -445,8 +445,6 @@ static func _snow_material_shared() -> ShaderMaterial:
 		_snow_material.shader = SNOW_SHADER
 		_snow_material.set_shader_parameter("snow_tex", load(TEX.snow[0]))
 		_snow_material.set_shader_parameter("snow_nor", load(TEX.snow[1]))
-		_snow_material.set_shader_parameter("asphalt_tex", load("res://assets/world/textures/asphalt_diffuse.jpg"))
-		_snow_material.set_shader_parameter("asphalt_nor", load("res://assets/world/textures/asphalt_nor.jpg"))
 	return _snow_material
 
 

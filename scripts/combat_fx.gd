@@ -103,21 +103,25 @@ static func spawn_footprint(host: Node, world_position: Vector3) -> void:
 	tween.tween_callback(mark.queue_free)
 
 
-static func spawn_hit_label(host: Node, world_position: Vector3) -> void:
+static func spawn_hit_label(host: Node, world_position: Vector3, hold: bool = false) -> void:
 	if host == null or not host.is_inside_tree():
 		return
 	var label := Label3D.new()
+	label.name = "HitLabel"
 	label.text = "HIT"
-	label.font_size = 48
-	label.modulate = Color(1.0, 0.45, 0.28)
-	label.outline_size = 8
+	label.font_size = 28
+	label.pixel_size = 0.008
+	label.modulate = Color(1.0, 0.38, 0.24)
+	label.outline_size = 6
 	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	label.no_depth_test = true
 	host.add_child(label)
-	label.global_position = world_position + Vector3(0.55, 1.55, 0.0)
+	label.global_position = world_position + Vector3(0.95, 1.48, 0.0)
+	if hold:
+		return
 	var tween := label.create_tween()
-	tween.tween_property(label, "global_position", label.global_position + Vector3.UP * 0.35, 0.55)
-	tween.parallel().tween_property(label, "modulate:a", 0.0, 0.55)
+	tween.tween_property(label, "global_position", label.global_position + Vector3.UP * 0.28, 0.45)
+	tween.parallel().tween_property(label, "modulate:a", 0.0, 0.45)
 	tween.tween_callback(label.queue_free)
 
 

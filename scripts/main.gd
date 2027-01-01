@@ -108,6 +108,7 @@ func _prewarm_runtime() -> void:
 
 
 var review_camera_locked := false
+var review_shot_active := false
 
 
 func _process(delta: float) -> void:
@@ -199,32 +200,32 @@ func _apply_world_look() -> void:
 	env.background_mode = Environment.BG_SKY
 	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color(0.62, 0.70, 0.82)
-	env.ambient_light_energy = 0.46
+	env.ambient_light_color = Color(0.80, 0.88, 0.96)
+	env.ambient_light_energy = 0.68
 	env.adjustment_enabled = true
-	env.adjustment_saturation = 1.22
-	env.adjustment_contrast = 1.16
-	env.adjustment_brightness = 0.96
+	env.adjustment_saturation = 1.04
+	env.adjustment_contrast = 1.14
+	env.adjustment_brightness = 1.04
 	env.tonemap_mode = Environment.TONE_MAPPER_ACES
-	env.tonemap_exposure = 0.82
+	env.tonemap_exposure = 1.02
 	env.fog_enabled = true
 	env.fog_mode = Environment.FOG_MODE_DEPTH
-	env.fog_light_color = Color(0.62, 0.82, 0.98)
-	env.fog_depth_begin = 16.0
-	env.fog_depth_end = 54.0
-	env.fog_depth_curve = 0.72
-	env.fog_sky_affect = 0.22
+	env.fog_light_color = Color(0.78, 0.88, 0.98)
+	env.fog_depth_begin = 46.0
+	env.fog_depth_end = 108.0
+	env.fog_depth_curve = 1.35
+	env.fog_sky_affect = 0.06
 	env.glow_enabled = true
-	env.glow_intensity = 0.42
-	env.glow_bloom = 0.08
-	env.glow_hdr_threshold = 0.92
+	env.glow_intensity = 0.22
+	env.glow_bloom = 0.03
+	env.glow_hdr_threshold = 1.05
 	env.ssao_enabled = DisplayServer.get_name() != "headless"
 	env.ssao_radius = 1.4
-	env.ssao_intensity = 2.2
+	env.ssao_intensity = 1.6
 	env.ssao_power = 1.5
 	if sun_light != null:
-		sun_light.light_energy = 1.08
-		sun_light.light_color = Color(1.0, 0.76, 0.48)
+		sun_light.light_energy = 1.18
+		sun_light.light_color = Color(0.97, 0.98, 1.0)
 		sun_light.shadow_blur = 3.8
 		sun_light.rotation_degrees = Vector3(-32, -48, 0)
 	if sky_dome != null:
@@ -403,26 +404,26 @@ func _apply_map_grade(map_id: String) -> void:
 	var env := world.environment
 	match map_id:
 		"village":
-			env.fog_light_color = Color(0.78, 0.84, 0.90)
-			env.ambient_light_color = Color(0.82, 0.86, 0.92)
-			env.adjustment_saturation = 1.16
+			env.fog_light_color = Color(0.82, 0.88, 0.94)
+			env.ambient_light_color = Color(0.84, 0.90, 0.96)
+			env.adjustment_saturation = 1.03
 		"port":
-			env.fog_light_color = Color(0.62, 0.74, 0.82)
-			env.ambient_light_color = Color(0.70, 0.80, 0.88)
-			env.adjustment_saturation = 1.12
+			env.fog_light_color = Color(0.76, 0.86, 0.94)
+			env.ambient_light_color = Color(0.80, 0.88, 0.95)
+			env.adjustment_saturation = 1.02
 		"park":
-			env.fog_light_color = Color(0.74, 0.88, 0.96)
-			env.ambient_light_color = Color(0.80, 0.90, 0.98)
-			env.adjustment_saturation = 1.24
+			env.fog_light_color = Color(0.80, 0.90, 0.98)
+			env.ambient_light_color = Color(0.84, 0.92, 0.98)
+			env.adjustment_saturation = 1.05
 		"base":
-			env.fog_light_color = Color(0.70, 0.76, 0.72)
-			env.ambient_light_color = Color(0.74, 0.80, 0.76)
-			env.adjustment_saturation = 1.10
+			env.fog_light_color = Color(0.80, 0.86, 0.92)
+			env.ambient_light_color = Color(0.82, 0.88, 0.94)
+			env.adjustment_saturation = 1.02
 		_:
-			env.fog_light_color = Color(0.64, 0.84, 0.98)
-			env.ambient_light_color = Color(0.62, 0.74, 0.90)
-			env.adjustment_saturation = 1.22
-			env.adjustment_contrast = 1.16
+			env.fog_light_color = Color(0.78, 0.88, 0.98)
+			env.ambient_light_color = Color(0.80, 0.88, 0.96)
+			env.adjustment_saturation = 1.04
+			env.adjustment_contrast = 1.14
 
 
 func _stage_end_lineup() -> void:
@@ -439,11 +440,14 @@ func _stage_end_lineup() -> void:
 		if body.get("velocity") != null:
 			body.set("velocity", Vector3.ZERO)
 		if int(node.call("get_team_id")) == MatchRules.TEAM_BLUE:
-			body.global_position = Vector3(-2.7 + float(blue_i) * 1.35, 0.18, 7.7)
+			body.global_position = Vector3(-2.7 + float(blue_i) * 1.35, 0.16, 8.05)
+			body.rotation.x = 0.0
 			body.rotation.y = PI
 			var winner_visual := body.get_node_or_null("CharacterVisual")
 			if winner_visual != null:
-				winner_visual.rotation.y = 0.0
+				winner_visual.rotation = Vector3.ZERO
+				if winner_visual.has_method("clear_ko"):
+					winner_visual.call("clear_ko")
 				if winner_visual.has_method("play_victory"):
 					winner_visual.call("play_victory")
 			if body != player and (mvp == null or mvp == player):
@@ -452,11 +456,16 @@ func _stage_end_lineup() -> void:
 				mvp = body
 			blue_i += 1
 		else:
-			body.global_position = Vector3(-2.5 + float(red_i) * 1.25, 0.05, 5.15)
+			var loser_spots := [Vector3(-5.55, 0.0, 6.35), Vector3(-4.35, 0.0, 5.65), Vector3(4.35, 0.0, 5.65), Vector3(5.55, 0.0, 6.35), Vector3(0.0, 0.0, 4.45)]
+			body.global_position = loser_spots[mini(red_i, loser_spots.size() - 1)]
+			body.rotation.x = 0.0
 			body.rotation.y = PI
 			var loser_visual := body.get_node_or_null("CharacterVisual")
 			if loser_visual != null:
-				loser_visual.rotation.y = 0.0
+				loser_visual.rotation = Vector3.ZERO
+				loser_visual.position.y = 0.0
+				if loser_visual.has_method("clear_ko"):
+					loser_visual.call("clear_ko")
 				if loser_visual.has_method("play_defeat"):
 					loser_visual.call("play_defeat")
 			red_i += 1
@@ -469,9 +478,9 @@ func _stage_end_lineup() -> void:
 		lineup = Camera3D.new()
 		lineup.name = "EndLineupCamera"
 		add_child(lineup)
-	lineup.fov = 44.0
-	lineup.global_position = Vector3(0.0, 1.64, 15.1)
-	lineup.look_at(Vector3(0.0, 1.16, 6.5), Vector3.UP)
+	lineup.fov = 50.0
+	lineup.global_position = Vector3(0.0, 1.82, 15.1)
+	lineup.look_at(Vector3(0.0, 0.82, 6.0), Vector3.UP)
 	lineup.current = true
 	if get_node_or_null("WinnerPodium") == null:
 		var podium := MeshInstance3D.new()
@@ -484,12 +493,12 @@ func _stage_end_lineup() -> void:
 		podium_mat.roughness = 0.42
 		podium.material_override = podium_mat
 		add_child(podium)
-		podium.global_position = Vector3(0.0, 0.09, 7.7)
+		podium.global_position = Vector3(0.0, 0.08, 8.05)
 	if get_node_or_null("EndFill") == null:
 		var fill := OmniLight3D.new()
 		fill.name = "EndFill"
 		fill.light_energy = 3.2
-		fill.light_color = Color(1.0, 0.90, 0.74)
+		fill.light_color = Color(0.92, 0.96, 1.0)
 		fill.omni_range = 14.0
 		add_child(fill)
 		fill.global_position = Vector3(0.0, 3.4, 5.2)
@@ -502,8 +511,8 @@ func _stage_end_lineup() -> void:
 		mark.outline_size = 10
 		mark.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 		add_child(mark)
-		mark.font_size = 42
-		mark.global_position = Vector3(mvp.global_position.x, 2.38, mvp.global_position.z + 0.15)
+		mark.font_size = 36
+		mark.global_position = Vector3(mvp.global_position.x + 0.85, 2.72, mvp.global_position.z)
 		var ring := MeshInstance3D.new()
 		ring.name = "MvpRing"
 		var torus := TorusMesh.new()
@@ -522,7 +531,7 @@ func _stage_end_lineup() -> void:
 	elif mvp != null:
 		var existing_mark := get_node_or_null("MvpMark") as Node3D
 		if existing_mark != null:
-			existing_mark.global_position = Vector3(mvp.global_position.x, 2.38, mvp.global_position.z + 0.15)
+			existing_mark.global_position = Vector3(mvp.global_position.x + 0.85, 2.72, mvp.global_position.z)
 		var existing_ring := get_node_or_null("MvpRing") as Node3D
 		if existing_ring != null:
 			existing_ring.global_position = mvp.global_position + Vector3(0.0, 0.04, 0.0)
@@ -1461,6 +1470,7 @@ func _stage_phase3_shot(shot: String) -> void:
 				end_world.environment.fog_enabled = false
 			for _hold in 8:
 				_stage_end_lineup()
+				_hide_lineup_clutter()
 				await get_tree().create_timer(0.08).timeout
 			Engine.time_scale = 0.0
 		"kick_confirm":
@@ -1700,6 +1710,7 @@ func _apply_shot_director() -> void:
 	var shot := _read_shot_param()
 	if shot.is_empty():
 		return
+	review_shot_active = true
 	call_deferred("_run_shot", shot)
 
 
@@ -1822,12 +1833,16 @@ func _run_shot(shot: String) -> void:
 			elif shot.ends_with("_angle"):
 				if hud != null:
 					hud.visible = false
+				for node in get_tree().get_nodes_in_group("combatant"):
+					if node is Node3D:
+						(node as Node3D).visible = false
 				var beauty := Camera3D.new()
 				beauty.fov = 48.0
 				add_child(beauty)
 				if map_id == "port":
+					beauty.fov = 52.0
 					beauty.global_position = Vector3(0.5, 11.0, 15.4)
-					beauty.look_at(Vector3(-0.5, 1.0, -2.0), Vector3.UP)
+					beauty.look_at(Vector3(1.4, 1.6, -3.2), Vector3.UP)
 				elif map_id == "base":
 					beauty.global_position = Vector3(-8.0, 8.5, 14.5)
 					beauty.look_at(Vector3(2.0, 1.0, -1.0), Vector3.UP)
@@ -1929,7 +1944,7 @@ func _run_shot(shot: String) -> void:
 				for node in get_tree().get_nodes_in_group("combatant"):
 					if node != player and int(node.get("armor_hits")) > 0:
 						bought += 1
-				if get_node_or_null("BuyMark") == null:
+				if review_shot_active and get_node_or_null("BuyMark") == null:
 					var buy_mark := Label3D.new()
 					buy_mark.name = "BuyMark"
 					buy_mark.text = "BOT BUY x%d" % bought
@@ -1957,7 +1972,7 @@ func _run_shot(shot: String) -> void:
 						cam.current = true
 					if hud != null:
 						hud.visible = true
-					if cam != null and get_node_or_null("CamMark") == null:
+					if review_shot_active and cam != null and get_node_or_null("CamMark") == null:
 						var cam_mark := Label3D.new()
 						cam_mark.name = "CamMark"
 						cam_mark.text = "CAM PULL %.2fm / 2.52m" % cam_distance
@@ -2012,7 +2027,7 @@ func _run_shot(shot: String) -> void:
 								CombatFx.spawn_snow_kick(self, player.global_position + Vector3(0.0, 0.0, 0.15))
 							_hold_review_camera(player.global_position + Vector3(2.35, 1.15, 2.15), player.global_position + Vector3(0.0, 0.85, -0.35))
 						await get_tree().physics_frame
-					if shot == "phase5_strafe" and get_node_or_null("StrafeMark") == null:
+					if review_shot_active and shot == "phase5_strafe" and get_node_or_null("StrafeMark") == null:
 						var strafe_mark := Label3D.new()
 						strafe_mark.name = "StrafeMark"
 						strafe_mark.text = "STRAFE"
@@ -2166,22 +2181,22 @@ func _run_shot(shot: String) -> void:
 				player.visible = false
 			if hud != null:
 				hud.visible = false
-			if get_node_or_null("CoverMark") == null:
+			if review_shot_active and get_node_or_null("CoverMark") == null:
 				var mark := Label3D.new()
 				mark.name = "CoverMark"
 				mark.text = "EXPERT COVER"
-				mark.font_size = 36
+				mark.font_size = 28
 				mark.modulate = Color(1.0, 0.9, 0.3)
 				mark.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 				mark.no_depth_test = true
 				add_child(mark)
-				mark.global_position = Vector3(4.05, 1.55, 2.55)
+				mark.global_position = Vector3(3.15, 1.85, 2.15)
 			for _hold in 12:
-				_hold_review_camera(Vector3(5.65, 0.95, 4.15), Vector3(4.12, 0.62, 2.78))
+				_hold_review_camera(Vector3(5.85, 1.18, 5.05), Vector3(3.85, 0.68, 2.35))
 				if cover_bot != null:
 					cover_bot.visible = true
-					cover_bot.global_position = Vector3(4.22, 0.05, 2.58)
-					cover_bot.rotation.y = 0.85
+					cover_bot.global_position = Vector3(3.82, 0.0, 2.02)
+					cover_bot.rotation.y = 0.15
 					if cover_bot.get("visual") != null:
 						cover_bot.visual.rotation.y = 0.0
 						if cover_bot.visual.has_method("set_held_snowball_visible"):
@@ -2206,7 +2221,7 @@ func _run_shot(shot: String) -> void:
 					(node as Node3D).visible = true
 					(node as Node3D).global_position = Vector3(0.15, 0.05, 4.6)
 					(node as Node3D).rotation.y = PI
-					_hold_review_camera(Vector3(1.55, 1.38, 6.55), Vector3(0.15, 1.18, 4.6))
+					_hold_review_camera(Vector3(1.85, 1.42, 7.35), Vector3(0.15, 1.05, 4.6))
 					node.set("throw_timer", 99.0)
 					node.set("move_speed", 0.0)
 					node.set_physics_process(false)
@@ -2215,8 +2230,11 @@ func _run_shot(shot: String) -> void:
 						visual.call("hold_react_review", Vector3(0.15, 0.05, 7.2))
 					elif visual != null and visual.has_method("flash_hit"):
 						visual.call("flash_hit")
-					CombatFx.spawn_hit_puff(self, (node as Node3D).global_position + Vector3(0.06, 1.18, 0.22))
-					CombatFx.spawn_hit_label(self, (node as Node3D).global_position)
+					if visual != null and visual.has_method("hold_hit_flash"):
+						visual.call("hold_hit_flash")
+					CombatFx.spawn_hit_puff(self, (node as Node3D).global_position + Vector3(0.28, 1.22, 0.42))
+					if review_shot_active:
+						CombatFx.spawn_hit_label(self, (node as Node3D).global_position, true)
 					if hud != null and hud.has_method("show_hit_marker"):
 						hud.call("show_hit_marker")
 						if hud.has_method("hold_hit_feedback"):
@@ -2264,8 +2282,9 @@ func _hide_lineup_clutter() -> void:
 				continue
 			var body := child as Node3D
 			var at := body.global_position
-			var keep := String(body.name) == "SnowGround" or absf(at.x) > 14.2 or absf(at.z) > 14.2
-			body.visible = keep
+			var wall := absf(at.x) > 14.2 or absf(at.z) > 14.2
+			var foreground := at.z > 10.5 and absf(at.x) < 13.5
+			body.visible = (String(body.name) == "SnowGround" or wall) and not foreground
 	for node in get_tree().get_nodes_in_group("combatant"):
 		var visual := (node as Node).get_node_or_null("CharacterVisual")
 		if visual != null and visual.has_method("set_held_snowball_visible"):
@@ -2330,7 +2349,7 @@ func _hide_review_weather() -> void:
 
 
 func _place_review_label(node_name: String, text: String, at: Vector3) -> void:
-	if get_node_or_null(node_name) != null:
+	if not review_shot_active or get_node_or_null(node_name) != null:
 		return
 	var mark := Label3D.new()
 	mark.name = node_name

@@ -245,6 +245,12 @@ jobs:
             echo "Phase 5 systems validation reported an error."
             exit 1
           fi
+          godot --headless --path . --script res://tests/phase5_debug_labels_test.gd 2>&1 | tee phase5-debug.log
+          grep -q 'PHASE5_DEBUG_LABELS_OK' phase5-debug.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|ERROR:' phase5-debug.log; then
+            echo "Phase 5 debug label validation reported an error."
+            exit 1
+          fi
 
       - name: Verify a four-client rounds match
         shell: bash

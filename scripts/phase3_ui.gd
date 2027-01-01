@@ -544,7 +544,10 @@ func _build_vote() -> void:
 
 func _build_end() -> void:
 	end_panel = _panel(Vector2(0, 0), Vector2(844, 390))
-	end_panel.add_theme_stylebox_override("panel", UiKit.icy_button_style(Color(0.08, 0.16, 0.30, 0.08)))
+	var end_style := UiKit.icy_button_style(Color(0.08, 0.16, 0.30, 0.04))
+	end_style.shadow_size = 0
+	end_style.shadow_color = Color(0, 0, 0, 0)
+	end_panel.add_theme_stylebox_override("panel", end_style)
 	end_panel.z_index = 3
 	end_panel.name = "EndPanel"
 	end_panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)

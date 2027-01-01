@@ -204,18 +204,48 @@ static func _one_container(host: Node3D, pos: Vector3, yaw: float, tint: Color) 
 
 static func gantry(host: Node3D, pos: Vector3) -> void:
 	var root := Node3D.new()
-	root.name = "GantryCrane"
+	root.name = "GantryCrane_%d_%d" % [int(round(pos.x)), int(round(pos.z))]
 	root.position = pos
 	host.add_child(root)
-	var yellow := Color(0.90, 0.62, 0.12)
-	ArenaBuilder._solid_box(root, Vector3(-2.6, 3.6, -1.3), Vector3(0.38, 7.2, 0.38), "metal", yellow, 0.05, 1.0)
-	ArenaBuilder._solid_box(root, Vector3(2.6, 3.6, -1.3), Vector3(0.38, 7.2, 0.38), "metal", yellow, 0.05, 1.0)
-	ArenaBuilder._solid_box(root, Vector3(-2.6, 3.6, 1.3), Vector3(0.38, 7.2, 0.38), "metal", yellow, 0.05, 1.0)
-	ArenaBuilder._solid_box(root, Vector3(2.6, 3.6, 1.3), Vector3(0.38, 7.2, 0.38), "metal", yellow, 0.05, 1.0)
-	ArenaBuilder._mesh_box(root, Vector3(0.0, 7.3, 0.0), Vector3(6.2, 0.45, 3.2), "metal", yellow.lightened(0.08), 0.05, 1.0)
-	ArenaBuilder._mesh_box(root, Vector3(0.0, 6.7, 0.0), Vector3(5.4, 0.28, 0.4), "metal", Color(0.25, 0.26, 0.28), 0.0, 1.0)
-	ArenaBuilder._mesh_box(root, Vector3(0.6, 5.5, 0.0), Vector3(0.1, 2.2, 0.1), "metal", Color(0.18, 0.18, 0.2), 0.0, 1.0)
-	ArenaBuilder._mesh_box(root, Vector3(0.6, 4.3, 0.0), Vector3(0.7, 0.25, 0.45), "metal", Color(0.3, 0.3, 0.32), 0.0, 1.0)
+	var yellow := Color(0.94, 0.74, 0.12)
+	var brace := Color(0.78, 0.58, 0.10)
+	var dark := Color(0.18, 0.20, 0.23)
+	for x in [-2.35, 2.35]:
+		for z in [-1.2, 1.2]:
+			_paint_box(root, Vector3(x, 4.35, z), Vector3(0.52, 8.7, 0.52), yellow, true)
+			_paint_box(root, Vector3(x, 0.14, z), Vector3(0.92, 0.28, 0.92), dark, false)
+	_paint_box(root, Vector3(0.0, 3.15, -1.2), Vector3(4.7, 0.16, 0.16), brace, false)
+	_paint_box(root, Vector3(0.0, 3.15, 1.2), Vector3(4.7, 0.16, 0.16), brace, false)
+	_paint_box(root, Vector3(-2.35, 3.15, 0.0), Vector3(0.16, 0.16, 2.4), brace, false)
+	_paint_box(root, Vector3(2.35, 3.15, 0.0), Vector3(0.16, 0.16, 2.4), brace, false)
+	_paint_box(root, Vector3(0.0, 8.85, 0.0), Vector3(5.6, 0.40, 2.9), yellow, false)
+	_paint_box(root, Vector3(-1.35, 9.42, 0.0), Vector3(1.7, 0.78, 1.45), Color(0.20, 0.28, 0.36), false)
+	_paint_box(root, Vector3(3.35, 8.62, 0.0), Vector3(6.2, 0.28, 0.42), yellow, false)
+	_paint_box(root, Vector3(5.55, 6.85, 0.0), Vector3(0.07, 3.2, 0.07), dark, false)
+	_paint_box(root, Vector3(5.55, 5.12, 0.0), Vector3(0.62, 0.30, 0.42), Color(0.32, 0.34, 0.36), false)
+
+
+static func _paint_box(parent: Node3D, pos: Vector3, size: Vector3, color: Color, collide: bool) -> void:
+	var host: Node = parent
+	var local := pos
+	if collide:
+		var body := StaticBody3D.new()
+		body.position = pos
+		parent.add_child(body)
+		host = body
+		local = Vector3.ZERO
+		ArenaBuilder._collision_box(body, Vector3.ZERO, size)
+	var mesh_instance := MeshInstance3D.new()
+	var mesh := BoxMesh.new()
+	mesh.size = size
+	mesh_instance.mesh = mesh
+	var material := StandardMaterial3D.new()
+	material.albedo_color = color
+	material.metallic = 0.22
+	material.roughness = 0.46
+	mesh_instance.material_override = material
+	mesh_instance.position = local
+	host.add_child(mesh_instance)
 
 
 static func boat(host: Node3D, pos: Vector3, yaw: float, tint: Color) -> void:

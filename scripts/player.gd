@@ -507,6 +507,8 @@ func _apply_player_hit(source_position: Vector3, killer: Node = null) -> void:
 		return
 	if armor_hits > 0:
 		armor_hits -= 1
+		if hud != null and hud.has_method("show_hurt_vignette"):
+			hud.call("show_hurt_vignette")
 		if is_instance_valid(visual) and visual.has_method("play_hit_react"):
 			visual.call("play_hit_react", source_position)
 		elif is_instance_valid(visual) and visual.has_method("flash_hit"):
@@ -530,6 +532,8 @@ func _apply_player_hit(source_position: Vector3, killer: Node = null) -> void:
 		visual.call("play_ko")
 		visual.call("set_held_snowball_visible", false)
 	_punch_camera_shake(0.55)
+	if hud != null and hud.has_method("show_hurt_vignette"):
+		hud.call("show_hurt_vignette")
 	var scene := get_tree().current_scene
 	if scene != null and scene.has_method("register_knockout"):
 		scene.call("register_knockout", self, killer)

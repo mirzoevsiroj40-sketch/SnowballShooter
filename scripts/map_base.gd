@@ -5,7 +5,7 @@ const MapKit = preload("res://scripts/map_kit.gd")
 
 
 static func build(host: Node3D) -> void:
-	MapKit.ground(host, Vector3(36.0, 1.0, 36.0), "snow", Color(0.70, 0.72, 0.64))
+	MapKit.ground(host, Vector3(36.0, 1.0, 36.0), "snow", Color(0.90, 0.94, 0.98))
 	MapKit.path(host, Vector3(0.0, 0.03, 0.0), Vector3(4.2, 0.05, 22.0), Color(0.42, 0.44, 0.38))
 	MapKit.path(host, Vector3(-6.2, 0.03, 0.0), Vector3(2.8, 0.05, 18.0), Color(0.40, 0.42, 0.36))
 	MapKit.path(host, Vector3(6.2, 0.03, 0.0), Vector3(2.8, 0.05, 18.0), Color(0.40, 0.42, 0.36))

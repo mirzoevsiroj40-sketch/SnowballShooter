@@ -28,8 +28,8 @@ static func build(host: Node3D) -> void:
 	]
 	for row in stacks:
 		MapKit.container(host, row[0], float(row[1]), row[2], bool(row[3]))
-	MapKit.gantry(host, Vector3(9.6, 0.0, -11.4))
-	MapKit.gantry(host, Vector3(9.6, 0.0, 11.2))
+	MapKit.gantry(host, Vector3(9.3, 0.0, -13.5))
+	MapKit.gantry(host, Vector3(9.3, 0.0, 13.4))
 	MapKit.boat(host, Vector3(16.6, -0.15, -7.2), 6.0, Color(0.78, 0.80, 0.84))
 	MapKit.boat(host, Vector3(16.8, -0.15, 1.2), -4.0, Color(0.55, 0.22, 0.18))
 	MapKit.boat(host, Vector3(16.4, -0.15, 8.4), 10.0, Color(0.28, 0.40, 0.55))

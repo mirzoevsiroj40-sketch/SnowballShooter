@@ -238,9 +238,9 @@ func _process(delta: float) -> void:
 		if hit_marker != null:
 			hit_marker.visible = hit_marker_timer > 0.0 and match_hud_visible
 			hit_marker.modulate.a = clampf(hit_marker_timer / 0.18, 0.0, 1.0)
-	if hit_feedback_held and hit_flash != null:
-		hit_flash.visible = true
-		hit_flash.color = Color(1, 1, 1, 0.40)
+	if hit_feedback_held and hit_marker != null:
+		hit_marker.visible = true
+		hit_marker.modulate.a = 1.0
 	if throw_cooldown_overlay != null:
 		var mat := throw_cooldown_overlay.material as ShaderMaterial
 		if mat != null:
@@ -737,6 +737,8 @@ func set_throw_cooldown(remaining: float, duration: float) -> void:
 var hit_flash: ColorRect
 var hit_flash_tween: Tween
 var hit_feedback_held := false
+var hurt_vignette: ColorRect
+var hurt_vignette_tween: Tween
 
 
 func show_hit_marker() -> void:
@@ -744,19 +746,9 @@ func show_hit_marker() -> void:
 	if hit_marker != null:
 		hit_marker.visible = match_hud_visible
 		hit_marker.modulate.a = 1.0
-	_ensure_hit_flash()
+	hit_feedback_held = false
 	if hit_flash != null:
-		if hit_flash_tween != null and hit_flash_tween.is_running():
-			hit_flash_tween.kill()
-		hit_feedback_held = false
-		hit_flash.visible = true
-		hit_flash.color = Color(1, 1, 1, 0.55)
-		hit_flash_tween = create_tween()
-		hit_flash_tween.tween_property(hit_flash, "color:a", 0.0, 0.32)
-		hit_flash_tween.tween_callback(func():
-			if hit_flash != null and hit_flash.color.a <= 0.01 and not hit_feedback_held:
-				hit_flash.visible = false
-		)
+		hit_flash.visible = false
 
 
 func hold_hit_feedback() -> void:
@@ -765,15 +757,48 @@ func hold_hit_feedback() -> void:
 	if hit_marker != null:
 		hit_marker.visible = true
 		hit_marker.modulate.a = 1.0
-	_ensure_hit_flash()
-	if hit_flash_tween != null and hit_flash_tween.is_running():
-		hit_flash_tween.kill()
 	if hit_flash != null:
-		hit_flash.visible = true
-		hit_flash.color = Color(1, 1, 1, 0.32)
-		hit_flash.z_index = 90
-		if root_control != null:
-			root_control.move_child(hit_flash, -1)
+		hit_flash.visible = false
+
+
+func show_hurt_vignette() -> void:
+	_ensure_hurt_vignette()
+	if hurt_vignette == null:
+		return
+	if hurt_vignette_tween != null and hurt_vignette_tween.is_running():
+		hurt_vignette_tween.kill()
+	hurt_vignette.visible = true
+	var material := hurt_vignette.material as ShaderMaterial
+	if material != null:
+		material.set_shader_parameter("strength", 1.0)
+		hurt_vignette_tween = create_tween()
+		hurt_vignette_tween.tween_method(func(value: float) -> void:
+			if material != null:
+				material.set_shader_parameter("strength", value)
+		, 1.0, 0.0, 0.38)
+		hurt_vignette_tween.tween_callback(func() -> void:
+			if hurt_vignette != null:
+				hurt_vignette.visible = false
+		)
+
+
+func _ensure_hurt_vignette() -> void:
+	if hurt_vignette != null:
+		return
+	hurt_vignette = ColorRect.new()
+	hurt_vignette.name = "HurtVignette"
+	hurt_vignette.color = Color(1, 1, 1, 1)
+	hurt_vignette.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	hurt_vignette.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hurt_vignette.visible = false
+	var material := ShaderMaterial.new()
+	material.shader = load("res://assets/ui/hurt_vignette.gdshader") as Shader
+	material.set_shader_parameter("strength", 0.0)
+	hurt_vignette.material = material
+	if root_control != null:
+		root_control.add_child(hurt_vignette)
+	else:
+		add_child(hurt_vignette)
 
 
 func _ensure_hit_flash() -> void:

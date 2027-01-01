@@ -45,7 +45,8 @@ void fragment() {
 		+ texture(normal_tex, uv_z).rgb * blend.z
 	);
 	float up = smoothstep(0.42, 0.82, world_normal.y);
-	vec3 snow = texture(snow_tex, world_pos.xz * 0.35).rgb;
+	vec3 snow = texture(snow_tex, world_pos.xz * 0.35).rgb * vec3(0.98, 1.0, 1.02);
+	snow = mix(snow, vec3(0.94, 0.97, 1.0), 0.48);
 	ALBEDO = mix(base, snow, up * snow_amount);
 	NORMAL_MAP = nrm;
 	ROUGHNESS = mix(rough, 0.88, up * snow_amount);

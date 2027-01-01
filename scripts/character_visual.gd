@@ -858,12 +858,12 @@ func _apply_cover_pose() -> void:
 	var hips := rigged_target_skeleton.find_bone("mixamorig6_Hips")
 	if hips >= 0:
 		var hips_origin := rigged_target_skeleton.get_bone_pose_position(hips)
-		hips_origin.z += 22.0
+		hips_origin.z -= 18.0
 		rigged_target_skeleton.set_bone_pose_position(hips, hips_origin)
 	var head := rigged_target_skeleton.find_bone("mixamorig6_Head")
 	if head >= 0:
 		var head_pose := rigged_target_skeleton.get_bone_pose_rotation(head)
-		rigged_target_skeleton.set_bone_pose_rotation(head, head_pose * Quaternion(Vector3.UP, 0.85))
+		rigged_target_skeleton.set_bone_pose_rotation(head, head_pose * Quaternion(Vector3.UP, 0.55))
 	rigged_target_skeleton.force_update_all_bone_transforms()
 
 
@@ -887,11 +887,16 @@ func play_hit_react(from_world: Vector3) -> void:
 	_apply_hit_react_pose()
 
 
+func hold_hit_flash() -> void:
+	hit_flash_left = 8.0
+	_apply_hit_flash_look(true)
+
+
 func hold_react_review(from_world: Vector3) -> void:
 	react_review_locked = true
 	react_review_from = from_world
 	note_hit_direction(from_world)
-	flash_hit()
+	hold_hit_flash()
 	hit_react_left = 8.0
 	ko_locked = false
 	var source_name := get_assigned_clip_source_name("Standard React Large From Front")
@@ -939,7 +944,7 @@ func _tick_hit_flash(delta: float) -> void:
 		return
 	hit_flash_left = maxf(0.0, hit_flash_left - delta)
 	if hit_flash_left <= 0.0 and not ko_locked:
-		_refresh_rigged_material_tint(Color.WHITE)
+		_apply_hit_flash_look(false)
 		for mesh_instance in outline_meshes:
 			if is_instance_valid(mesh_instance):
 				mesh_instance.material_overlay = null
@@ -962,18 +967,19 @@ func _apply_end_pose() -> void:
 		_raise_arm("mixamorig6_LeftForeArm", -0.35)
 		_raise_arm("mixamorig6_RightForeArm", -0.35)
 	elif end_pose == "defeat":
-		rotation.x = 0.22
-		rigged_target_skeleton.set_bone_pose_rotation(spine, pose * Quaternion(Vector3.RIGHT, 0.55))
-		_raise_arm("mixamorig6_LeftArm", 0.28)
-		_raise_arm("mixamorig6_RightArm", 0.28)
+		rotation.x = 0.0
+		position.y = 0.0
+		rigged_target_skeleton.set_bone_pose_rotation(spine, pose * Quaternion(Vector3.RIGHT, 0.28))
+		_raise_arm("mixamorig6_LeftArm", 0.18)
+		_raise_arm("mixamorig6_RightArm", 0.18)
 		var head := rigged_target_skeleton.find_bone("mixamorig6_Head")
 		if head >= 0:
 			var head_pose := rigged_target_skeleton.get_bone_pose_rotation(head)
-			rigged_target_skeleton.set_bone_pose_rotation(head, head_pose * Quaternion(Vector3.RIGHT, 0.95))
+			rigged_target_skeleton.set_bone_pose_rotation(head, head_pose * Quaternion(Vector3.RIGHT, 0.42))
 		var neck := rigged_target_skeleton.find_bone("mixamorig6_Neck")
 		if neck >= 0:
 			var neck_pose := rigged_target_skeleton.get_bone_pose_rotation(neck)
-			rigged_target_skeleton.set_bone_pose_rotation(neck, neck_pose * Quaternion(Vector3.RIGHT, 0.52))
+			rigged_target_skeleton.set_bone_pose_rotation(neck, neck_pose * Quaternion(Vector3.RIGHT, 0.22))
 	rigged_target_skeleton.force_update_all_bone_transforms()
 
 func _raise_arm(bone_name: String, angle: float) -> void:
@@ -1587,13 +1593,60 @@ func play_throw() -> void:
 
 
 func flash_hit() -> void:
-	hit_flash_left = 0.7
-	_refresh_rigged_material_tint(Color(4.0, 4.0, 4.0))
+	hit_flash_left = 0.1
+	_apply_hit_flash_look(true)
 	if DisplayServer.get_name() != "headless":
 		var outline := _outline_for_team(Color(1.0, 0.82, 0.2))
 		for mesh_instance in outline_meshes:
 			if is_instance_valid(mesh_instance):
 				mesh_instance.material_overlay = outline
+
+
+func _bind_jacket_material() -> void:
+	if jacket_mesh == null:
+		return
+	var active := jacket_mesh.get_active_material(0)
+	if active is StandardMaterial3D:
+		jacket_material = active as StandardMaterial3D
+		if hit_flash_left <= 0.0:
+			jacket_base_color = jacket_material.albedo_color
+
+
+func _hit_flash_materials() -> Array[StandardMaterial3D]:
+	var materials: Array[StandardMaterial3D] = []
+	_bind_jacket_material()
+	if is_instance_valid(jacket_material):
+		materials.append(jacket_material)
+	for material in rigged_material_instances:
+		if material != null and not materials.has(material):
+			materials.append(material)
+	if rigged_model == null:
+		return materials
+	for node in rigged_model.find_children("*", "MeshInstance3D", true, false):
+		var mesh_instance := node as MeshInstance3D
+		if mesh_instance == null or mesh_instance.mesh == null:
+			continue
+		for surface_index in mesh_instance.mesh.get_surface_count():
+			var active := mesh_instance.get_active_material(surface_index)
+			if active is StandardMaterial3D and not materials.has(active):
+				materials.append(active as StandardMaterial3D)
+	return materials
+
+
+func _apply_hit_flash_look(enabled: bool) -> void:
+	_bind_jacket_material()
+	if enabled:
+		_refresh_rigged_material_tint(Color(1.55, 1.55, 1.55))
+		if is_instance_valid(jacket_material):
+			jacket_material.albedo_color = jacket_base_color.lerp(Color(1.0, 1.0, 1.0), 0.62)
+	else:
+		_refresh_rigged_material_tint(Color.WHITE)
+		if is_instance_valid(jacket_material):
+			jacket_material.albedo_color = jacket_base_color
+	for material in _hit_flash_materials():
+		material.emission_enabled = enabled
+		material.emission = Color(0.92, 0.96, 1.0) if enabled else Color(0.0, 0.0, 0.0)
+		material.emission_energy_multiplier = 0.42 if enabled else 1.0
 
 
 func play_victory() -> void:
@@ -1653,11 +1706,14 @@ func clear_ko() -> void:
 
 
 func play_defeat() -> void:
+	clear_ko()
 	end_pose = "defeat"
+	rotation = Vector3.ZERO
+	position.y = 0.0
 	if throw_aim_modifier != null:
 		throw_aim_modifier.set("end_pose", "defeat")
 	rigged_action_lock = 6.0
-	if not play_assigned_clip("Sad Idle", 6.0) and rigged_states.has("idle"):
+	if not play_assigned_clip("Idle", 6.0) and rigged_states.has("idle"):
 		_set_rigged_state("idle")
 	_apply_end_pose()
 
@@ -1919,6 +1975,9 @@ func _apply_character_look_shaders() -> void:
 		apply_team_look(team_look_id)
 	else:
 		_apply_team_instance_params(team_look_color, 1.0)
+	_bind_jacket_material()
+	if hit_flash_left > 0.0:
+		_apply_hit_flash_look(true)
 
 
 func _apply_beanie_shader(helmet: MeshInstance3D) -> void:
@@ -2070,6 +2129,9 @@ func apply_team_look(team_id: int) -> void:
 	_tint_named_mesh("Hood", team_color)
 	_tint_named_mesh("Helmet", team_color)
 	_apply_team_instance_params(team_color, 1.0)
+	_bind_jacket_material()
+	if hit_flash_left > 0.0:
+		_apply_hit_flash_look(true)
 
 
 func set_held_snowball_visible(visible_now: bool) -> void:
