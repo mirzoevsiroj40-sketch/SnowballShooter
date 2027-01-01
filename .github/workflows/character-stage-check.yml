@@ -197,6 +197,32 @@ jobs:
             exit 1
           fi
 
+      - name: Verify Phase 3 rules, rounds sim, and overlay layout
+        shell: bash
+        run: |
+          set -euo pipefail
+          godot --headless --path . --script res://tests/phase3_rules_test.gd 2>&1 | tee phase3-rules.log
+          grep -q 'PHASE3_RULES_OK' phase3-rules.log
+          godot --headless --path . --script res://tests/phase3_sim_test.gd 2>&1 | tee phase3-sim.log
+          grep -q 'PHASE3_SIM_OK' phase3-sim.log
+          godot --headless --path . --script res://tests/phase3_ui_overlap_test.gd 2>&1 | tee phase3-ui.log
+          grep -q 'PHASE3_UI_OVERLAP_OK' phase3-ui.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|ERROR:' phase3-rules.log phase3-sim.log phase3-ui.log; then
+            echo "Phase 3 validation reported an error."
+            exit 1
+          fi
+
+      - name: Verify a four-client rounds match
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash tests/phase3_multiplayer_test.sh | tee phase3-multiplayer.log
+          grep -q 'PHASE3_MULTIPLAYER_OK' phase3-multiplayer.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:' phase3-multiplayer.log; then
+            echo "Phase 3 multiplayer validation reported an error."
+            exit 1
+          fi
+
       - name: Verify dedicated server, rooms, relay code, lag, and LAN discovery
         shell: bash
         run: |

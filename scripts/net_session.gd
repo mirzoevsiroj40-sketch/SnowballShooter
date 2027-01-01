@@ -4,6 +4,7 @@ signal lobby_changed(state: Dictionary)
 signal rooms_changed(rooms: Array)
 signal match_started
 signal snapshot_received(snapshot: Dictionary)
+signal chat_received(message: Dictionary)
 signal status_changed(text: String)
 signal failed(text: String)
 
@@ -233,6 +234,14 @@ func _handle(message: Dictionary) -> void:
 				var move := Vector2(float(message.get("mx", 0.0)), float(message.get("mz", 0.0)))
 				var aim := Vector3(float(message.get("ax", 0.0)), float(message.get("ay", 1.2)), float(message.get("az", 0.0)))
 				relay_sim.set_input(int(message.get("from", 0)), int(message.get("seq", 0)), move, bool(message.get("run", false)), float(message.get("yaw", 0.0)), bool(message.get("throw", false)), aim)
+		"buy":
+			if relay_host and relay_sim != null:
+				relay_sim.buy_item(int(message.get("from", peer_id)), String(message.get("item", "")))
+		"use":
+			if relay_host and relay_sim != null and String(message.get("item", "")) == "wall":
+				relay_sim.use_wall(int(message.get("from", peer_id)))
+		"chat":
+			chat_received.emit(message)
 		"error":
 			failed.emit(String(message.get("error", "Ошибка")))
 		"reconnected":
@@ -259,7 +268,11 @@ func _apply_snapshot(message: Dictionary) -> void:
 
 func _start_relay_sim() -> void:
 	relay_sim = MatchSim.new()
-	relay_sim.configure(int(lobby.get("team_size", 4)), 25, 300.0)
+	if String(lobby.get("mode", "tdm")) == "rounds":
+		relay_sim.configure_rounds(int(lobby.get("team_size", 4)), int(lobby.get("wins", 7)))
+	else:
+		relay_sim.configure(int(lobby.get("team_size", 4)), 25, 300.0)
+	relay_sim.map_id = String(lobby.get("map", "yard"))
 	for player in lobby.get("players", []):
 		relay_sim.add_fighter(int(player.id), int(player.team), String(player.nick), false)
 	relay_sim.fill_bots(1000)

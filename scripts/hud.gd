@@ -7,6 +7,9 @@ signal restart_requested
 signal menu_requested
 
 const UiKit = preload("res://scripts/ui_kit.gd")
+const Phase3UiScript = preload("res://scripts/phase3_ui.gd")
+const Phase3Rules = preload("res://scripts/phase3_rules.gd")
+const MapCatalog = preload("res://scripts/map_catalog.gd")
 const GameSettingsScript = preload("res://scripts/game_settings.gd")
 const BotDifficulty = preload("res://scripts/bot_difficulty.gd")
 const FONT_PATH := "res://assets/fonts/Nunito-ExtraBold.ttf"
@@ -162,6 +165,15 @@ func _ready() -> void:
 	_load_settings()
 	_create_settings_ui(root_control)
 	_create_banner(root_control)
+	phase3_ui = Phase3UiScript.new()
+	phase3_ui.name = "Phase3Ui"
+	root_control.add_child(phase3_ui)
+	phase3_ui.build()
+	phase3_ui.buy_requested.connect(_on_phase3_buy)
+	phase3_ui.chat_requested.connect(_on_phase3_chat)
+	phase3_ui.map_vote_requested.connect(_on_phase3_vote)
+	phase3_ui.kick_requested.connect(_on_phase3_kick)
+	phase3_ui.vote_kick_requested.connect(_on_phase3_vote_kick)
 	_create_menu(root_control)
 	_create_phase_screens(root_control)
 	_create_end_screen(root_control)
@@ -192,6 +204,8 @@ func _process(delta: float) -> void:
 	_update_offscreen_indicators()
 	_place_idle_joystick()
 	_process_online()
+	if phase3_ui != null and phase3_ui.visible:
+		phase3_ui.tick_chat(delta)
 	if kill_feed_timer > 0.0:
 		kill_feed_timer = maxf(0.0, kill_feed_timer - delta)
 		if kill_feed != null and kill_feed_timer <= 0.0:
@@ -1096,6 +1110,8 @@ func _label_fits_at(label: Label, font_size: int) -> bool:
 
 var kill_feed: Label
 var kill_feed_timer := 0.0
+var phase3_ui: Control
+var profanity_filter := true
 
 
 func show_kill_feed(line: String) -> void:
@@ -1557,6 +1573,7 @@ func _ensure_session() -> void:
 	net_session.lobby_changed.connect(_on_lobby)
 	net_session.match_started.connect(_on_online_match_started)
 	net_session.snapshot_received.connect(_on_online_snapshot)
+	net_session.chat_received.connect(_on_phase3_chat_received)
 
 
 func _process_online() -> void:
@@ -1766,6 +1783,12 @@ func _join_listed_room(room_id: int) -> void:
 
 
 func _on_lobby(state: Dictionary) -> void:
+	if String(state.get("phase", "")) == "vote" and phase3_ui != null:
+		phase3_ui.show_match(true)
+		var cards: Array = state.get("cards", [])
+		if cards.is_empty():
+			cards = MapCatalog.vote_cards(String(state.get("map", "yard")))
+		phase3_ui.show_vote(cards, int(state.get("vote_left", 15)))
 	if online_ui != null:
 		var session := _active_session()
 		online_ui.show_lobby(state, 0 if session == null else int(session.peer_id))
@@ -1798,6 +1821,78 @@ func _on_online_snapshot(snapshot: Dictionary) -> void:
 	var scene := get_tree().current_scene
 	if scene != null and scene.has_method("apply_online_snapshot"):
 		scene.call("apply_online_snapshot", snapshot)
+	if phase3_ui != null and String(snapshot.get("mode", "tdm")) == "rounds":
+		phase3_ui.show_match(true)
+		var phase := String(snapshot.get("phase", "live"))
+		phase3_ui.set_phase(phase, _own_money(snapshot), String(snapshot.get("banner", "")))
+		phase3_ui.refresh_score(snapshot.get("board", []), int(session_peer()), 0, false)
+		if phase == "buy":
+			phase3_ui.open_buy()
+		if bool(snapshot.get("over", false)):
+			phase3_ui.show_end(String(snapshot.get("win", "")), "MVP: %s" % String(snapshot.get("mvp", "")))
+
+
+func _on_phase3_chat_received(message: Dictionary) -> void:
+	if phase3_ui == null:
+		return
+	var text := String(message.get("text", ""))
+	if profanity_filter:
+		text = Phase3Rules.clean_chat(text, true)
+	if text.is_empty():
+		return
+	phase3_ui.push_chat(String(message.get("nick", "")), text, String(message.get("channel", "all")))
+
+
+func _on_phase3_buy(item_id: String) -> void:
+	var session := _active_session()
+	if online_match and session != null:
+		session.send({"t": "buy", "item": item_id})
+		return
+	var scene := get_tree().current_scene
+	if scene != null and scene.has_method("buy_offline"):
+		scene.call("buy_offline", item_id)
+
+
+func _on_phase3_chat(channel: String, text: String) -> void:
+	var session := _active_session()
+	if online_match and session != null:
+		session.send({"t": "chat", "channel": channel, "text": text, "nick": _nick()})
+		return
+	if phase3_ui != null:
+		phase3_ui.push_chat(_nick(), text, channel)
+
+
+func _on_phase3_vote(map_id: String) -> void:
+	var session := _active_session()
+	if session != null:
+		session.send({"t": "map_vote", "map": map_id})
+
+
+func _on_phase3_kick(peer_id: int) -> void:
+	var session := _active_session()
+	if session != null:
+		session.send({"t": "kick", "id": peer_id})
+
+
+func _on_phase3_vote_kick(peer_id: int) -> void:
+	var session := _active_session()
+	if session != null:
+		session.send({"t": "vote_kick", "id": peer_id})
+
+
+func session_peer() -> int:
+	var session := _active_session()
+	if session == null:
+		return 0
+	return int(session.peer_id)
+
+
+func _own_money(snapshot: Dictionary) -> int:
+	var peer := session_peer()
+	for row in snapshot.get("board", []):
+		if int(row.get("id", 0)) == peer:
+			return int(row.get("money", 0))
+	return 0
 
 
 func active_net_session() -> Node:
@@ -2039,6 +2134,15 @@ func _build_settings_screen() -> void:
 	server_edit.text = "" if game_settings == null else String(game_settings.server_url)
 	server_edit.text_changed.connect(_on_server_url_changed)
 	game_tab.add_child(server_edit)
+	var filter_button := _make_button("Фильтр чата", Vector2(270, 212), Vector2(180, 52), Color(0.20, 0.38, 0.58), Control.PRESET_TOP_LEFT)
+	filter_button.name = "ProfanityFilter"
+	filter_button.pressed.connect(func():
+		profanity_filter = not profanity_filter
+		if phase3_ui != null:
+			phase3_ui.filter_on = profanity_filter
+		filter_button.text = "Фильтр чата" if profanity_filter else "Фильтр: выкл"
+	)
+	game_tab.add_child(filter_button)
 	god_button = _make_button("Бессмертие", Vector2(36, 212), Vector2(220, 52), Color(0.22, 0.40, 0.62), Control.PRESET_TOP_LEFT)
 	god_button.toggle_mode = true
 	god_button.toggled.connect(_on_god_toggled)
@@ -2241,12 +2345,17 @@ func _build_setup_screen() -> void:
 	waves.pressed.connect(_set_setup_mode.bind("waves"))
 	setup_screen.add_child(waves)
 	ui_action_buttons.append(waves)
-	var tdm := _make_button("Команда на команду", Vector2(188, 42), Vector2(250, 64), Color(0.72, 0.22, 0.28), Control.PRESET_TOP_LEFT)
+	var tdm := _make_button("Команда на команду", Vector2(188, 42), Vector2(200, 64), Color(0.72, 0.22, 0.28), Control.PRESET_TOP_LEFT)
 	tdm.name = "SetupModeTdm"
 	tdm.pressed.connect(_set_setup_mode.bind("tdm"))
 	setup_screen.add_child(tdm)
 	ui_action_buttons.append(tdm)
-	var map_card := _make_button("Промышленный двор", Vector2(456, 42), Vector2(364, 64), Color(0.18, 0.40, 0.62), Control.PRESET_TOP_LEFT)
+	var rounds := _make_button("Раунды", Vector2(396, 42), Vector2(120, 64), Color(0.46, 0.28, 0.62), Control.PRESET_TOP_LEFT)
+	rounds.name = "SetupModeRounds"
+	rounds.pressed.connect(_set_setup_mode.bind("rounds"))
+	setup_screen.add_child(rounds)
+	ui_action_buttons.append(rounds)
+	var map_card := _make_button("Промышленный двор", Vector2(524, 42), Vector2(296, 64), Color(0.18, 0.40, 0.62), Control.PRESET_TOP_LEFT)
 	map_card.name = "SetupMap"
 	map_card.pressed.connect(_refresh_setup_labels)
 	setup_screen.add_child(map_card)
@@ -2330,6 +2439,7 @@ func _refresh_setup_labels() -> void:
 		return
 	_mark_choice(setup_screen.find_child("SetupModeWaves", true, false) as Button, setup_mode == "waves", Color(0.16, 0.46, 0.82))
 	_mark_choice(setup_screen.find_child("SetupModeTdm", true, false) as Button, setup_mode == "tdm", Color(0.72, 0.22, 0.28))
+	_mark_choice(setup_screen.find_child("SetupModeRounds", true, false) as Button, setup_mode == "rounds", Color(0.46, 0.28, 0.62))
 	_mark_choice(setup_screen.find_child("SetupMap", true, false) as Button, true, Color(0.18, 0.40, 0.62))
 	for i in range(1, 6):
 		_mark_choice(setup_screen.find_child("SetupSize%d" % i, true, false) as Button, setup_team_size == i, Color(0.18, 0.38, 0.62))

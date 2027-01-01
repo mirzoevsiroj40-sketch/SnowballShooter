@@ -108,6 +108,9 @@ func _process(delta: float) -> void:
 	if online_active:
 		_drive_online_match()
 		return
+	if mode_name == "rounds":
+		_tick_rounds(delta)
+		return
 	if mode_name != "tdm" or match_over:
 		return
 	tdm_time_left = maxf(0.0, tdm_time_left - delta)
@@ -383,6 +386,8 @@ func start_configured_match(config: Dictionary) -> void:
 	match_state.wave_goal = int(config.get("wave_goal", 0))
 	if match_state.mode_name == "waves":
 		start_waves()
+	elif match_state.mode_name == "rounds":
+		start_rounds()
 	else:
 		start_tdm()
 
@@ -396,6 +401,9 @@ func start_online_match() -> void:
 	online_active = true
 	_clear_match()
 	mode_name = "tdm"
+	var session: Node = hud.call("active_net_session") if hud != null and hud.has_method("active_net_session") else null
+	if session != null and String(session.lobby.get("mode", "tdm")) == "rounds":
+		mode_name = "rounds"
 	match_over = false
 	blue_score = 0
 	red_score = 0
@@ -423,6 +431,8 @@ func apply_online_snapshot(snapshot: Dictionary) -> void:
 	_sync_online_fighters()
 	_sync_online_balls(snapshot.get("s", []))
 	_note_online_kills(snapshot.get("ev", []))
+	if hud != null and hud.phase3_ui != null and String(snapshot.get("mode", "")) == "rounds":
+		hud.phase3_ui.show_match(true)
 	if bool(snapshot.get("over", false)):
 		match_over = true
 	if match_state != null:
@@ -693,6 +703,296 @@ func start_waves() -> void:
 	_start_wave()
 
 
+var round_phase := "buy"
+var round_time := 10.0
+var blue_rounds := 0
+var red_rounds := 0
+var wins_needed := 7
+var offline_money := 800
+var offline_owned := {}
+var spectate_index := 0
+var loss_blue := 0
+var loss_red := 0
+var shot_lock := false
+
+
+func start_rounds() -> void:
+	_clear_match()
+	mode_name = "rounds"
+	match_over = false
+	blue_score = 0
+	red_score = 0
+	blue_rounds = 0
+	red_rounds = 0
+	wins_needed = 7
+	if match_state != null:
+		wins_needed = int(match_state.get("wins_needed")) if match_state.get("wins_needed") != null else 7
+	offline_money = 800
+	offline_owned = {}
+	loss_blue = 0
+	loss_red = 0
+	_spawn_player(BLUE_SPAWNS[0], MatchRules.TEAM_BLUE)
+	var allies := 1
+	var enemies := 2
+	if match_state != null:
+		allies = maxi(0, int(match_state.team_size) - 1)
+		enemies = int(match_state.team_size)
+	for i in range(allies):
+		_spawn_tdm_bot(MatchRules.TEAM_BLUE, i, BLUE_SPAWNS[mini(i + 1, BLUE_SPAWNS.size() - 1)], BOT_TYPES[i % BOT_TYPES.size()])
+	for i in range(enemies):
+		_spawn_tdm_bot(MatchRules.TEAM_RED, i, RED_SPAWNS[mini(i, RED_SPAWNS.size() - 1)], BOT_TYPES[i % BOT_TYPES.size()])
+	hud.visible = true
+	hud.hide_menu()
+	hud.set_mode("tdm")
+	_begin_offline_round()
+	if hud.phase3_ui != null:
+		hud.phase3_ui.show_match(true)
+		hud.phase3_ui.open_buy()
+
+
+func _begin_offline_round() -> void:
+	round_phase = "buy"
+	round_time = 10.0
+	offline_owned = {}
+	_set_round_freeze(true)
+	_revive_round_fighters()
+	_bot_buys()
+	_refresh_round_hud("")
+
+
+func _tick_rounds(delta: float) -> void:
+	if match_over:
+		return
+	round_time = maxf(0.0, round_time - delta)
+	if round_phase == "buy" and round_time <= 0.0:
+		round_phase = "live"
+		round_time = 105.0
+		_set_round_freeze(false)
+		if hud.phase3_ui != null:
+			hud.phase3_ui.buy_panel.visible = false
+	elif round_phase == "live":
+		var result := _offline_round_result()
+		if not result.is_empty():
+			_finish_offline_round(result)
+	elif round_phase == "end" and round_time <= 0.0:
+		if blue_rounds >= wins_needed or red_rounds >= wins_needed:
+			_finish_rounds_match()
+		else:
+			_begin_offline_round()
+	if not shot_lock:
+		_refresh_round_hud(_round_banner_text())
+		_update_spectate()
+
+
+func _offline_round_result() -> String:
+	var blue_alive := _alive_team(MatchRules.TEAM_BLUE)
+	var red_alive := _alive_team(MatchRules.TEAM_RED)
+	if blue_alive <= 0 and red_alive <= 0:
+		return "draw"
+	if blue_alive <= 0:
+		return "red"
+	if red_alive <= 0:
+		return "blue"
+	if round_time > 0.0:
+		return ""
+	if blue_alive > red_alive:
+		return "blue"
+	if red_alive > blue_alive:
+		return "red"
+	return "draw"
+
+
+func _alive_team(team: int) -> int:
+	var count := 0
+	if is_instance_valid(player) and int(player.team_id) == team and not player.knocked_out:
+		count += 1
+	for node in get_tree().get_nodes_in_group("tdm_bots"):
+		if int(node.team_id) == team and not bool(node.knocked_out):
+			count += 1
+	return count
+
+
+func _finish_offline_round(result: String) -> void:
+	round_phase = "end"
+	round_time = 5.0
+	_set_round_freeze(true)
+	if result == "blue":
+		blue_rounds += 1
+		loss_blue = 0
+		loss_red += 1
+		offline_money = mini(16000, offline_money + 3250)
+	elif result == "red":
+		red_rounds += 1
+		loss_red = 0
+		loss_blue += 1
+		offline_money = mini(16000, offline_money + 1400 + mini(loss_blue - 1, 4) * 500)
+	else:
+		offline_money = mini(16000, offline_money + 1400)
+	blue_score = blue_rounds
+	red_score = red_rounds
+	var banner := "Ничья"
+	if result == "blue":
+		banner = "Синие выиграли раунд"
+	elif result == "red":
+		banner = "Красные выиграли раунд"
+	_refresh_round_hud(banner)
+
+
+func _finish_rounds_match() -> void:
+	match_over = true
+	var title := "НИЧЬЯ"
+	if blue_rounds > red_rounds:
+		title = "ПОБЕДА СИНИХ"
+	elif red_rounds > blue_rounds:
+		title = "ПОБЕДА КРАСНЫХ"
+	if hud.phase3_ui != null:
+		hud.phase3_ui.show_end(title, "Счёт %d:%d\nMVP раунда смотрите на табло" % [blue_rounds, red_rounds])
+		hud.phase3_ui.show_vote([
+			{"id": "yard", "label": "Промышленный двор"},
+			{"id": "yard", "label": "Повторить"},
+		], 15)
+
+
+func _update_spectate() -> void:
+	if hud == null or hud.phase3_ui == null or not is_instance_valid(player):
+		return
+	if not player.knocked_out:
+		hud.phase3_ui.show_spectate(false, "")
+		return
+	var mates: Array = []
+	for node in get_tree().get_nodes_in_group("tdm_bots"):
+		if int(node.team_id) == int(player.team_id) and not bool(node.knocked_out):
+			mates.append(node)
+	if mates.is_empty():
+		hud.phase3_ui.show_spectate(true, "нет живых")
+		return
+	spectate_index = posmod(spectate_index, mates.size())
+	var mate: Node3D = mates[spectate_index]
+	hud.phase3_ui.show_spectate(true, String(mate.name))
+	var camera: Camera3D = player.get("camera") as Camera3D
+	if camera != null:
+		camera.global_position = mate.global_position + Vector3(0.9, 1.6, 2.4)
+		camera.look_at(mate.global_position + Vector3(0, 1.2, 0))
+
+
+func _round_banner_text() -> String:
+	if round_phase == "end":
+		if blue_rounds > red_rounds and round_time > 0.0:
+			return "Синие выиграли раунд" if blue_rounds >= red_rounds else ""
+	return ""
+
+
+func _refresh_round_hud(banner: String) -> void:
+	if hud == null:
+		return
+	hud.set_tdm_scoreboard("%d | %s | %d" % [blue_rounds, MatchRules.format_timer(round_time), red_rounds])
+	if hud.phase3_ui != null:
+		var phase_text := "Покупка"
+		if round_phase == "live":
+			phase_text = "Раунд"
+		elif round_phase == "end":
+			phase_text = "Конец раунда"
+		hud.phase3_ui.set_phase("%s  %d:%d" % [phase_text, blue_rounds, red_rounds], offline_money, banner)
+		hud.phase3_ui.refresh_buy(offline_money, round_phase, offline_owned)
+
+
+func _set_round_freeze(frozen: bool) -> void:
+	if is_instance_valid(player):
+		player.rounds_mode = true
+		player.buy_frozen = frozen
+	for node in get_tree().get_nodes_in_group("tdm_bots"):
+		node.rounds_mode = true
+		node.buy_frozen = frozen
+		node.respawns = false
+
+
+func _revive_round_fighters() -> void:
+	if is_instance_valid(player) and player.has_method("_respawn"):
+		player.knocked_out = false
+		player.call("_respawn")
+		player.rounds_mode = true
+		player.armor_hits = 0
+		player.gear_speed = 1.0
+		player.gear_cooldown = 1.0
+	for node in get_tree().get_nodes_in_group("tdm_bots"):
+		if node.has_method("_respawn"):
+			node.knocked_out = false
+			node.call("_respawn")
+		node.rounds_mode = true
+		node.armor_hits = 0
+
+
+func _bot_buys() -> void:
+	pass
+
+
+func buy_offline(item_id: String) -> void:
+	var spec := {"vest": 650, "quick": 1000, "ice": 400, "big": 800, "wall": 500, "boots": 700}
+	if round_phase != "buy" or not spec.has(item_id) or int(offline_owned.get(item_id, 0)) > 0:
+		return
+	if offline_money < int(spec[item_id]):
+		return
+	offline_money -= int(spec[item_id])
+	offline_owned[item_id] = 1
+	if not is_instance_valid(player):
+		return
+	if item_id == "vest":
+		player.armor_hits = 1
+	elif item_id == "boots":
+		player.gear_speed = 1.1
+	elif item_id == "quick":
+		player.gear_cooldown = 0.7
+
+
+func _stage_phase3_shot(shot: String) -> void:
+	if hud == null or hud.phase3_ui == null:
+		return
+	var ui: Control = hud.phase3_ui
+	shot_lock = true
+	ui.show_match(true)
+	ui.hide_overlays()
+	ui.chat_log.visible = true
+	match shot:
+		"buy_menu", "round_start":
+			round_phase = "buy"
+			ui.open_buy()
+			ui.set_phase("Покупка  0:0", offline_money, "")
+			ui.refresh_buy(offline_money, "buy", offline_owned)
+		"round_end":
+			round_phase = "end"
+			blue_rounds = 1
+			ui.set_phase("Конец раунда  1:0", offline_money, "Синие выиграли раунд")
+		"scoreboard":
+			ui.score_panel.visible = true
+			ui.chat_log.visible = false
+			ui.refresh_score([
+				{"id": 1, "team": 0, "nick": "Вы", "kills": 3, "deaths": 1, "assists": 1, "money": 2400, "ping": 40, "mvp": 1},
+				{"id": 2, "team": 1, "nick": "Ира", "kills": 2, "deaths": 2, "assists": 0, "money": 800, "ping": 55, "mvp": 0},
+			], 1, 0, true)
+		"chat":
+			ui.chat_panel.visible = true
+			ui.chat_log.visible = false
+			ui.push_chat("Маша", "Привет!", "all")
+			ui.push_chat("Маша", "Привет!", "all")
+			ui.push_chat("Вы", "Вперёд!", "team")
+		"spectate":
+			if is_instance_valid(player):
+				player.knocked_out = true
+			ui.show_spectate(true, "Маша")
+		"map_vote":
+			ui.show_vote([{"id": "yard", "label": "Промышленный двор"}, {"id": "yard", "label": "Повторить"}], 15)
+		"match_end":
+			ui.show_end("ПОБЕДА СИНИХ", "Счёт 7:4\nMVP: Вы\nВаши убийства: 12")
+		"kick_confirm":
+			ui.score_panel.visible = true
+			ui.chat_log.visible = false
+			ui.refresh_score([
+				{"id": 1, "team": 0, "nick": "Вы", "kills": 3, "deaths": 1, "assists": 1, "money": 2400, "ping": 40, "mvp": 1},
+				{"id": 2, "team": 1, "nick": "Ира", "kills": 2, "deaths": 2, "assists": 0, "money": 800, "ping": 55, "mvp": 0},
+			], 1, 0, true)
+			ui.ask_kick(2, "Ира")
+
+
 func start_tdm() -> void:
 	_clear_match()
 	mode_name = "tdm"
@@ -809,6 +1109,10 @@ func _spawn_tdm_bot(team: int, slot_index: int, spawn_at: Vector3, archetype: St
 	bot.global_position = spawn_at
 	bot.set_spawn_position(spawn_at)
 	bot.target = player
+	bot.add_to_group("tdm_bots")
+	if mode_name == "rounds":
+		bot.rounds_mode = true
+		bot.respawns = false
 
 
 func _on_bot_defeated() -> void:
@@ -833,6 +1137,16 @@ func register_knockout(victim: Node, killer: Node) -> void:
 		blue_score = int(match_state.blue_score)
 		red_score = int(match_state.red_score)
 		player_kills = int(match_state.player_kills)
+	if mode_name == "rounds":
+		if killer == player:
+			offline_money = mini(16000, offline_money + 300)
+			player_kills += 1
+		if victim == player and hud != null and hud.phase3_ui != null:
+			hud.phase3_ui.show_spectate(true, "союзник")
+		var round_result := _offline_round_result()
+		if round_phase == "live" and not round_result.is_empty():
+			_finish_offline_round(round_result)
+		return
 	if mode_name == "tdm":
 		if killer == player and victim_team == MatchRules.TEAM_RED:
 			_note_player_kill()
@@ -996,6 +1310,10 @@ func _run_shot(shot: String) -> void:
 			if hud != null and hud.has_method("show_hit_marker"):
 				hud.call("show_hit_marker")
 				hud.set("hit_marker_timer", 4.0)
+		"buy_menu", "round_start", "round_end", "scoreboard", "chat", "spectate", "map_vote", "match_end", "kick_confirm":
+			start_rounds()
+			await get_tree().process_frame
+			_stage_phase3_shot(shot)
 		"tdm", "sky", "snow":
 			start_tdm()
 		"tdmscore":

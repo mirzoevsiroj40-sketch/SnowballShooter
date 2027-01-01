@@ -3,6 +3,8 @@ extends RefCounted
 const MatchRules = preload("res://scripts/match_rules.gd")
 const NetProtocol = preload("res://scripts/net_protocol.gd")
 const NetConfig = preload("res://scripts/net_config.gd")
+const Phase3Balance = preload("res://scripts/phase3_balance.gd")
+const Phase3Rules = preload("res://scripts/phase3_rules.gd")
 
 const SPEED := 6.0
 const SPRINT := 1.34
@@ -29,6 +31,20 @@ var next_ball_id := 1
 var history: Dictionary = {}
 var events: Array = []
 var difficulty := "normal"
+var mode := "tdm"
+var wins_needed := Phase3Balance.WINS_DEFAULT
+var round_phase := "live"
+var phase_time := 0.0
+var blue_rounds := 0
+var red_rounds := 0
+var round_banner := ""
+var round_mvp := ""
+var loss_blue := 0
+var loss_red := 0
+var walls: Array = []
+var next_wall_id := 1
+var map_id := "yard"
+var buy_duration := Phase3Balance.BUY_TIME
 
 
 func configure(size: int, limit: int, seconds: float) -> void:
@@ -36,6 +52,30 @@ func configure(size: int, limit: int, seconds: float) -> void:
 	kill_limit = limit
 	duration = seconds
 	time_left = seconds
+	mode = "tdm"
+	round_phase = "live"
+
+
+func configure_rounds(size: int, wins: int, round_seconds: float = Phase3Balance.ROUND_TIME, buy_seconds: float = Phase3Balance.BUY_TIME) -> void:
+	team_size = clampi(size, 1, 5)
+	mode = Phase3Balance.MODE_ROUNDS
+	wins_needed = Phase3Balance.clamp_wins(wins)
+	duration = round_seconds
+	time_left = round_seconds
+	round_phase = "buy"
+	buy_duration = buy_seconds
+	phase_time = buy_seconds
+	blue_rounds = 0
+	red_rounds = 0
+	blue_score = 0
+	red_score = 0
+	match_over = false
+	winner = ""
+	round_banner = ""
+	round_mvp = ""
+	loss_blue = 0
+	loss_red = 0
+	walls.clear()
 
 
 func add_fighter(fighter_id: int, team: int, nick: String, bot: bool) -> void:
@@ -62,6 +102,16 @@ func add_fighter(fighter_id: int, team: int, nick: String, bot: bool) -> void:
 		"want_throw": false,
 		"aim": spawn + Vector3(0, 1.2, -8 if team == MatchRules.TEAM_BLUE else 8),
 		"last_seq": 0,
+		"money": Phase3Balance.MONEY_START,
+		"owned": {},
+		"kills": 0,
+		"deaths": 0,
+		"assists": 0,
+		"round_kills": 0,
+		"round_deaths": 0,
+		"armor": false,
+		"slow": 0.0,
+		"mvp": 0,
 	}
 	history[fighter_id] = []
 
@@ -92,8 +142,11 @@ func step(delta: float) -> void:
 	if match_over:
 		return
 	tick += 1
-	time_left = maxf(0.0, time_left - delta)
 	events.clear()
+	if mode == Phase3Balance.MODE_ROUNDS:
+		_step_rounds(delta)
+		return
+	time_left = maxf(0.0, time_left - delta)
 	for fighter_id in fighters.keys():
 		_step_fighter(int(fighter_id), delta)
 	_step_balls(delta)
@@ -102,6 +155,40 @@ func step(delta: float) -> void:
 	if not result.is_empty():
 		match_over = true
 		winner = result
+
+
+func buy_item(fighter_id: int, item_id: String) -> String:
+	if mode != Phase3Balance.MODE_ROUNDS or not fighters.has(fighter_id):
+		return "Покупка недоступна"
+	var fighter: Dictionary = fighters[fighter_id]
+	if not bool(fighter.alive):
+		return "Мёртвые не покупают"
+	var result := Phase3Rules.apply_buy(item_id, int(fighter.money), round_phase, fighter.owned)
+	if not bool(result.ok):
+		return String(result.error)
+	fighter.money = int(result.money)
+	fighter.owned = result.owned
+	fighter.armor = int(fighter.owned.get("vest", 0)) > 0
+	fighters[fighter_id] = fighter
+	return ""
+
+
+func use_wall(fighter_id: int) -> void:
+	if not fighters.has(fighter_id):
+		return
+	var fighter: Dictionary = fighters[fighter_id]
+	if int(fighter.owned.get("wall", 0)) <= 0 or not bool(fighter.alive) or round_phase != "live":
+		return
+	fighter.owned["wall"] = int(fighter.owned.wall) - 1
+	fighters[fighter_id] = fighter
+	var yaw := float(fighter.yaw)
+	walls.append({
+		"id": next_wall_id,
+		"x": float(fighter.x) + sin(yaw) * 1.4,
+		"z": float(fighter.z) + cos(yaw) * 1.4,
+		"life": Phase3Balance.WALL_SECONDS,
+	})
+	next_wall_id += 1
 
 
 func snapshot(since: Dictionary = {}) -> Dictionary:
@@ -121,18 +208,43 @@ func snapshot(since: Dictionary = {}) -> Dictionary:
 			NetProtocol.quantize_cm(float(ball.y)),
 			NetProtocol.quantize_cm(float(ball.z)),
 		])
+	var board: Array = []
+	for fighter_id in fighters.keys():
+		var fighter: Dictionary = fighters[fighter_id]
+		board.append({
+			"id": int(fighter.id),
+			"team": int(fighter.team),
+			"nick": String(fighter.nick),
+			"kills": int(fighter.get("kills", 0)),
+			"deaths": int(fighter.get("deaths", 0)),
+			"assists": int(fighter.get("assists", 0)),
+			"money": int(fighter.get("money", 0)),
+			"mvp": int(fighter.get("mvp", 0)),
+			"alive": bool(fighter.alive),
+			"armor": bool(fighter.get("armor", false)),
+			"owned": fighter.get("owned", {}),
+		})
 	return {
 		"t": "snap",
 		"k": tick,
-		"b": blue_score,
-		"r": red_score,
-		"tm": int(ceil(time_left)),
+		"b": blue_rounds if mode == Phase3Balance.MODE_ROUNDS else blue_score,
+		"r": red_rounds if mode == Phase3Balance.MODE_ROUNDS else red_score,
+		"tm": int(ceil(phase_time if mode == Phase3Balance.MODE_ROUNDS else time_left)),
 		"over": match_over,
 		"win": winner,
 		"p": rows,
 		"s": ball_rows,
 		"ev": events.duplicate(true),
 		"full": since.is_empty(),
+		"mode": mode,
+		"phase": round_phase,
+		"rt": int(ceil(time_left)),
+		"wins": wins_needed,
+		"banner": round_banner,
+		"mvp": round_mvp,
+		"board": board,
+		"walls": walls.duplicate(true),
+		"map": map_id,
 		"_packed": packed_now,
 	}
 
@@ -157,26 +269,36 @@ func _step_fighter(fighter_id: int, delta: float) -> void:
 	var fighter: Dictionary = fighters[fighter_id]
 	fighter.cooldown = maxf(0.0, float(fighter.cooldown) - delta)
 	fighter.throw_timer = maxf(0.0, float(fighter.throw_timer) - delta)
+	fighter.slow = maxf(0.0, float(fighter.get("slow", 0.0)) - delta)
 	if not bool(fighter.alive):
-		fighter.respawn = maxf(0.0, float(fighter.respawn) - delta)
 		fighter.anim = NetProtocol.ANIM_FALL
-		if float(fighter.respawn) <= 0.0:
-			var spawn := _spawn_point(int(fighter.team), fighter_id)
-			fighter.x = spawn.x
-			fighter.z = spawn.z
-			fighter.alive = true
-			fighter.anim = NetProtocol.ANIM_IDLE
+		if mode != Phase3Balance.MODE_ROUNDS:
+			fighter.respawn = maxf(0.0, float(fighter.respawn) - delta)
+			if float(fighter.respawn) <= 0.0:
+				var spawn := _spawn_point(int(fighter.team), fighter_id)
+				fighter.x = spawn.x
+				fighter.z = spawn.z
+				fighter.alive = true
+				fighter.anim = NetProtocol.ANIM_IDLE
 		fighters[fighter_id] = fighter
 		return
 	if bool(fighter.bot):
 		_drive_bot(fighter)
 	var move: Vector2 = fighter.input_move
 	var speed := SPEED * (SPRINT if bool(fighter.input_run) else 1.0)
+	if int(fighter.get("owned", {}).get("boots", 0)) > 0:
+		speed *= Phase3Balance.BOOTS_SPEED
+	if float(fighter.get("slow", 0.0)) > 0.0:
+		speed *= Phase3Balance.SLOW_FACTOR
+	if mode == Phase3Balance.MODE_ROUNDS and round_phase != "live":
+		move = Vector2.ZERO
 	var wish := Vector3(move.x, 0.0, move.y) * speed
 	var vx := move_toward(float(fighter.vx), wish.x, ACCEL * delta)
 	var vz := move_toward(float(fighter.vz), wish.z, ACCEL * delta)
 	var next := Vector3(float(fighter.x) + vx * delta, 0.0, float(fighter.z) + vz * delta)
 	next = _resolve_collision(next)
+	if mode == Phase3Balance.MODE_ROUNDS and round_phase == "buy":
+		next = _clamp_spawn(int(fighter.team), next)
 	fighter.x = next.x
 	fighter.z = next.z
 	fighter.vx = vx
@@ -188,9 +310,14 @@ func _step_fighter(fighter_id: int, delta: float) -> void:
 		fighter.anim = NetProtocol.ANIM_RUN
 	else:
 		fighter.anim = NetProtocol.ANIM_IDLE
+	if mode == Phase3Balance.MODE_ROUNDS and round_phase != "live":
+		fighter.want_throw = false
 	if bool(fighter.want_throw) and float(fighter.cooldown) <= 0.0:
 		fighter.want_throw = false
-		fighter.cooldown = THROW_COOLDOWN
+		var cooldown := THROW_COOLDOWN
+		if int(fighter.get("owned", {}).get("quick", 0)) > 0:
+			cooldown *= Phase3Balance.QUICK_COOLDOWN
+		fighter.cooldown = cooldown
 		fighter.throw_timer = 0.28
 		fighter.anim = NetProtocol.ANIM_THROW
 		_spawn_ball(fighter)
@@ -226,10 +353,21 @@ func _spawn_ball(fighter: Dictionary) -> void:
 	var origin := Vector3(float(fighter.x), 1.25, float(fighter.z))
 	var aim: Vector3 = fighter.aim
 	var velocity := _ballistic(origin, aim, BALL_SPEED)
+	var kind := "normal"
+	var owned: Dictionary = fighter.get("owned", {})
+	if int(owned.get("ice", 0)) > 0:
+		kind = "ice"
+		owned["ice"] = int(owned.ice) - 1
+	elif int(owned.get("big", 0)) > 0:
+		kind = "big"
+		owned["big"] = int(owned.big) - 1
+	fighter["owned"] = owned
+	fighters[int(fighter.id)] = fighter
 	balls.append({
 		"id": next_ball_id,
 		"owner": int(fighter.id),
 		"team": int(fighter.team),
+		"kind": kind,
 		"x": origin.x,
 		"y": origin.y,
 		"z": origin.z,
@@ -278,19 +416,53 @@ func _ball_hit(ball: Dictionary) -> int:
 
 func _apply_hit(victim_id: int, ball: Dictionary) -> void:
 	var victim: Dictionary = fighters[victim_id]
+	if String(ball.get("kind", "")) == "ice":
+		victim.slow = Phase3Balance.SLOW_SECONDS
+	if bool(victim.get("armor", false)):
+		victim.armor = false
+		victim.owned["vest"] = 0
+		fighters[victim_id] = victim
+		events.append({"e": "armor", "victim": victim_id, "killer": int(ball.owner)})
+		return
 	victim.alive = false
 	victim.respawn = RESPAWN
 	victim.anim = NetProtocol.ANIM_HIT
 	victim.vx = 0.0
 	victim.vz = 0.0
+	victim.deaths = int(victim.get("deaths", 0)) + 1
+	victim.round_deaths = int(victim.get("round_deaths", 0)) + 1
+	victim.owned = {}
+	victim.armor = false
 	fighters[victim_id] = victim
 	var killer: Dictionary = fighters.get(int(ball.owner), {})
 	if not killer.is_empty():
-		if int(killer.team) == MatchRules.TEAM_BLUE:
+		killer.kills = int(killer.get("kills", 0)) + 1
+		killer.round_kills = int(killer.get("round_kills", 0)) + 1
+		if mode == Phase3Balance.MODE_ROUNDS:
+			killer.money = Phase3Rules.credit(int(killer.money), Phase3Balance.MONEY_KILL)
+		elif int(killer.team) == MatchRules.TEAM_BLUE:
 			blue_score += 1
 		else:
 			red_score += 1
+		fighters[int(killer.id)] = killer
+	if String(ball.get("kind", "")) == "big":
+		_splash(ball, victim_id)
 	events.append({"e": "hit", "victim": victim_id, "killer": int(ball.owner), "b": blue_score, "r": red_score})
+
+
+func _splash(ball: Dictionary, already: int) -> void:
+	var origin := Vector3(float(ball.x), 0.0, float(ball.z))
+	for fighter_id in fighters.keys():
+		if int(fighter_id) == already or int(fighter_id) == int(ball.owner):
+			continue
+		var other: Dictionary = fighters[fighter_id]
+		if not bool(other.alive) or int(other.team) == int(ball.team):
+			continue
+		var pos := Vector3(float(other.x), 0.0, float(other.z))
+		if pos.distance_to(origin) <= Phase3Balance.SPLASH_RADIUS:
+			var splash_ball := ball.duplicate()
+			splash_ball["kind"] = "splash"
+			_apply_hit(int(fighter_id), splash_ball)
 
 
 func _record_history() -> void:
@@ -315,6 +487,150 @@ func _nearest_enemy(fighter: Dictionary) -> Dictionary:
 			best_dist = dist
 			best = other
 	return best
+
+
+func _step_rounds(delta: float) -> void:
+	phase_time = maxf(0.0, phase_time - delta)
+	if round_phase == "live":
+		time_left = maxf(0.0, time_left - delta)
+	_step_walls(delta)
+	for fighter_id in fighters.keys():
+		if bool(fighters[fighter_id].bot) and round_phase == "buy":
+			_bot_buy(int(fighter_id))
+		_step_fighter(int(fighter_id), delta)
+	if round_phase == "live":
+		_step_balls(delta)
+	_record_history()
+	if round_phase == "buy" and phase_time <= 0.0:
+		round_phase = "live"
+		phase_time = duration
+		time_left = duration
+		round_banner = ""
+		return
+	if round_phase == "live":
+		var result := Phase3Rules.round_result(_alive(MatchRules.TEAM_BLUE), _alive(MatchRules.TEAM_RED), time_left <= 0.0)
+		if not result.is_empty():
+			_finish_round(result)
+		return
+	if round_phase == "end" and phase_time <= 0.0:
+		var decided := Phase3Rules.match_winner(blue_rounds, red_rounds, wins_needed)
+		if not decided.is_empty():
+			match_over = true
+			winner = decided
+			round_phase = "over"
+			return
+		_begin_round()
+
+
+func _begin_round() -> void:
+	round_phase = "buy"
+	phase_time = buy_duration
+	time_left = duration
+	round_banner = ""
+	balls.clear()
+	walls.clear()
+	for fighter_id in fighters.keys():
+		var fighter: Dictionary = fighters[fighter_id]
+		var spawn := _spawn_point(int(fighter.team), int(fighter_id))
+		fighter.x = spawn.x
+		fighter.z = spawn.z
+		fighter.vx = 0.0
+		fighter.vz = 0.0
+		fighter.alive = true
+		fighter.anim = NetProtocol.ANIM_IDLE
+		fighter.owned = {}
+		fighter.armor = false
+		fighter.slow = 0.0
+		fighter.round_kills = 0
+		fighter.round_deaths = 0
+		fighter.cooldown = 0.0
+		fighter.bought_round = false
+		fighters[fighter_id] = fighter
+
+
+func _finish_round(result: String) -> void:
+	round_phase = "end"
+	phase_time = Phase3Balance.ROUND_END_TIME
+	var rows: Array = []
+	for fighter_id in fighters.keys():
+		var fighter: Dictionary = fighters[fighter_id]
+		rows.append({"id": int(fighter.id), "nick": String(fighter.nick), "kills": int(fighter.get("round_kills", 0)), "deaths": int(fighter.get("round_deaths", 0))})
+	var mvp := Phase3Rules.round_mvp(rows)
+	round_mvp = String(mvp.get("nick", ""))
+	if not mvp.is_empty() and fighters.has(int(mvp.id)):
+		var star: Dictionary = fighters[int(mvp.id)]
+		star.mvp = int(star.get("mvp", 0)) + 1
+		fighters[int(mvp.id)] = star
+	if result == "blue":
+		blue_rounds += 1
+		blue_score = blue_rounds
+		loss_blue = 0
+		loss_red += 1
+		round_banner = "Синие выиграли раунд"
+		_pay_round(MatchRules.TEAM_BLUE, MatchRules.TEAM_RED)
+	elif result == "red":
+		red_rounds += 1
+		red_score = red_rounds
+		loss_red = 0
+		loss_blue += 1
+		round_banner = "Красные выиграли раунд"
+		_pay_round(MatchRules.TEAM_RED, MatchRules.TEAM_BLUE)
+	else:
+		round_banner = "Ничья"
+		loss_blue += 1
+		loss_red += 1
+		_pay_round(-1, -1)
+	events.append({"e": "round", "win": result, "banner": round_banner, "mvp": round_mvp})
+
+
+func _pay_round(winner_team: int, loser_team: int) -> void:
+	for fighter_id in fighters.keys():
+		var fighter: Dictionary = fighters[fighter_id]
+		var team := int(fighter.team)
+		if team == winner_team:
+			fighter.money = Phase3Rules.credit(int(fighter.money), Phase3Balance.MONEY_WIN)
+		elif team == loser_team or winner_team < 0:
+			var streak := loss_blue if team == MatchRules.TEAM_BLUE else loss_red
+			fighter.money = Phase3Rules.credit(int(fighter.money), Phase3Balance.loss_reward(streak))
+		fighters[fighter_id] = fighter
+
+
+func _alive(team: int) -> int:
+	var count := 0
+	for fighter_id in fighters.keys():
+		var fighter: Dictionary = fighters[fighter_id]
+		if int(fighter.team) == team and bool(fighter.alive):
+			count += 1
+	return count
+
+
+func _bot_buy(fighter_id: int) -> void:
+	var fighter: Dictionary = fighters[fighter_id]
+	if bool(fighter.get("bought_round", false)):
+		return
+	var plan := Phase3Rules.bot_buy_plan(int(fighter.money), difficulty, fighter.owned)
+	for item_id in plan:
+		buy_item(fighter_id, String(item_id))
+	fighter = fighters[fighter_id]
+	fighter.bought_round = true
+	fighters[fighter_id] = fighter
+
+
+func _clamp_spawn(team: int, point: Vector3) -> Vector3:
+	if team == MatchRules.TEAM_BLUE:
+		point.z = maxf(point.z, Phase3Balance.SPAWN_FREEZE_Z)
+	else:
+		point.z = minf(point.z, -Phase3Balance.SPAWN_FREEZE_Z)
+	return point
+
+
+func _step_walls(delta: float) -> void:
+	var kept: Array = []
+	for wall in walls:
+		wall.life = float(wall.life) - delta
+		if float(wall.life) > 0.0:
+			kept.append(wall)
+	walls = kept
 
 
 func _spawn_point(team: int, index: int) -> Vector3:

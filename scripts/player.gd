@@ -78,6 +78,13 @@ var idle_long_played := false
 var throw_release_pending := false
 var throw_release_elapsed := 0.0
 var hurtbox: Area3D
+var rounds_mode := false
+var buy_frozen := false
+var gear_speed := 1.0
+var gear_cooldown := 1.0
+var slow_timer := 0.0
+var armor_hits := 0
+var spawn_limit_z := 0.0
 var hurtbox_shape: CollisionShape3D
 var hurtbox_capsule: CapsuleShape3D
 
@@ -216,7 +223,14 @@ func _physics_process(delta: float) -> void:
 		velocity.y -= gravity * delta
 
 	var horizontal_velocity := Vector3(velocity.x, 0.0, velocity.z)
-	var target_speed := SPEED * input_magnitude
+	if slow_timer > 0.0:
+		slow_timer = maxf(0.0, slow_timer - delta)
+	var target_speed := SPEED * input_magnitude * gear_speed
+	if slow_timer > 0.0:
+		target_speed *= 0.55
+	if buy_frozen:
+		target_speed = 0.0
+		input_magnitude = 0.0
 	if sprinting:
 		target_speed *= SPRINT_SPEED_MULTIPLIER
 	var target_velocity := direction.normalized() * target_speed if direction.length() > 0.05 else Vector3.ZERO
@@ -225,6 +239,11 @@ func _physics_process(delta: float) -> void:
 	velocity.x = horizontal_velocity.x
 	velocity.z = horizontal_velocity.z
 	move_and_slide()
+	if rounds_mode and buy_frozen:
+		if team_id == MatchRules.TEAM_BLUE:
+			global_position.z = maxf(global_position.z, 5.0)
+		else:
+			global_position.z = minf(global_position.z, -5.0)
 	if auto_run and is_on_wall():
 		auto_run = false
 
@@ -418,6 +437,9 @@ func _apply_player_hit(source_position: Vector3, killer: Node = null) -> void:
 	if hud != null and hud.has_method("is_god_mode") and bool(hud.call("is_god_mode")):
 		return
 	if knocked_out or invulnerable or damage_cooldown > 0.0:
+		return
+	if armor_hits > 0:
+		armor_hits -= 1
 		return
 	health = 0
 	knocked_out = true
@@ -620,10 +642,12 @@ func _update_idle_animation(delta: float, busy: bool) -> void:
 
 
 func throw_snowball() -> void:
+	if buy_frozen:
+		return
 	if knocked_out or throw_timer > 0.0:
 		return
 
-	throw_timer = THROW_COOLDOWN
+	throw_timer = THROW_COOLDOWN * gear_cooldown
 	_play_throw_animation()
 	_punch_throw_fov()
 	var audio := get_tree().get_first_node_in_group("game_audio")
@@ -760,7 +784,7 @@ func _tick_respawn(delta: float) -> void:
 		var fade := 0.0 if ko_elapsed < 0.85 else clampf((ko_elapsed - 0.85) / maxf(MatchRules.KO_FADE - 0.85, 0.2), 0.0, 1.0)
 		visual.call("set_ko_progress", fade)
 	respawn_timer = maxf(0.0, respawn_timer - delta)
-	if respawn_timer <= 0.0:
+	if respawn_timer <= 0.0 and not rounds_mode:
 		_respawn()
 
 

@@ -41,6 +41,11 @@ var invuln_timer := 0.0
 var invulnerable := false
 var gravity: float = ProjectSettings.get_setting("physics/3d/default_gravity")
 var throw_timer := 1.0
+var rounds_mode := false
+var buy_frozen := false
+var gear_speed := 1.0
+var slow_timer := 0.0
+var armor_hits := 0
 var strafe_sign := 1.0
 var strafe_timer := 0.0
 var visual
@@ -197,6 +202,17 @@ func set_spawn_position(value: Vector3) -> void:
 func _physics_process(delta: float) -> void:
 	_tick_throw_release(delta)
 	_tick_ko(delta)
+	if slow_timer > 0.0:
+		slow_timer = maxf(0.0, slow_timer - delta)
+	if buy_frozen and not knocked_out:
+		_stop_horizontal(delta)
+		_apply_gravity(delta)
+		move_and_slide()
+		if team_id == MatchRules.TEAM_BLUE:
+			global_position.z = maxf(global_position.z, 5.0)
+		else:
+			global_position.z = minf(global_position.z, -5.0)
+		return
 	if knocked_out:
 		_stop_horizontal(delta)
 		_apply_gravity(delta)
@@ -497,6 +513,9 @@ func _play_throw_animation() -> void:
 func take_hit(source_position: Vector3 = Vector3.ZERO, killer: Node = null) -> void:
 	if knocked_out or invulnerable or health <= 0:
 		return
+	if armor_hits > 0:
+		armor_hits -= 1
+		return
 
 	health = 0
 	knocked_out = true
@@ -541,7 +560,7 @@ func _tick_ko(delta: float) -> void:
 	if is_instance_valid(visual) and visual.has_method("set_ko_progress"):
 		var fade := 0.0 if ko_elapsed < 0.85 else clampf((ko_elapsed - 0.85) / maxf(MatchRules.KO_FADE - 0.85, 0.2), 0.0, 1.0)
 		visual.call("set_ko_progress", fade)
-	if respawns:
+	if respawns and not rounds_mode:
 		respawn_timer = maxf(0.0, respawn_timer - delta)
 		if respawn_timer <= 0.0:
 			_respawn()

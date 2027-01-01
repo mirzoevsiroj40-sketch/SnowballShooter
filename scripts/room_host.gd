@@ -4,6 +4,9 @@ const MatchSim = preload("res://scripts/match_sim.gd")
 const NetProtocol = preload("res://scripts/net_protocol.gd")
 const NetConfig = preload("res://scripts/net_config.gd")
 const MatchRules = preload("res://scripts/match_rules.gd")
+const Phase3Balance = preload("res://scripts/phase3_balance.gd")
+const Phase3Rules = preload("res://scripts/phase3_rules.gd")
+const MapCatalog = preload("res://scripts/map_catalog.gd")
 
 var rooms: Dictionary = {}
 var next_room := 1
@@ -29,8 +32,11 @@ func create_room(peer_id: int, spec: Dictionary) -> Dictionary:
 	var room := {
 		"id": room_id,
 		"name": String(spec.get("name", "Комната")),
-		"mode": String(spec.get("mode", "tdm")),
-		"map": String(spec.get("map", "yard")),
+		"mode": "rounds" if String(spec.get("mode", "tdm")) == "rounds" else "tdm",
+		"map": String(spec.get("map", "yard")) if MapCatalog.has_map(String(spec.get("map", "yard"))) else "yard",
+		"wins": Phase3Balance.clamp_wins(int(spec.get("wins", Phase3Balance.WINS_DEFAULT))),
+		"round_time": clampf(float(spec.get("round_time", Phase3Balance.ROUND_TIME)), 8.0, Phase3Balance.ROUND_TIME),
+		"buy_time": clampf(float(spec.get("buy_time", Phase3Balance.BUY_TIME)), 2.0, Phase3Balance.BUY_TIME),
 		"team_size": clampi(int(spec.get("team_size", 4)), 1, 5),
 		"private": bool(spec.get("private", false)),
 		"password": String(spec.get("password", "")),
@@ -44,6 +50,12 @@ func create_room(peer_id: int, spec: Dictionary) -> Dictionary:
 		"sim": null,
 		"tick_accum": 0.0,
 		"last_packed": {},
+		"chat_stamps": {},
+		"bans": {},
+		"votes": {},
+		"vote_left": 0.0,
+		"kick_votes": {},
+		"host_vote": "",
 	}
 	rooms[room_id] = room
 	_seat(room, peer_id, String(spec.get("nick", "Игрок")), true)
@@ -58,7 +70,9 @@ func join_room(peer_id: int, room_id: int, password: String, nick: String) -> St
 		return "Неверный пароль"
 	if _human_count(room) >= NetConfig.MAX_PLAYERS:
 		return "Комната заполнена"
-	if String(room.phase) != "lobby" and not _can_reconnect(room, peer_id):
+	if Phase3Rules.kick_banned(room.get("bans", {}), nick, Time.get_unix_time_from_system()):
+		return "Вас исключили из комнаты"
+	if String(room.phase) != "lobby" and String(room.phase) != "vote" and not _can_reconnect(room, peer_id):
 		return "Матч уже идёт"
 	_seat(room, peer_id, nick, false)
 	return ""
@@ -112,8 +126,12 @@ func start_match(peer_id: int) -> String:
 		return "Не все игроки готовы"
 	_balance(room)
 	var sim = MatchSim.new()
-	sim.configure(int(room.team_size), 25, 300.0)
+	if String(room.mode) == "rounds":
+		sim.configure_rounds(int(room.team_size), int(room.get("wins", 7)), float(room.get("round_time", Phase3Balance.ROUND_TIME)), float(room.get("buy_time", Phase3Balance.BUY_TIME)))
+	else:
+		sim.configure(int(room.team_size), 25, 300.0)
 	sim.difficulty = String(room.get("difficulty", "normal"))
+	sim.map_id = String(room.map)
 	for member_id in room.players.keys():
 		var player: Dictionary = room.players[member_id]
 		sim.add_fighter(int(member_id), int(player.team), String(player.nick), false)
@@ -191,6 +209,16 @@ func tick(delta: float) -> Array:
 	for room_id in rooms.keys():
 		var room: Dictionary = rooms[room_id]
 		_expire_disconnects(room)
+		if String(room.phase) == "vote":
+			room.vote_left = float(room.vote_left) - delta
+			if float(room.vote_left) <= 0.0:
+				_finish_vote(room)
+				outbound.append({"room": int(room_id), "message": lobby_state(room)})
+				if room.sim != null:
+					var restarted: Dictionary = room.sim.snapshot()
+					restarted.erase("_packed")
+					outbound.append({"room": int(room_id), "message": restarted})
+			continue
 		if String(room.phase) != "match" or room.sim == null or bool(room.relay):
 			continue
 		room.tick_accum = float(room.tick_accum) + delta
@@ -202,7 +230,11 @@ func tick(delta: float) -> Array:
 			snap.erase("_packed")
 			outbound.append({"room": int(room_id), "message": snap})
 			if bool(room.sim.match_over):
-				room.phase = "lobby"
+				room.phase = "vote"
+				room.vote_left = Phase3Balance.MAP_VOTE_TIME
+				room.votes = {}
+				room.host_vote = String(room.map)
+				outbound.append({"room": int(room_id), "message": lobby_state(room)})
 	return outbound
 
 
@@ -227,6 +259,11 @@ func lobby_state(room: Dictionary) -> Dictionary:
 		"code": String(room.code),
 		"phase": String(room.phase),
 		"team_size": int(room.team_size),
+		"mode": String(room.mode),
+		"wins": int(room.get("wins", 7)),
+		"map": String(room.map),
+		"vote_left": int(ceil(float(room.get("vote_left", 0.0)))),
+		"cards": Phase3Rules.vote_cards(String(room.map)),
 		"relay": bool(room.relay),
 		"bots": bool(room.get("bots", true)),
 		"host": int(room.host),
@@ -247,13 +284,120 @@ func note_ping(peer_id: int, ping_ms: int) -> void:
 
 func kick_player(host_id: int, target_id: int) -> Dictionary:
 	var room := _room_of(host_id)
-	if room.is_empty() or int(room.host) != host_id or String(room.phase) != "lobby":
+	if room.is_empty() or int(room.host) != host_id:
 		return {}
 	if target_id == host_id or not room.players.has(target_id):
 		return {}
+	_ban_and_remove(room, target_id)
+	return room
+
+
+func buy(peer_id: int, item_id: String) -> String:
+	var room := _room_of(peer_id)
+	if room.is_empty() or room.sim == null:
+		return "Нет матча"
+	return room.sim.buy_item(peer_id, item_id)
+
+
+func use_item(peer_id: int, item_id: String) -> void:
+	var room := _room_of(peer_id)
+	if room.is_empty() or room.sim == null:
+		return
+	if item_id == "wall":
+		room.sim.use_wall(peer_id)
+
+
+func chat(peer_id: int, channel: String, text: String, filter_on: bool) -> Dictionary:
+	var room := _room_of(peer_id)
+	if room.is_empty() or not room.players.has(peer_id):
+		return {}
+	var now := Time.get_unix_time_from_system()
+	var stamps: Array = room.chat_stamps.get(peer_id, [])
+	if not Phase3Rules.chat_allowed(stamps, now):
+		return {}
+	var cleaned := Phase3Rules.clean_chat(text, filter_on)
+	if cleaned.is_empty():
+		return {}
+	stamps.append(now)
+	room.chat_stamps[peer_id] = stamps
+	var player: Dictionary = room.players[peer_id]
+	return {
+		"t": "chat",
+		"channel": "team" if channel == "team" else "all",
+		"nick": String(player.nick),
+		"text": cleaned,
+		"team": int(player.team),
+		"room": int(room.id),
+	}
+
+
+func map_vote(peer_id: int, map_id: String) -> void:
+	var room := _room_of(peer_id)
+	if room.is_empty() or String(room.phase) != "vote":
+		return
+	var allowed := false
+	for card in Phase3Rules.vote_cards(String(room.map)):
+		if String(card.id) == map_id:
+			allowed = true
+	if not allowed:
+		return
+	room.votes[peer_id] = map_id
+	if peer_id == int(room.host):
+		room.host_vote = map_id
+
+
+func vote_kick(peer_id: int, target_id: int) -> Dictionary:
+	var room := _room_of(peer_id)
+	if room.is_empty() or bool(room.private) or bool(room.relay):
+		return {}
+	if not room.players.has(peer_id) or not room.players.has(target_id) or peer_id == target_id:
+		return {}
+	if int(room.players[peer_id].team) != int(room.players[target_id].team):
+		return {}
+	var votes: Dictionary = room.kick_votes.get(target_id, {})
+	votes[peer_id] = true
+	room.kick_votes[target_id] = votes
+	var team_size := 0
+	for member_id in room.players.keys():
+		if int(room.players[member_id].team) == int(room.players[target_id].team) and bool(room.players[member_id].connected):
+			team_size += 1
+	if Phase3Rules.vote_kick_passed(votes.size(), team_size - 1):
+		_ban_and_remove(room, target_id)
+		return room
+	return {}
+
+
+func _ban_and_remove(room: Dictionary, target_id: int) -> void:
+	var nick := String(room.players[target_id].nick)
+	room.bans[nick] = Time.get_unix_time_from_system() + Phase3Balance.KICK_BAN_SECONDS
 	room.players.erase(target_id)
 	peer_room.erase(target_id)
-	return room
+	if room.sim != null:
+		room.sim.remove_fighter(target_id)
+
+
+func _finish_vote(room: Dictionary) -> void:
+	var chosen := Phase3Rules.tally_vote(room.votes, String(room.get("host_vote", room.map)))
+	if not MapCatalog.has_map(chosen):
+		chosen = String(room.map)
+	room.map = chosen
+	room.phase = "match"
+	room.votes = {}
+	var sim = MatchSim.new()
+	if String(room.mode) == "rounds":
+		sim.configure_rounds(int(room.team_size), int(room.get("wins", 7)), float(room.get("round_time", Phase3Balance.ROUND_TIME)), float(room.get("buy_time", Phase3Balance.BUY_TIME)))
+	else:
+		sim.configure(int(room.team_size), 25, 300.0)
+	sim.difficulty = String(room.get("difficulty", "normal"))
+	sim.map_id = chosen
+	for member_id in room.players.keys():
+		var player: Dictionary = room.players[member_id]
+		if bool(player.connected):
+			sim.add_fighter(int(member_id), int(player.team), String(player.nick), false)
+	if bool(room.get("bots", true)):
+		next_fighter = sim.fill_bots(next_fighter)
+	room.sim = sim
+	room.last_packed = {}
 
 
 func leave_room(peer_id: int) -> Dictionary:
