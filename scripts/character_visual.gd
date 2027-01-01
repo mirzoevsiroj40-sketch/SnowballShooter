@@ -1146,7 +1146,9 @@ func _transition_blend_time(from_state: String, to_state: String) -> float:
 		return CROUCH_BLEND_TIME
 	if from_state in ["jump", "fall", "land", "clip_jump", "clip_jump_1", "clip_running_jump"] or to_state in ["jump", "fall", "land"]:
 		return 0.16
-	return 0.26
+	if (from_state in ["idle", "walk", "run"] and to_state in ["idle", "walk", "run"]):
+		return 0.22
+	return 0.18
 
 func _build_runtime_pose_states() -> void:
 	if rigged_animation_player == null or rigged_target_skeleton == null or rigged_animation_tree == null:
