@@ -217,8 +217,10 @@ func _create_snowfall() -> void:
 	mesh.material = material
 	snowfall.mesh = mesh
 	add_child(snowfall)
-	snowfall.emitting = true
-	snowfall.visible = true
+	snowfall.emitting = not OS.has_feature("web")
+	snowfall.visible = not OS.has_feature("web")
+	if OS.has_feature("web"):
+		_create_web_snow()
 
 
 func _create_snow_sparkle() -> void:
@@ -247,7 +249,33 @@ func _create_snow_sparkle() -> void:
 	sparkle.mesh = mesh
 	sparkle.position = Vector3(0.0, 0.2, 0.0)
 	add_child(sparkle)
-	sparkle.emitting = true
+	sparkle.emitting = not OS.has_feature("web")
+	sparkle.visible = not OS.has_feature("web")
+
+
+func _create_web_snow() -> void:
+	var layer := CanvasLayer.new()
+	layer.name = "WebSnow"
+	layer.layer = 1
+	add_child(layer)
+	var flakes := CPUParticles2D.new()
+	flakes.name = "WebSnowFlakes"
+	flakes.amount = 36
+	flakes.lifetime = 4.0
+	flakes.preprocess = 2.0
+	flakes.emission_shape = CPUParticles2D.EMISSION_SHAPE_RECTANGLE
+	flakes.emission_rect_extents = Vector2(460, 8)
+	flakes.position = Vector2(422, -8)
+	flakes.direction = Vector2(0.15, 1.0)
+	flakes.spread = 12.0
+	flakes.initial_velocity_min = 18.0
+	flakes.initial_velocity_max = 36.0
+	flakes.gravity = Vector2(0, 8)
+	flakes.scale_amount_min = 1.4
+	flakes.scale_amount_max = 2.6
+	flakes.color = Color(1, 1, 1, 0.85)
+	layer.add_child(flakes)
+	flakes.emitting = true
 
 
 func _create_menu_camera() -> void:
@@ -1231,9 +1259,14 @@ func _stage_phase3_shot(shot: String) -> void:
 			ui.refresh_score(end_rows, 1, 0, false)
 			ui.move_child(ui.score_panel, -1)
 			ui.score_panel.z_index = 4
+			ui.score_panel.visible = false
 			if hud.has_method("set_match_hud_visible"):
 				hud.set_match_hud_visible(false)
 			_play_end_poses(true)
+			if is_instance_valid(player) and player.get("camera") != null:
+				var play_camera: Camera3D = player.get("camera") as Camera3D
+				if play_camera != null:
+					play_camera.current = true
 		"kick_confirm":
 			ui.score_panel.visible = true
 			ui.chat_log.visible = false
@@ -1624,9 +1657,24 @@ func _run_shot(shot: String) -> void:
 			_stage_reticle()
 		"phase5_throw":
 			start_tdm()
-			await get_tree().create_timer(0.45).timeout
-			if is_instance_valid(player) and player.has_method("throw_snowball"):
-				player.call("throw_snowball")
+			shot_lock = true
+			if hud != null:
+				hud.visible = false
+			var beauty := Camera3D.new()
+			beauty.fov = 42.0
+			add_child(beauty)
+			if is_instance_valid(player):
+				beauty.global_position = player.global_position + Vector3(2.4, 1.7, 1.6)
+				beauty.look_at(player.global_position + Vector3(0.0, 1.2, -1.2), Vector3.UP)
+			beauty.current = true
+			for _i in 6:
+				await get_tree().create_timer(0.45).timeout
+				if is_instance_valid(player):
+					player.set("throw_timer", 0.0)
+					if player.has_method("throw_snowball"):
+						player.call("throw_snowball")
+					beauty.global_position = player.global_position + Vector3(2.4, 1.7, 1.6)
+					beauty.look_at(player.global_position + Vector3(0.0, 1.25, -0.4), Vector3.UP)
 		"phase5_ko":
 			start_tdm()
 			await get_tree().create_timer(0.4).timeout
