@@ -258,29 +258,11 @@ func _score_row(row: Dictionary, local_peer: int, _team: int, host: bool) -> Con
 	spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	line.add_child(spacer)
 	var kick_slot := Control.new()
-	kick_slot.custom_minimum_size = Vector2(28, 22)
+	kick_slot.custom_minimum_size = Vector2(24, 22)
 	kick_slot.clip_contents = true
 	kick_slot.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	if host and int(row.get("id", 0)) != local_peer and not bool(row.get("bot", false)):
-		var kick := _button("x", Vector2(1, 1), Vector2(26, 20))
-		kick.custom_minimum_size = Vector2(26, 20)
-		kick.size = Vector2(26, 20)
-		kick.add_theme_font_size_override("font_size", 12)
-		kick.add_theme_constant_override("h_separation", 0)
-		var kick_style := StyleBoxFlat.new()
-		kick_style.bg_color = Color(0.55, 0.16, 0.18)
-		kick_style.set_corner_radius_all(8)
-		kick_style.content_margin_left = 2
-		kick_style.content_margin_right = 2
-		kick_style.content_margin_top = 0
-		kick_style.content_margin_bottom = 0
-		kick.add_theme_stylebox_override("normal", kick_style)
-		kick.add_theme_stylebox_override("hover", kick_style)
-		kick.add_theme_stylebox_override("pressed", kick_style)
-		kick.add_theme_stylebox_override("focus", kick_style)
-		kick.add_theme_stylebox_override("disabled", kick_style)
-		kick.add_theme_constant_override("outline_size", 0)
-		kick.clip_text = true
+		var kick := _kick_button()
 		var target := int(row.get("id", 0))
 		var nick := String(row.get("nick", ""))
 		kick.pressed.connect(func(): ask_kick(target, nick))
@@ -289,12 +271,15 @@ func _score_row(row: Dictionary, local_peer: int, _team: int, host: bool) -> Con
 	var row_box := Panel.new()
 	row_box.custom_minimum_size = Vector2(354, 26)
 	row_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var fill := Color(0.42, 0.34, 0.10, 0.55) if mine else Color(0, 0, 0, 0)
+	row_box.clip_contents = true
+	var fill := Color(0.42, 0.34, 0.10, 0.55) if mine else Color(0.10, 0.18, 0.32, 0.42)
 	var style := StyleBoxFlat.new()
 	style.bg_color = fill
 	style.set_corner_radius_all(6)
 	row_box.add_theme_stylebox_override("panel", style)
 	line.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	line.offset_left = 4
+	line.offset_right = -4
 	row_box.add_child(line)
 	return row_box
 
@@ -430,16 +415,14 @@ func _build_buy() -> void:
 	for spec in Phase3Balance.ITEMS:
 		var button := _button("", Vector2.ZERO, Vector2(204, 112))
 		button.set_meta("item", String(spec.id))
-		var icon := Panel.new()
+		var icon := TextureRect.new()
+		icon.name = "ItemIcon"
 		icon.position = Vector2(8, 6)
 		icon.size = Vector2(28, 28)
+		icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		icon.add_theme_stylebox_override("panel", UiKit.pill_style(Color(0.20, 0.48, 0.78)))
-		var icon_letter := _label(String(spec.icon), 14)
-		icon_letter.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-		icon_letter.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		icon_letter.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		icon.add_child(icon_letter)
+		icon.texture = load("res://assets/ui/icon_item_%s.svg" % String(spec.id)) as Texture2D
 		button.add_child(icon)
 		var check := _check_icon()
 		check.name = "Check"
@@ -655,6 +638,38 @@ func _panel(pos: Vector2, size_value: Vector2) -> Panel:
 	panel.mouse_filter = Control.MOUSE_FILTER_STOP
 	panel.add_theme_stylebox_override("panel", UiKit.icy_button_style(Color(0.08, 0.16, 0.30, 0.94)))
 	return panel
+
+
+func _kick_button() -> Button:
+	var kick := Button.new()
+	kick.name = "Kick"
+	kick.text = ""
+	kick.position = Vector2(2, 1)
+	kick.size = Vector2(20, 20)
+	kick.custom_minimum_size = Vector2(20, 20)
+	kick.focus_mode = Control.FOCUS_NONE
+	var kick_style := StyleBoxFlat.new()
+	kick_style.bg_color = Color(0.62, 0.16, 0.18)
+	kick_style.set_corner_radius_all(6)
+	kick_style.content_margin_left = 0
+	kick_style.content_margin_right = 0
+	kick_style.content_margin_top = 0
+	kick_style.content_margin_bottom = 0
+	kick.add_theme_stylebox_override("normal", kick_style)
+	kick.add_theme_stylebox_override("hover", kick_style)
+	kick.add_theme_stylebox_override("pressed", kick_style)
+	kick.add_theme_stylebox_override("focus", kick_style)
+	kick.add_theme_stylebox_override("disabled", kick_style)
+	var mark := Control.new()
+	mark.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	mark.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	mark.draw.connect(func():
+		mark.draw_line(Vector2(6, 6), Vector2(14, 14), Color(1, 1, 1, 0.95), 1.8)
+		mark.draw_line(Vector2(14, 6), Vector2(6, 14), Color(1, 1, 1, 0.95), 1.8)
+	)
+	mark.ready.connect(func(): mark.queue_redraw())
+	kick.add_child(mark)
+	return kick
 
 
 func _button(text_value: String, pos: Vector2, size_value: Vector2) -> Button:

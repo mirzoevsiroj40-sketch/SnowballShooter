@@ -207,7 +207,9 @@ jobs:
           grep -q 'PHASE3_SIM_OK' phase3-sim.log
           godot --headless --path . --script res://tests/phase3_ui_overlap_test.gd 2>&1 | tee phase3-ui.log
           grep -q 'PHASE3_UI_OVERLAP_OK' phase3-ui.log
-          if grep -E 'SCRIPT ERROR:|Parse Error:|ERROR:' phase3-rules.log phase3-sim.log phase3-ui.log; then
+          godot --headless --path . --script res://tests/phase3_hud_layout_test.gd 2>&1 | tee phase3-hud.log
+          grep -q 'PHASE3_HUD_LAYOUT_OK' phase3-hud.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|ERROR:' phase3-rules.log phase3-sim.log phase3-ui.log phase3-hud.log; then
             echo "Phase 3 validation reported an error."
             exit 1
           fi

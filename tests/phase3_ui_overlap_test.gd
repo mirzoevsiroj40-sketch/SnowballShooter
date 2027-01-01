@@ -48,6 +48,7 @@ func _check_size(size: Vector2i) -> void:
 			"buy":
 				ui.open_buy()
 				ui.chat_log.visible = false
+				_check_buy_icons(ui, size)
 			"score":
 				ui.score_panel.visible = true
 				ui.chat_log.visible = false
@@ -78,6 +79,8 @@ func _check_size(size: Vector2i) -> void:
 				ui.chat_log.visible = false
 		await process_frame
 		await process_frame
+		if shot == "score":
+			_check_kick_inside_rows(ui, size)
 		_check_tree(ui, shot, size)
 	ui.queue_free()
 	await process_frame
@@ -100,6 +103,41 @@ func _check_siblings(parent: Control, screen: String, size: Vector2i) -> void:
 			var hit := kids[i].get_global_rect().intersection(kids[j].get_global_rect())
 			if hit.size.x > 1.0 and hit.size.y > 1.0:
 				_fail("%s %s overlap %s at %s" % [screen, kids[i].name, kids[j].name, size])
+
+
+func _check_buy_icons(ui: Control, size: Vector2i) -> void:
+	var grid := ui.buy_panel.get_node_or_null("Grid") as Control
+	if grid == null:
+		_fail("buy grid missing at %s" % size)
+		return
+	var textured := 0
+	for child in grid.get_children():
+		var icon := child.get_node_or_null("ItemIcon") as TextureRect
+		if icon == null or icon.texture == null:
+			_fail("buy card is missing a drawn icon at %s" % size)
+			return
+		textured += 1
+		for label in child.find_children("*", "Label", true, false):
+			var text := String((label as Label).text)
+			if text in ["Ж", "Б", "Л", "С"]:
+				_fail("buy card still uses letter icon %s at %s" % [text, size])
+	if textured < 6:
+		_fail("buy menu showed %d icons at %s" % [textured, size])
+
+
+func _check_kick_inside_rows(ui: Control, size: Vector2i) -> void:
+	for column_name in ["Blue", "Red"]:
+		var column := ui.score_panel.get_node(column_name) as Control
+		for child in column.get_children():
+			var row := child as Control
+			if row == null:
+				continue
+			for button in row.find_children("*", "Button", true, false):
+				var kick := button as Control
+				if not row.get_global_rect().grow(0.5).encloses(kick.get_global_rect()):
+					_fail("kick button leaves the %s row at %s" % [column_name, size])
+				if kick.get_global_rect().end.x < row.get_global_rect().end.x - 28.0:
+					_fail("kick button is not at the right edge of the %s row at %s" % [column_name, size])
 
 
 func _fail(text: String) -> void:
