@@ -61,6 +61,10 @@ static func _unit_box() -> BoxMesh:
 
 
 static func _add_occluders(root: Node3D) -> void:
+	# The web Compatibility template is built without occlusion culling and
+	# prints a warning for every occluder, which the web smoke treats as an error.
+	if OS.has_feature("web") or RenderingServer.get_current_rendering_method() == "gl_compatibility":
+		return
 	_occlude_walk(root, root)
 
 
