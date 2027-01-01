@@ -235,6 +235,11 @@ func _physics_process(delta: float) -> void:
 		target_speed *= SPRINT_SPEED_MULTIPLIER
 	var target_velocity := direction.normalized() * target_speed if direction.length() > 0.05 else Vector3.ZERO
 	var rate := ACCELERATION if direction.length() > 0.05 else DECELERATION
+	var scene := get_tree().current_scene
+	if scene != null and scene.get("current_map_id") != null:
+		var MapCatalog = load("res://scripts/map_catalog.gd")
+		if MapCatalog.on_ice(String(scene.get("current_map_id")), global_position):
+			rate *= 0.38
 	horizontal_velocity = horizontal_velocity.move_toward(target_velocity, rate * delta)
 	velocity.x = horizontal_velocity.x
 	velocity.z = horizontal_velocity.z

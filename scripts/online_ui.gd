@@ -3,6 +3,7 @@ extends Control
 const UiKit = preload("res://scripts/ui_kit.gd")
 const NetProtocol = preload("res://scripts/net_protocol.gd")
 const BotDifficulty = preload("res://scripts/bot_difficulty.gd")
+const MapCatalog = preload("res://scripts/map_catalog.gd")
 
 signal quick_pressed
 signal create_pressed(spec: Dictionary)
@@ -47,6 +48,7 @@ var bots_fill := true
 var private_room := false
 var difficulty := "normal"
 var mode_id := "tdm"
+var map_id := "yard"
 var size_buttons: Array[Button] = []
 var diff_buttons: Array[Button] = []
 var privacy_buttons: Array[Button] = []
@@ -165,6 +167,13 @@ func show_lobby(state: Dictionary, peer_id: int) -> void:
 	_hide_dialogs()
 	lobby_screen.visible = true
 	code_label.text = String(state.get("code", ""))
+	var lobby_map_id := MapCatalog.sanitize(String(state.get("map", "yard")))
+	var lobby_preview := lobby_screen.get_node_or_null("LobbyMapPreview") as TextureRect
+	if lobby_preview != null:
+		lobby_preview.texture = load(MapCatalog.preview_path(lobby_map_id)) as Texture2D
+	var lobby_map := lobby_screen.get_node_or_null("LobbyMapName") as Label
+	if lobby_map != null:
+		lobby_map.text = MapCatalog.label_for(lobby_map_id)
 	_fill_slots(blue_slots, state, 0)
 	_fill_slots(red_slots, state, 1)
 	var all_ready := true
@@ -314,9 +323,16 @@ func _build_create() -> void:
 	map_button.custom_minimum_size = Vector2(160, 34)
 	map_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	map_button.pressed.connect(func():
+		_cycle_map()
 		_refresh_create_choices()
 	)
 	mode_row.add_child(map_button)
+	var map_preview := TextureRect.new()
+	map_preview.name = "CreateMapPreview"
+	map_preview.custom_minimum_size = Vector2(72, 34)
+	map_preview.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	map_preview.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	mode_row.add_child(map_preview)
 	col.add_child(_label("Состав", 14))
 	var size_row := HBoxContainer.new()
 	size_row.add_theme_constant_override("separation", 8)
@@ -497,6 +513,19 @@ func _build_lobby() -> void:
 	var copy := _button("Копировать", Vector2(480, 8), Vector2(150, 40), Color(0.16, 0.40, 0.66))
 	copy.pressed.connect(_copy_code)
 	lobby_screen.add_child(copy)
+	var lobby_preview := TextureRect.new()
+	lobby_preview.name = "LobbyMapPreview"
+	lobby_preview.position = Vector2(640, 6)
+	lobby_preview.size = Vector2(88, 42)
+	lobby_preview.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	lobby_preview.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	lobby_screen.add_child(lobby_preview)
+	var lobby_map := _label("", 14)
+	lobby_map.name = "LobbyMapName"
+	lobby_map.position = Vector2(732, 10)
+	lobby_map.size = Vector2(100, 36)
+	lobby_map.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	lobby_screen.add_child(lobby_map)
 	var blue_title := _label("Синие", 18)
 	blue_title.position = Vector2(24, 56)
 	blue_title.size = Vector2(200, 24)
@@ -588,7 +617,7 @@ func _emit_create() -> void:
 		"difficulty": difficulty,
 		"mode": mode_id,
 		"wins": 7,
-		"map": "yard",
+		"map": map_id,
 		"relay": false,
 	})
 	_close_create()
@@ -710,13 +739,27 @@ func _choice(text: String, pos: Vector2, size: Vector2, fill: Color) -> Button:
 	return button
 
 
+func _cycle_map() -> void:
+	var maps: Array = MapCatalog.all_maps()
+	var index := 0
+	for i in maps.size():
+		if String(maps[i].id) == map_id:
+			index = i
+			break
+	map_id = String(maps[(index + 1) % maps.size()].id)
+
+
 func _refresh_create_choices() -> void:
 	if mode_button:
 		UiKit.style_choice(mode_button, Color(0.72, 0.22, 0.28), mode_id == "tdm", 16)
 		if rounds_mode_button != null:
 			UiKit.style_choice(rounds_mode_button, Color(0.46, 0.28, 0.62), mode_id == "rounds", 16)
 	if map_button:
-		UiKit.style_choice(map_button, Color(0.18, 0.40, 0.62), true, 16)
+		map_button.text = MapCatalog.label_for(map_id)
+		UiKit.style_choice(map_button, Color(0.18, 0.40, 0.62), true, 14)
+		var preview := create_dialog.find_child("CreateMapPreview", true, false) as TextureRect
+		if preview != null:
+			preview.texture = load(MapCatalog.preview_path(map_id)) as Texture2D
 	for i in size_buttons.size():
 		UiKit.style_choice(size_buttons[i], Color(0.18, 0.38, 0.60), team_size == i + 1, 16)
 	if bots_button:

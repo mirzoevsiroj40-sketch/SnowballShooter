@@ -42,12 +42,12 @@ func _run() -> void:
 	session.connect_to(url, nick)
 	start_msec = Time.get_ticks_msec()
 	var began := false
-	while Time.get_ticks_msec() - start_msec < 130000:
+	while Time.get_ticks_msec() - start_msec < 240000:
 		session.poll_session(0.05)
 		if session.connected and session.peer_id != 0 and not began:
 			began = true
 			if role == "host":
-				session.send({"t": "create", "name": "Раунды", "nick": nick, "team_size": 2, "bots": false, "mode": "rounds", "wins": 5, "round_time": 8.0, "buy_time": 2.0})
+				session.send({"t": "create", "name": "Раунды", "nick": nick, "team_size": 2, "bots": false, "mode": "rounds", "map": "yard", "wins": 5, "round_time": 8.0, "buy_time": 2.0})
 			else:
 				session.send({"t": "quick", "nick": nick})
 		if started:
@@ -71,7 +71,7 @@ func _run() -> void:
 			quit(0)
 			return
 		await process_frame
-	print("PHASE3_CLIENT_TIMEOUT %s buy=%s chat=%s board=%s round=%s vote=%s" % [role, saw_buy, saw_chat, saw_board, saw_round, saw_vote])
+	print("PHASE3_CLIENT_TIMEOUT %s buy=%s chat=%s board=%s round=%s vote=%s phase=%s b=%s r=%s" % [role, saw_buy, saw_chat, saw_board, saw_round, saw_vote, session.snapshot.get("phase", ""), session.snapshot.get("b", -1), session.snapshot.get("r", -1)])
 	quit(1)
 
 

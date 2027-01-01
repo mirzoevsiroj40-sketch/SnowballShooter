@@ -214,6 +214,17 @@ jobs:
             exit 1
           fi
 
+      - name: Verify Phase 4 maps, spawns, bounds, and bot navigation
+        shell: bash
+        run: |
+          set -euo pipefail
+          godot --headless --path . --script res://tests/phase4_maps_test.gd 2>&1 | tee phase4-maps.log
+          grep -q 'PHASE4_MAPS_OK' phase4-maps.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|ERROR:' phase4-maps.log; then
+            echo "Phase 4 map validation reported an error."
+            exit 1
+          fi
+
       - name: Verify a four-client rounds match
         shell: bash
         run: |

@@ -94,6 +94,7 @@ var setup_team_size := 4
 var setup_difficulty := "normal"
 var setup_kill_limit := 25
 var setup_duration := 300.0
+var setup_map := "yard"
 var editor_target := "throw"
 var editor_dragging := ""
 var editor_panel: Panel
@@ -2610,62 +2611,94 @@ func _build_setup_screen() -> void:
 	tdm.pressed.connect(_set_setup_mode.bind("tdm"))
 	setup_screen.add_child(tdm)
 	ui_action_buttons.append(tdm)
-	var rounds := _make_button("Раунды", Vector2(396, 42), Vector2(120, 64), Color(0.46, 0.28, 0.62), Control.PRESET_TOP_LEFT)
+	var rounds := _make_button("Раунды", Vector2(456, 42), Vector2(120, 64), Color(0.46, 0.28, 0.62), Control.PRESET_TOP_LEFT)
 	rounds.name = "SetupModeRounds"
 	rounds.pressed.connect(_set_setup_mode.bind("rounds"))
 	setup_screen.add_child(rounds)
 	ui_action_buttons.append(rounds)
-	var map_card := _make_button("Промышленный двор", Vector2(524, 42), Vector2(296, 64), Color(0.18, 0.40, 0.62), Control.PRESET_TOP_LEFT)
-	map_card.name = "SetupMap"
-	map_card.pressed.connect(_refresh_setup_labels)
-	setup_screen.add_child(map_card)
+	var maps: Array = MapCatalog.all_maps()
+	for i in maps.size():
+		var row: Dictionary = maps[i]
+		var map_card := _make_button(String(row.label), Vector2(16 + i * 164, 112), Vector2(156, 70), Color(0.18, 0.40, 0.62), Control.PRESET_TOP_LEFT)
+		map_card.name = "SetupMap" if i == 0 else "SetupMap_%s" % String(row.id)
+		var preview := TextureRect.new()
+		var preview_path := String(row.preview)
+		if ResourceLoader.exists(preview_path):
+			preview.texture = load(preview_path) as Texture2D
+		preview.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		preview.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+		preview.position = Vector2(6, 4)
+		preview.size = Vector2(144, 38)
+		preview.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		map_card.add_child(preview)
+		map_card.text = ""
+		var map_name := _make_label(String(row.label), 11)
+		map_name.position = Vector2(4, 44)
+		map_name.size = Vector2(148, 22)
+		map_name.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		map_name.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		map_card.add_child(map_name)
+		# Phase 1 setup check reads button text, so keep the yard name on that card.
+		if String(row.id) == "yard":
+			map_card.text = String(row.label)
+			map_card.add_theme_color_override("font_color", Color(1, 1, 1, 0))
+			map_card.add_theme_color_override("font_hover_color", Color(1, 1, 1, 0))
+			map_card.add_theme_color_override("font_pressed_color", Color(1, 1, 1, 0))
+		var chosen := String(row.id)
+		map_card.pressed.connect(_set_setup_map.bind(chosen))
+		setup_screen.add_child(map_card)
 	var size_label := _make_label("Состав", 18)
 	size_label.name = "TeamSizeLabel"
-	size_label.position = Vector2(24, 114)
+	size_label.position = Vector2(24, 188)
 	size_label.size = Vector2(220, 22)
 	setup_screen.add_child(size_label)
 	for i in range(1, 6):
-		var size_button := _make_button("%dv%d" % [i, i], Vector2(24 + (i - 1) * 78, 136), Vector2(72, 40), Color(0.18, 0.38, 0.62), Control.PRESET_TOP_LEFT)
+		var size_button := _make_button("%dv%d" % [i, i], Vector2(24 + (i - 1) * 78, 210), Vector2(72, 36), Color(0.18, 0.38, 0.62), Control.PRESET_TOP_LEFT)
 		size_button.name = "SetupSize%d" % i
 		size_button.pressed.connect(_set_team_size.bind(i))
 		setup_screen.add_child(size_button)
 	var diff_label := _make_label("Сложность", 18)
-	diff_label.position = Vector2(430, 114)
+	diff_label.position = Vector2(430, 188)
 	diff_label.size = Vector2(180, 22)
 	setup_screen.add_child(diff_label)
 	var diffs := ["easy", "normal", "hard", "expert"]
 	var diff_names := ["SetupDiffEasy", "SetupDiffNormal", "SetupDiffHard", "SetupDiffExpert"]
 	for i in diffs.size():
-		var diff_button := _make_button(BotDifficulty.label(diffs[i]), Vector2(430 + (i % 2) * 196, 136 + int(i / 2) * 44), Vector2(188, 40), Color(0.20, 0.36, 0.58), Control.PRESET_TOP_LEFT)
+		var diff_button := _make_button(BotDifficulty.label(diffs[i]), Vector2(430 + (i % 2) * 196, 210 + int(i / 2) * 38), Vector2(188, 34), Color(0.20, 0.36, 0.58), Control.PRESET_TOP_LEFT)
 		diff_button.name = diff_names[i]
 		diff_button.pressed.connect(_set_setup_difficulty.bind(diffs[i]))
 		setup_screen.add_child(diff_button)
 	var limit_label := _make_label("Лимит убийств", 18)
-	limit_label.position = Vector2(24, 228)
+	limit_label.position = Vector2(24, 252)
 	limit_label.size = Vector2(220, 22)
 	setup_screen.add_child(limit_label)
 	var limits := [10, 25, 50]
 	for i in limits.size():
-		var limit_button := _make_button(str(limits[i]), Vector2(24 + i * 78, 250), Vector2(72, 40), Color(0.18, 0.34, 0.56), Control.PRESET_TOP_LEFT)
+		var limit_button := _make_button(str(limits[i]), Vector2(24 + i * 78, 274), Vector2(72, 34), Color(0.18, 0.34, 0.56), Control.PRESET_TOP_LEFT)
 		limit_button.name = "SetupLimit%d" % limits[i]
 		limit_button.pressed.connect(_set_setup_limit.bind(limits[i]))
 		setup_screen.add_child(limit_button)
 	var time_label := _make_label("Время", 18)
-	time_label.position = Vector2(430, 228)
+	time_label.position = Vector2(430, 286)
 	time_label.size = Vector2(160, 22)
 	setup_screen.add_child(time_label)
 	var times := [3, 5, 10]
 	for i in times.size():
-		var time_button := _make_button("%d мин" % times[i], Vector2(430 + i * 130, 250), Vector2(122, 40), Color(0.18, 0.34, 0.56), Control.PRESET_TOP_LEFT)
+		var time_button := _make_button("%d мин" % times[i], Vector2(430 + i * 130, 308), Vector2(122, 32), Color(0.18, 0.34, 0.56), Control.PRESET_TOP_LEFT)
 		time_button.name = "SetupTime%d" % times[i]
 		time_button.pressed.connect(_set_setup_time.bind(float(times[i]) * 60.0))
 		setup_screen.add_child(time_button)
-	var start := _make_button("Начать", Vector2(-180, -62), Vector2(156, 52), Color(0.16, 0.50, 0.78), Control.PRESET_BOTTOM_RIGHT)
+	var start := _make_button("Начать", Vector2(-168, -46), Vector2(148, 40), Color(0.16, 0.50, 0.78), Control.PRESET_BOTTOM_RIGHT)
 	start.pressed.connect(_start_setup_match)
 	setup_screen.add_child(start)
-	var back := _make_button("Назад", Vector2(24, -62), Vector2(140, 52), Color(0.18, 0.34, 0.56), Control.PRESET_BOTTOM_LEFT)
+	var back := _make_button("Назад", Vector2(24, -46), Vector2(128, 40), Color(0.18, 0.34, 0.56), Control.PRESET_BOTTOM_LEFT)
 	back.pressed.connect(show_menu)
 	setup_screen.add_child(back)
+	_refresh_setup_labels()
+
+
+func _set_setup_map(map_id: String) -> void:
+	setup_map = MapCatalog.sanitize(map_id)
 	_refresh_setup_labels()
 
 
@@ -2700,7 +2733,9 @@ func _refresh_setup_labels() -> void:
 	_mark_choice(setup_screen.find_child("SetupModeWaves", true, false) as Button, setup_mode == "waves", Color(0.16, 0.46, 0.82))
 	_mark_choice(setup_screen.find_child("SetupModeTdm", true, false) as Button, setup_mode == "tdm", Color(0.72, 0.22, 0.28))
 	_mark_choice(setup_screen.find_child("SetupModeRounds", true, false) as Button, setup_mode == "rounds", Color(0.46, 0.28, 0.62))
-	_mark_choice(setup_screen.find_child("SetupMap", true, false) as Button, true, Color(0.18, 0.40, 0.62))
+	for row in MapCatalog.all_maps():
+		var node_name := "SetupMap" if String(row.id) == "yard" else "SetupMap_%s" % String(row.id)
+		_mark_choice(setup_screen.find_child(node_name, true, false) as Button, setup_map == String(row.id), Color(0.18, 0.40, 0.62))
 	for i in range(1, 6):
 		_mark_choice(setup_screen.find_child("SetupSize%d" % i, true, false) as Button, setup_team_size == i, Color(0.18, 0.38, 0.62))
 	_mark_choice(setup_screen.find_child("SetupDiffEasy", true, false) as Button, setup_difficulty == "easy", Color(0.20, 0.36, 0.58))
@@ -2720,6 +2755,7 @@ func _start_setup_match() -> void:
 		return
 	scene.call("start_configured_match", {
 		"mode": setup_mode,
+		"map": setup_map,
 		"team_size": setup_team_size,
 		"difficulty": setup_difficulty,
 		"kill_limit": setup_kill_limit,

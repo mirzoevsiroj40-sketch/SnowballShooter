@@ -124,7 +124,7 @@ func _run_test() -> void:
 		_fail("Red team jacket material is not red.")
 		return
 
-	if scene.get_node_or_null("SnowGround") == null:
+	if scene.find_child("SnowGround", true, false) == null:
 		_fail("Snow ground is missing from the arena.")
 		return
 	if scene.get_node_or_null("ArenaNavigation") == null:

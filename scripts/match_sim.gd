@@ -5,6 +5,7 @@ const NetProtocol = preload("res://scripts/net_protocol.gd")
 const NetConfig = preload("res://scripts/net_config.gd")
 const Phase3Balance = preload("res://scripts/phase3_balance.gd")
 const Phase3Rules = preload("res://scripts/phase3_rules.gd")
+const MapCatalog = preload("res://scripts/map_catalog.gd")
 
 const SPEED := 6.0
 const SPRINT := 1.34
@@ -295,11 +296,15 @@ func _step_fighter(fighter_id: int, delta: float) -> void:
 		speed *= Phase3Balance.BOOTS_SPEED
 	if float(fighter.get("slow", 0.0)) > 0.0:
 		speed *= Phase3Balance.SLOW_FACTOR
+	var accel := ACCEL
+	if MapCatalog.on_ice(map_id, Vector3(float(fighter.x), 0.0, float(fighter.z))):
+		speed *= 1.08
+		accel *= 0.38
 	if mode == Phase3Balance.MODE_ROUNDS and round_phase != "live":
 		move = Vector2.ZERO
 	var wish := Vector3(move.x, 0.0, move.y) * speed
-	var vx := move_toward(float(fighter.vx), wish.x, ACCEL * delta)
-	var vz := move_toward(float(fighter.vz), wish.z, ACCEL * delta)
+	var vx := move_toward(float(fighter.vx), wish.x, accel * delta)
+	var vz := move_toward(float(fighter.vz), wish.z, accel * delta)
 	var next := Vector3(float(fighter.x) + vx * delta, 0.0, float(fighter.z) + vz * delta)
 	next = _resolve_collision(next)
 	if mode == Phase3Balance.MODE_ROUNDS and round_phase == "buy":
@@ -642,20 +647,15 @@ func _step_walls(delta: float) -> void:
 
 
 func _spawn_point(team: int, index: int) -> Vector3:
-	var lane := float((index % 5) - 2) * 1.6
-	if team == MatchRules.TEAM_BLUE:
-		return Vector3(lane, 0.0, 8.0)
-	return Vector3(lane, 0.0, -8.0)
+	var spawn := MapCatalog.spawn_at(map_id, team, index)
+	return Vector3(spawn.x, 0.0, spawn.z)
 
 
 func _resolve_collision(point: Vector3) -> Vector3:
-	point.x = clampf(point.x, -ARENA, ARENA)
-	point.z = clampf(point.z, -ARENA, ARENA)
-	var covers := [
-		Rect2(-6.5, -1.2, 2.2, 2.4),
-		Rect2(4.3, -1.2, 2.2, 2.4),
-		Rect2(-1.1, 2.4, 2.2, 2.2),
-	]
+	var edge := MapCatalog.bounds(map_id)
+	point.x = clampf(point.x, -edge, edge)
+	point.z = clampf(point.z, -edge, edge)
+	var covers: Array = MapCatalog.covers(map_id)
 	for cover_rect in covers:
 		var cover: Rect2 = cover_rect
 		if cover.has_point(Vector2(point.x, point.z)):

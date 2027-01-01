@@ -82,8 +82,8 @@ func _test_chat() -> void:
 
 func _test_vote() -> void:
 	var cards := MapCatalog.vote_cards("yard")
-	_expect(cards.size() == 2, "one map plus repeat")
-	_expect(String(cards[1].label) == "Повторить", "repeat card")
+	_expect(cards.size() == 5, "vote lists every registered map")
+	_expect(String(cards[0].label) == "Промышленный двор", "yard stays first")
 	_expect(Phase3Rules.tally_vote({1: "yard", 2: "yard", 3: "snow"}, "snow") == "yard", "majority")
 	_expect(Phase3Rules.tally_vote({1: "yard", 2: "snow"}, "snow") == "snow", "host breaks tie")
 	_expect(Phase3Rules.tally_vote({}, "yard") == "yard", "no votes uses host")
