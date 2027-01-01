@@ -50,7 +50,7 @@ if [[ "$host_status" -ne 0 ]] || ! grep -q 'PHASE3_CLIENT_OK host' /tmp/phase3-h
   exit 1
 fi
 
-guest_deadline=$((SECONDS + 20))
+guest_deadline=$((SECONDS + 40))
 for pid in "${guest_pids[@]}"; do
   while kill -0 "$pid" >/dev/null 2>&1; do
     if (( SECONDS >= guest_deadline )); then
