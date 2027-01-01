@@ -192,6 +192,10 @@ func _process(delta: float) -> void:
 	_update_offscreen_indicators()
 	_place_idle_joystick()
 	_process_online()
+	if kill_feed_timer > 0.0:
+		kill_feed_timer = maxf(0.0, kill_feed_timer - delta)
+		if kill_feed != null and kill_feed_timer <= 0.0:
+			kill_feed.visible = false
 	_update_editor_outline()
 	if hit_marker_timer > 0.0:
 		hit_marker_timer = maxf(0.0, hit_marker_timer - delta)
@@ -1090,6 +1094,22 @@ func _label_fits_at(label: Label, font_size: int) -> bool:
 	return text_width <= maxf(label.size.x, 48.0) - 6.0
 
 
+var kill_feed: Label
+var kill_feed_timer := 0.0
+
+
+func show_kill_feed(line: String) -> void:
+	if kill_feed == null:
+		kill_feed = _make_label("", 16)
+		kill_feed.position = Vector2(250, 72)
+		kill_feed.size = Vector2(340, 28)
+		kill_feed.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		root_control.add_child(kill_feed)
+	kill_feed.text = line
+	kill_feed.visible = true
+	kill_feed_timer = 8.0
+
+
 func set_player_kills(value: int) -> void:
 	if is_instance_valid(kill_label):
 		kill_label.text = str(value)
@@ -1315,7 +1335,36 @@ func _make_screen(root: Control, screen_name: String) -> Control:
 	return screen
 
 
+var online_ui: Control
+
+
 func _build_online_screen() -> void:
+	var ui_script := load("res://scripts/online_ui.gd") as Script
+	online_ui = ui_script.new()
+	online_ui.name = "OnlineUi"
+	online_screen.add_child(online_ui)
+	online_ui.build()
+	online_ui.quick_pressed.connect(_online_quick)
+	online_ui.create_pressed.connect(_online_create_spec)
+	online_ui.code_create_pressed.connect(_online_create_code)
+	online_ui.code_join_pressed.connect(_online_join_code_value)
+	online_ui.refresh_pressed.connect(_online_refresh)
+	online_ui.join_pressed.connect(_online_join_room)
+	online_ui.ready_pressed.connect(_online_ready)
+	online_ui.team_pressed.connect(_online_team)
+	online_ui.start_pressed.connect(_online_start)
+	online_ui.leave_pressed.connect(_online_leave)
+	online_ui.kick_pressed.connect(_online_kick)
+	online_ui.retry_pressed.connect(_online_retry)
+	online_ui.nickname_confirmed.connect(_online_nickname)
+	online_ui.lan_host_pressed.connect(_lan_host)
+	online_ui.lan_join_pressed.connect(_lan_join_address)
+	ping_label = _make_label("", 16)
+	ping_label.position = Vector2(700, 12)
+	ping_label.size = Vector2(120, 24)
+	ping_label.visible = false
+	root_control.add_child(ping_label)
+	return
 	var title := _make_label("Онлайн", 26)
 	_place_anchored(title, Control.PRESET_TOP_LEFT, Vector2(24, 8), Vector2(180, 32))
 	online_screen.add_child(title)
@@ -1456,6 +1505,9 @@ func _build_lan_panel() -> void:
 
 
 func show_code_panel() -> void:
+	if online_ui != null:
+		online_ui.show_code()
+		return
 	_hide_online_panels()
 	if online_code_panel:
 		online_code_panel.visible = true
@@ -1471,6 +1523,13 @@ func show_online_screen() -> void:
 		menu_panel.visible = false
 	if online_screen:
 		online_screen.visible = true
+	if online_ui != null:
+		online_ui.show_menu()
+		var shot := ""
+		if OS.has_feature("web"):
+			shot = str(JavaScriptBridge.eval("new URLSearchParams(location.search).get('shot') || ''", true))
+		if game_settings != null and not bool(game_settings.nickname_chosen) and shot.is_empty():
+			online_ui.ask_nickname(String(game_settings.nickname))
 	_ensure_session()
 	if net_session != null and not bool(net_session.connected):
 		var url := ""
@@ -1492,8 +1551,8 @@ func _ensure_session() -> void:
 	net_session = session_script.new()
 	net_session.name = "NetSession"
 	add_child(net_session)
-	net_session.status_changed.connect(func(text: String): online_status.text = text)
-	net_session.failed.connect(func(text: String): online_status.text = text)
+	net_session.status_changed.connect(_online_status)
+	net_session.failed.connect(_online_failed)
 	net_session.rooms_changed.connect(_on_rooms)
 	net_session.lobby_changed.connect(_on_lobby)
 	net_session.match_started.connect(_on_online_match_started)
@@ -1504,9 +1563,12 @@ func _process_online() -> void:
 	var session := _active_session()
 	if session != null:
 		session.poll_session(get_process_delta_time())
+		if online_ui != null:
+			online_ui.set_ping(int(session.ping_ms))
+			online_ui.visible = not online_match
 		if ping_label != null:
 			ping_label.text = "" if int(session.ping_ms) <= 0 else "%d мс" % int(session.ping_ms)
-			ping_label.visible = online_match or (online_screen != null and online_screen.visible)
+			ping_label.visible = online_match
 	if lan_session != null and online_lan_panel != null and online_lan_panel.visible and online_rooms != null:
 		var games: Array = lan_session.discovered_games()
 		if not games.is_empty():
@@ -1673,6 +1735,9 @@ func _nick() -> String:
 
 
 func _on_rooms(rooms: Array) -> void:
+	if online_ui != null:
+		online_ui.show_rooms(rooms)
+		return
 	if online_rooms == null:
 		return
 	if online_room_box != null:
@@ -1701,6 +1766,10 @@ func _join_listed_room(room_id: int) -> void:
 
 
 func _on_lobby(state: Dictionary) -> void:
+	if online_ui != null:
+		var session := _active_session()
+		online_ui.show_lobby(state, 0 if session == null else int(session.peer_id))
+		return
 	_hide_online_panels()
 	for control in online_lobby_controls:
 		control.visible = true
@@ -1733,6 +1802,98 @@ func _on_online_snapshot(snapshot: Dictionary) -> void:
 
 func active_net_session() -> Node:
 	return _active_session()
+
+
+func _online_status(text: String) -> void:
+	var mapped := text
+	if text == "На связи" or text == "Снова в комнате":
+		mapped = "Онлайн"
+	elif text.begins_with("Подключение"):
+		mapped = "Подключение…"
+	elif text.begins_with("Связь потеряна") or text.begins_with("Не удалось"):
+		mapped = "Нет соединения с сервером"
+	if online_ui != null:
+		online_ui.set_status(mapped, mapped == "Нет соединения с сервером")
+	elif online_status != null:
+		online_status.text = mapped
+
+
+func _online_failed(text: String) -> void:
+	_online_status(text if not text.is_empty() else "Нет соединения с сервером")
+	if online_ui != null:
+		online_ui.set_status("Нет соединения с сервером", true)
+
+
+func _online_create_spec(spec: Dictionary) -> void:
+	_ensure_session()
+	spec["t"] = "create"
+	spec["nick"] = _nick()
+	net_session.send(spec)
+
+
+func _online_join_code_value(code: String) -> void:
+	_ensure_session()
+	if code.length() < 6:
+		_online_status("Введите код из 6 символов")
+		return
+	net_session.send({"t": "code", "code": code, "nick": _nick()})
+
+
+func _online_refresh() -> void:
+	_ensure_session()
+	net_session.send({"t": "list"})
+
+
+func _online_join_room(room_id: int, password: String) -> void:
+	_ensure_session()
+	net_session.send({"t": "join", "room": room_id, "password": password, "nick": _nick()})
+
+
+func _online_leave() -> void:
+	var session := _active_session()
+	if session != null and int(session.room_id) != 0:
+		session.send({"t": "leave"})
+		session.room_id = 0
+	if online_ui != null:
+		online_ui.show_menu()
+	else:
+		show_menu()
+
+
+func _online_kick(peer_id: int) -> void:
+	var session := _active_session()
+	if session != null:
+		session.send({"t": "kick", "id": peer_id})
+
+
+func _online_retry() -> void:
+	if net_session != null:
+		var url := ""
+		if game_settings != null:
+			url = String(game_settings.server_url)
+		if url.is_empty() and OS.has_feature("web"):
+			url = "ws://127.0.0.1:9080"
+		net_session.connect_to(url, _nick())
+
+
+func _online_nickname(nick: String) -> void:
+	if game_settings == null:
+		return
+	game_settings.nickname = nick if not nick.is_empty() else "Игрок"
+	game_settings.nickname_chosen = true
+	game_settings.save_to_disk()
+	if net_session != null:
+		net_session.nickname = game_settings.nickname
+
+
+func _lan_join_address(address: String) -> void:
+	_ensure_lan()
+	lan_session.join_game(address if not address.is_empty() else "127.0.0.1", _nick())
+
+
+func show_create_room() -> void:
+	if online_ui != null:
+		online_ui.show_create()
 
 
 func _on_nickname_changed(value: String) -> void:

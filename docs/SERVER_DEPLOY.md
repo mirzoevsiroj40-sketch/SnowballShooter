@@ -35,6 +35,6 @@ Clients on the same machine use `ws://127.0.0.1:9080`.
 - One Railway service runs several rooms in one process. It is not a multi-region fleet.
 - Play-by-code uses this server as a relay. The host device simulates that private match.
 - LAN discovery and ENet hosting are for native builds only. The web build marks LAN unavailable.
-- Game traffic uses WebSocket text frames on the same port as `/health`, because Railway exposes one public port. Clients connect with `ws://` locally and `wss://` through the Railway domain.
+- Game traffic uses WebSocket binary frames on the same port as `/health`, because Railway exposes one public port. `/health` stays a plain HTTP text response. Clients connect with `ws://` locally and `wss://` through the Railway domain.
 - God mode works only in offline bot matches.
 - If the public domain changes, update the in-game server field or `DEFAULT_SERVER_URL`.

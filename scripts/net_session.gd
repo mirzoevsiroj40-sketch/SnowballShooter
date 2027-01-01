@@ -67,11 +67,14 @@ func poll_session(delta: float) -> void:
 			if reconnect_old != 0 and Time.get_unix_time_from_system() <= reconnect_until:
 				send({"t": "reconnect", "old": reconnect_old, "room": room_id})
 		while socket.get_available_packet_count() > 0:
-			_receive(socket.get_packet().get_string_from_utf8())
+			if socket.was_string_packet():
+				socket.get_packet()
+			else:
+				_receive_bytes(socket.get_packet())
 		ping_timer -= delta
 		if connected and ping_timer <= 0.0:
 			ping_timer = 1.0
-			send({"t": "ping", "c": Time.get_ticks_msec()})
+			send({"t": "ping", "c": Time.get_ticks_msec(), "ms": ping_ms})
 	if relay_host and relay_sim != null:
 		relay_accum += delta
 		var step := 1.0 / float(NetConfig.TICK_HZ)
@@ -166,7 +169,9 @@ func close() -> void:
 
 func _send_now(message: Dictionary) -> void:
 	if socket.get_ready_state() == WebSocketPeer.STATE_OPEN:
-		socket.send_text(NetProtocol.encode(message))
+		var payload := NetProtocol.encode(message)
+		bytes_up += payload.size()
+		socket.send(payload, WebSocketPeer.WRITE_MODE_BINARY)
 
 
 func _flush_delayed() -> void:
@@ -183,8 +188,13 @@ func _flush_delayed() -> void:
 	delay_queue = kept
 
 
-func _receive(text: String) -> void:
-	var message := NetProtocol.decode(text)
+var bytes_up := 0
+var bytes_down := 0
+
+
+func _receive_bytes(payload: PackedByteArray) -> void:
+	bytes_down += payload.size()
+	var message := NetProtocol.decode(payload)
 	if message.is_empty():
 		return
 	if latency_ms > 0 or loss_percent > 0.0:
@@ -201,7 +211,7 @@ func _handle(message: Dictionary) -> void:
 	match String(message.get("t", "")):
 		"hello":
 			peer_id = int(message.get("id", 0))
-			send({"t": "ping", "c": Time.get_ticks_msec()})
+			send({"t": "ping", "c": Time.get_ticks_msec(), "ms": ping_ms})
 			send({"t": "list"})
 		"pong":
 			ping_ms = maxi(0, Time.get_ticks_msec() - int(message.get("c", Time.get_ticks_msec())))

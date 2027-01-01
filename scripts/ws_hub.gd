@@ -60,15 +60,14 @@ func take_messages(peer_id: int) -> Array:
 	return messages
 
 
-func send_text(peer_id: int, text: String) -> void:
+func send_bytes(peer_id: int, payload: PackedByteArray) -> void:
 	if not peers.has(peer_id):
 		return
 	var peer: Dictionary = peers[peer_id]
 	if not bool(peer.open):
 		return
-	var payload := text.to_utf8_buffer()
 	var frame := PackedByteArray()
-	frame.append(0x81)
+	frame.append(0x82)
 	if payload.size() < 126:
 		frame.append(payload.size())
 	elif payload.size() < 65536:
@@ -152,8 +151,11 @@ func _read_frames(peer: Dictionary) -> void:
 		if opcode == 0x8:
 			peer.closed = true
 			break
-		if opcode == 0x1 or opcode == 0x2:
-			peer.messages.append(payload.get_string_from_utf8())
+		if opcode == 0x2:
+			peer.messages.append(payload)
+		elif opcode == 0x1:
+			peer.closed = true
+			break
 	peer.buffer = buffer
 
 

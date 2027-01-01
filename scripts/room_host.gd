@@ -36,6 +36,8 @@ func create_room(peer_id: int, spec: Dictionary) -> Dictionary:
 		"password": String(spec.get("password", "")),
 		"code": code,
 		"relay": bool(spec.get("relay", false)),
+		"bots": bool(spec.get("bots", true)),
+		"difficulty": String(spec.get("difficulty", "normal")),
 		"host": peer_id,
 		"phase": "lobby",
 		"players": {},
@@ -106,13 +108,17 @@ func start_match(peer_id: int) -> String:
 		return "Нет комнаты"
 	if int(room.host) != peer_id:
 		return "Только хост начинает матч"
+	if not _all_ready(room):
+		return "Не все игроки готовы"
 	_balance(room)
 	var sim = MatchSim.new()
 	sim.configure(int(room.team_size), 25, 300.0)
+	sim.difficulty = String(room.get("difficulty", "normal"))
 	for member_id in room.players.keys():
 		var player: Dictionary = room.players[member_id]
 		sim.add_fighter(int(member_id), int(player.team), String(player.nick), false)
-	next_fighter = sim.fill_bots(next_fighter)
+	if bool(room.get("bots", true)):
+		next_fighter = sim.fill_bots(next_fighter)
 	room.sim = sim
 	room.phase = "match"
 	room.last_packed = {}
@@ -211,6 +217,8 @@ func lobby_state(room: Dictionary) -> Dictionary:
 			"ready": bool(player.ready),
 			"host": int(peer_id) == int(room.host),
 			"connected": bool(player.connected),
+			"bot": false,
+			"ping": int(player.get("ping", 0)),
 		})
 	return {
 		"t": "lobby",
@@ -220,6 +228,7 @@ func lobby_state(room: Dictionary) -> Dictionary:
 		"phase": String(room.phase),
 		"team_size": int(room.team_size),
 		"relay": bool(room.relay),
+		"bots": bool(room.get("bots", true)),
 		"host": int(room.host),
 		"players": players,
 	}
@@ -227,6 +236,46 @@ func lobby_state(room: Dictionary) -> Dictionary:
 
 func room_of(peer_id: int) -> Dictionary:
 	return _room_of(peer_id)
+
+
+func note_ping(peer_id: int, ping_ms: int) -> void:
+	var room := _room_of(peer_id)
+	if room.is_empty() or not room.players.has(peer_id):
+		return
+	room.players[peer_id].ping = ping_ms
+
+
+func kick_player(host_id: int, target_id: int) -> Dictionary:
+	var room := _room_of(host_id)
+	if room.is_empty() or int(room.host) != host_id or String(room.phase) != "lobby":
+		return {}
+	if target_id == host_id or not room.players.has(target_id):
+		return {}
+	room.players.erase(target_id)
+	peer_room.erase(target_id)
+	return room
+
+
+func leave_room(peer_id: int) -> Dictionary:
+	var room := _room_of(peer_id)
+	if room.is_empty():
+		return {}
+	room.players.erase(peer_id)
+	peer_room.erase(peer_id)
+	if room.players.is_empty():
+		rooms.erase(int(room.id))
+		return {}
+	if int(room.host) == peer_id:
+		_promote_host(room)
+	return room
+
+
+func _all_ready(room: Dictionary) -> bool:
+	for peer_id in room.players.keys():
+		var player: Dictionary = room.players[peer_id]
+		if bool(player.connected) and not bool(player.ready):
+			return false
+	return true
 
 
 func _seat(room: Dictionary, peer_id: int, nick: String, host: bool) -> void:
@@ -244,6 +293,7 @@ func _seat(room: Dictionary, peer_id: int, nick: String, host: bool) -> void:
 		"ready": host,
 		"connected": true,
 		"left_at": 0.0,
+		"ping": 0,
 	}
 	peer_room[peer_id] = int(room.id)
 	if host:

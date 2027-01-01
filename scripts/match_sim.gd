@@ -28,6 +28,7 @@ var balls: Array = []
 var next_ball_id := 1
 var history: Dictionary = {}
 var events: Array = []
+var difficulty := "normal"
 
 
 func configure(size: int, limit: int, seconds: float) -> void:
@@ -212,7 +213,12 @@ func _drive_bot(fighter: Dictionary) -> void:
 		fighter.input_run = false
 	fighter.input_yaw = atan2(dx, dz)
 	fighter.aim = Vector3(float(target.x), 1.2, float(target.z))
-	if offset.length() < 12.0 and float(fighter.cooldown) <= 0.0:
+	var reach := 12.0
+	if difficulty == "easy":
+		reach = 8.0
+	elif difficulty == "hard" or difficulty == "expert":
+		reach = 14.0
+	if offset.length() < reach and float(fighter.cooldown) <= 0.0:
 		fighter.want_throw = true
 
 

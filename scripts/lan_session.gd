@@ -149,8 +149,7 @@ func _poll_host() -> void:
 	while peer.get_available_packet_count() > 0:
 		var from_id := peer.get_packet_peer()
 		known[from_id] = true
-		var text := peer.get_packet().get_string_from_utf8()
-		_handle_host(from_id, NetProtocol.decode(text))
+		_handle_host(from_id, NetProtocol.decode(peer.get_packet()))
 	var gone: Array = []
 	for id in known.keys():
 		if not peer.get_peer(int(id)).is_active():
@@ -162,7 +161,7 @@ func _poll_host() -> void:
 
 func _read_client_packets() -> void:
 	while peer.get_available_packet_count() > 0:
-		_handle_client(NetProtocol.decode(peer.get_packet().get_string_from_utf8()))
+		_handle_client(NetProtocol.decode(peer.get_packet()))
 
 
 func _handle_host(from_id: int, message: Dictionary) -> void:
@@ -237,7 +236,7 @@ func _emit_lobby(room: Dictionary) -> void:
 
 
 func _broadcast(message: Dictionary) -> void:
-	var payload := NetProtocol.encode(message).to_utf8_buffer()
+	var payload := NetProtocol.encode(message)
 	for id in known.keys():
 		peer.set_target_peer(int(id))
 		peer.put_packet(payload)
@@ -252,4 +251,4 @@ func _broadcast(message: Dictionary) -> void:
 
 func _send_to(target: int, message: Dictionary) -> void:
 	peer.set_target_peer(target)
-	peer.put_packet(NetProtocol.encode(message).to_utf8_buffer())
+	peer.put_packet(NetProtocol.encode(message))

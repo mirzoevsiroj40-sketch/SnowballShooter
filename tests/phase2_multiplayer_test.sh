@@ -6,8 +6,8 @@ server_pid=""
 start_server() {
   godot --headless --path . res://scenes/server.tscn -- "port=${PORT}" > /tmp/phase2-server.log 2>&1 &
   server_pid=$!
-  for _ in $(seq 1 40); do
-    if grep -q 'SNOWBALL_SERVER_READY' /tmp/phase2-server.log; then
+  for _ in $(seq 1 80); do
+    if curl -fsS "http://127.0.0.1:${PORT}/health" 2>/dev/null | grep -q ok; then
       return 0
     fi
     sleep 0.25

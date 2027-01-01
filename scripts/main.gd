@@ -422,6 +422,7 @@ func apply_online_snapshot(snapshot: Dictionary) -> void:
 	_refresh_tdm_hud()
 	_sync_online_fighters()
 	_sync_online_balls(snapshot.get("s", []))
+	_note_online_kills(snapshot.get("ev", []))
 	if bool(snapshot.get("over", false)):
 		match_over = true
 	if match_state != null:
@@ -523,6 +524,18 @@ func _ensure_remote(fighter: Dictionary) -> void:
 		online_remotes[fighter_id] = remote
 	remote.global_position = Vector3(float(fighter.x), 0.0, float(fighter.z))
 	remote.rotation.y = float(fighter.yaw)
+	var tag: Label3D = remote.get_node_or_null("Nick")
+	if tag == null:
+		tag = Label3D.new()
+		tag.name = "Nick"
+		tag.position = Vector3(0, 2.35, 0)
+		tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		tag.font_size = 42
+		tag.outline_size = 8
+		tag.pixel_size = 0.012
+		remote.add_child(tag)
+	tag.text = String(fighter.get("nick", ""))
+	tag.modulate = Color(0.55, 0.78, 1.0) if int(fighter.team) == MatchRules.TEAM_BLUE else Color(1.0, 0.55, 0.52)
 	var remote_visual := remote.get_child(0)
 	var anim := int(fighter.anim)
 	if remote_visual != null and remote_visual.has_method("set_player_locomotion"):
@@ -534,6 +547,24 @@ func _ensure_remote(fighter: Dictionary) -> void:
 		remote_visual.call("play_throw")
 	elif (anim == 3 or anim == 4 or not bool(fighter.alive)) and previous_anim != anim and remote_visual != null and remote_visual.has_method("play_ko"):
 		remote_visual.call("play_ko")
+
+
+func _note_online_kills(events: Array) -> void:
+	if hud == null or not hud.has_method("show_kill_feed"):
+		return
+	var session: Node = hud.call("active_net_session") if hud.has_method("active_net_session") else null
+	for event in events:
+		if String(event.get("e", "")) != "hit":
+			continue
+		var killer := _online_nick(session, int(event.get("killer", 0)))
+		var victim := _online_nick(session, int(event.get("victim", 0)))
+		hud.call("show_kill_feed", "%s → %s" % [killer, victim])
+
+
+func _online_nick(session: Node, fighter_id: int) -> String:
+	if session != null and session.fighters.has(fighter_id):
+		return String(session.fighters[fighter_id].get("nick", "Боец"))
+	return "Боец"
 
 
 func _clear_online_remotes() -> void:
@@ -810,7 +841,7 @@ func _run_shot(shot: String) -> void:
 			return_to_menu()
 			if hud != null and hud.has_method("show_hud_editor"):
 				hud.call("show_hud_editor")
-		"online_menu", "room_list", "lobby", "join_code", "match_online":
+		"online_menu", "room_list", "lobby", "join_code", "match_online", "create_room":
 			return_to_menu()
 			if hud != null and hud.has_method("show_online_screen"):
 				hud.call("show_online_screen")
@@ -820,11 +851,14 @@ func _run_shot(shot: String) -> void:
 				return
 			if shot == "room_list":
 				session.send({"t": "list"})
-			elif shot == "lobby":
-				session.send({"t": "create", "name": "Код", "nick": "Хост", "team_size": 2, "private": true, "relay": true})
 			elif shot == "join_code":
 				if hud.has_method("show_code_panel"):
 					hud.call("show_code_panel")
+			elif shot == "create_room":
+				if hud.has_method("show_create_room"):
+					hud.call("show_create_room")
+			elif shot == "lobby":
+				session.send({"t": "create", "name": "Двор", "nick": "Хост", "team_size": 5, "bots": true})
 			elif shot == "match_online":
 				session.send({"t": "create", "name": "Матч", "nick": "Хост", "team_size": 2})
 				await get_tree().create_timer(2.5).timeout

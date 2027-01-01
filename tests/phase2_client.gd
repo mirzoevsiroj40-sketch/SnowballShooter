@@ -93,7 +93,15 @@ func _on_lobby(state: Dictionary) -> void:
 	if role == "codehost":
 		print("PHASE2_CODE %s" % room_code)
 	var players: Array = state.get("players", [])
-	if String(state.get("phase", "")) == "lobby" and players.size() >= 2 and int(state.get("host", 0)) == session.peer_id:
+	if String(state.get("phase", "")) == "lobby":
+		if not bool(session.get_meta("readied", false)):
+			session.set_meta("readied", true)
+			session.send({"t": "ready", "ready": true})
+	var everyone_ready := players.size() >= 2
+	for player in players:
+		if not bool(player.get("ready", false)):
+			everyone_ready = false
+	if String(state.get("phase", "")) == "lobby" and everyone_ready and int(state.get("host", 0)) == session.peer_id:
 		session.send({"t": "start"})
 	if role == "codeguest":
 		joined_code = true

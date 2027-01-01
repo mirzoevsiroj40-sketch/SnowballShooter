@@ -28,9 +28,9 @@ func _process(delta: float) -> void:
 	for peer_id in live:
 		if not known_peers.has(peer_id):
 			known_peers[peer_id] = true
-			hub.send_text(peer_id, NetProtocol.encode({"t": "hello", "id": peer_id, "protocol": NetConfig.PROTOCOL}))
-		for text in hub.take_messages(peer_id):
-			_handle(peer_id, NetProtocol.decode(String(text)))
+			_send(peer_id, {"t": "hello", "id": peer_id, "protocol": NetConfig.PROTOCOL})
+		for payload in hub.take_messages(peer_id):
+			_handle(peer_id, NetProtocol.decode(payload))
 	var gone: Array = []
 	for peer_id in known_peers.keys():
 		if not live.has(peer_id):
@@ -46,28 +46,32 @@ func _handle(peer_id: int, message: Dictionary) -> void:
 	var kind := String(message.get("t", ""))
 	match kind:
 		"ping":
-			hub.send_text(peer_id, NetProtocol.encode({"t": "pong", "c": message.get("c", 0)}))
+			rooms.note_ping(peer_id, int(message.get("ms", 0)))
+			var ping_room: Dictionary = rooms.room_of(peer_id)
+			if String(ping_room.get("phase", "")) == "lobby":
+				_send_lobby(ping_room)
+			_send(peer_id, {"t": "pong", "c": message.get("c", 0)})
 		"list":
-			hub.send_text(peer_id, NetProtocol.encode({"t": "rooms", "rooms": rooms.list_public()}))
+			_send(peer_id, {"t": "rooms", "rooms": rooms.list_public()})
 		"create":
 			var room: Dictionary = rooms.create_room(peer_id, message)
 			_send_lobby(room)
 		"join":
 			var err := rooms.join_room(peer_id, int(message.get("room", 0)), String(message.get("password", "")), String(message.get("nick", "Игрок")))
 			if not err.is_empty():
-				hub.send_text(peer_id, NetProtocol.encode({"t": "error", "error": err}))
+				_send(peer_id, {"t": "error", "error": err})
 			else:
 				_send_lobby(rooms.room_of(peer_id))
 		"code":
 			var result: Dictionary = rooms.join_code(peer_id, String(message.get("code", "")), String(message.get("nick", "Игрок")))
 			if not String(result.error).is_empty():
-				hub.send_text(peer_id, NetProtocol.encode({"t": "error", "error": result.error}))
+				_send(peer_id, {"t": "error", "error": result.error})
 			else:
 				_send_lobby(result.room)
 		"quick":
 			var quick: Dictionary = rooms.quick_match(peer_id, String(message.get("nick", "Игрок")))
 			if not String(quick.error).is_empty():
-				hub.send_text(peer_id, NetProtocol.encode({"t": "error", "error": quick.error}))
+				_send(peer_id, {"t": "error", "error": quick.error})
 			else:
 				_send_lobby(quick.room)
 		"ready":
@@ -79,7 +83,7 @@ func _handle(peer_id: int, message: Dictionary) -> void:
 		"start":
 			var start_err := rooms.start_match(peer_id)
 			if not start_err.is_empty():
-				hub.send_text(peer_id, NetProtocol.encode({"t": "error", "error": start_err}))
+				_send(peer_id, {"t": "error", "error": start_err})
 			else:
 				var room: Dictionary = rooms.room_of(peer_id)
 				_broadcast_room(int(room.id), {"t": "start", "room": int(room.id)})
@@ -88,7 +92,7 @@ func _handle(peer_id: int, message: Dictionary) -> void:
 			var room: Dictionary = rooms.room_of(peer_id)
 			if bool(room.get("relay", false)) and int(room.get("host", 0)) != peer_id:
 				message["from"] = peer_id
-				hub.send_text(int(room.host), NetProtocol.encode(message))
+				_send(int(room.host), message)
 			else:
 				rooms.apply_input(peer_id, message)
 		"relay_snap":
@@ -97,11 +101,24 @@ func _handle(peer_id: int, message: Dictionary) -> void:
 				_broadcast_room(int(relay_room.id), message, peer_id)
 		"reconnect":
 			var ok := rooms.reconnect(peer_id, int(message.get("old", 0)), int(message.get("room", 0)))
-			hub.send_text(peer_id, NetProtocol.encode({"t": "reconnected", "ok": ok, "id": peer_id}))
+			_send(peer_id, {"t": "reconnected", "ok": ok, "id": peer_id})
 			if ok:
 				_send_lobby(rooms.room_of(peer_id))
+		"kick":
+			var kicked: Dictionary = rooms.kick_player(peer_id, int(message.get("id", 0)))
+			if not kicked.is_empty():
+				_send(int(message.get("id", 0)), {"t": "error", "error": "Вас исключили из комнаты"})
+				_send_lobby(kicked)
+		"leave":
+			var left: Dictionary = rooms.leave_room(peer_id)
+			if not left.is_empty():
+				_send_lobby(left)
 		_:
 			pass
+
+
+func _send(peer_id: int, message: Dictionary) -> void:
+	hub.send_bytes(peer_id, NetProtocol.encode(message))
 
 
 func _send_lobby(room: Dictionary) -> void:
@@ -119,7 +136,7 @@ func _broadcast_room(room_id: int, message: Dictionary, except_id: int = 0) -> v
 		if int(peer_id) == except_id:
 			continue
 		if bool(room.players[peer_id].connected):
-			hub.send_text(int(peer_id), payload)
+			hub.send_bytes(int(peer_id), payload)
 
 
 func _read_port() -> int:

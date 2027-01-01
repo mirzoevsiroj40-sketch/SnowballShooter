@@ -52,7 +52,14 @@ func _run() -> void:
 
 func _on_lobby(state: Dictionary) -> void:
 	var players: Array = state.get("players", [])
-	if role == "host" and players.size() >= 2 and String(state.get("phase", "")) == "lobby":
+	if String(state.get("phase", "")) == "lobby" and not bool(session.get_meta("readied", false)):
+		session.set_meta("readied", true)
+		session.send({"t": "ready", "ready": true})
+	var everyone_ready := players.size() >= 2
+	for player in players:
+		if not bool(player.get("ready", false)):
+			everyone_ready = false
+	if role == "host" and everyone_ready and String(state.get("phase", "")) == "lobby":
 		session.send({"t": "start"})
 
 
