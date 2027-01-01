@@ -31,6 +31,7 @@ const THROW_AIM_MAX_YAW := 1.919862
 const THROW_AIM_MAX_PITCH := 0.523599
 const THROW_AIM_ROOT_MAX := 1.221730  # 70 degrees of visual-root assist
 const THROW_RELEASE_CLIP_TIME := 0.367
+const THROW_REVIEW_POSE_TIME := 0.16
 const RIGHT_HAND_BONES := ["mixamorig6_RightHand", "mixamorig6:RightHand", "RightHand"]
 const RIGHT_HAND_INDEX_BONES := ["mixamorig6_RightHandIndex1", "mixamorig6:RightHandIndex1"]
 const MIXAMO_CHARACTER_PATH := "res://assets/characters/mixamo_character_work.glb"
@@ -81,6 +82,11 @@ var rigged_current_state := ""
 var rigged_animation_library: AnimationLibrary
 var rigged_action_lock := 0.0
 var rigged_throw_time := -1.0
+var throw_pose_locked := false
+var react_review_locked := false
+var react_review_from := Vector3.ZERO
+var cover_pose := false
+var throw_clip_name := "Throw"
 var rigged_material_instances: Array[StandardMaterial3D] = []
 var rigged_material_base_colors: Array[Color] = []
 var idle_time := 0.0
@@ -110,6 +116,10 @@ var throw_aim_applied_frame := -1
 var hit_flash_left := 0.0
 var end_pose := ""
 var ko_lean := 0.0
+var ko_fall_sign := -1.0
+var strafe_lean := 0.0
+var hit_react_left := 0.0
+var pose_overlay_frame := -1
 var held_snowball: MeshInstance3D
 var team_marker: MeshInstance3D
 var held_snowball_visible := true
@@ -779,10 +789,22 @@ func apply_climb_pose_correction() -> void:
 	_apply_throw_aim_modifier()
 
 func _process(_delta: float) -> void:
-	_apply_end_pose()
+	if throw_pose_locked:
+		_hold_throw_review_pose()
+		return
+	if react_review_locked:
+		hold_react_review(react_review_from)
+		return
+	_apply_pose_overlays()
 
 
 func _physics_process(delta: float) -> void:
+	if throw_pose_locked:
+		_hold_throw_review_pose()
+		return
+	if react_review_locked:
+		hold_react_review(react_review_from)
+		return
 	if climb_scale_active:
 		_apply_climb_hips_scale()
 	_tick_throw_aim(delta)
@@ -790,7 +812,126 @@ func _physics_process(delta: float) -> void:
 	_update_held_snowball()
 	_update_invuln_blink(delta)
 	_tick_hit_flash(delta)
-	_apply_end_pose()
+	if hit_react_left > 0.0:
+		hit_react_left = maxf(0.0, hit_react_left - delta)
+		if hit_react_left <= 0.0 and not ko_locked:
+			rotation.x = 0.0
+			rotation.z = 0.0
+	_apply_pose_overlays()
+
+
+func set_strafe_lean(amount: float) -> void:
+	strafe_lean = clampf(amount, -1.0, 1.0)
+
+
+func _apply_pose_overlays() -> void:
+	if rigged_target_skeleton == null or ko_locked:
+		return
+	var wants_cover := cover_pose
+	var wants_strafe := absf(strafe_lean) >= 0.04 and end_pose.is_empty()
+	var wants_react := hit_react_left > 0.0 and not ko_locked and end_pose.is_empty()
+	var wants_end := not end_pose.is_empty()
+	if not wants_cover and not wants_strafe and not wants_react and not wants_end:
+		return
+	if not _claim_pose_overlay():
+		return
+	_reapply_animation_pose()
+	if wants_cover:
+		_apply_cover_pose()
+	if wants_strafe:
+		_apply_strafe_lean()
+	if wants_react:
+		_apply_hit_react_pose()
+	if wants_end:
+		_apply_end_pose()
+
+
+func _reapply_animation_pose() -> void:
+	if throw_pose_locked or rigged_animation_tree == null or not rigged_animation_tree.active:
+		return
+	rigged_animation_tree.advance(0.0)
+
+
+func _apply_cover_pose() -> void:
+	position.y = 0.0
+	rotation.x = 0.0
+	var hips := rigged_target_skeleton.find_bone("mixamorig6_Hips")
+	if hips >= 0:
+		var hips_origin := rigged_target_skeleton.get_bone_pose_position(hips)
+		hips_origin.z += 22.0
+		rigged_target_skeleton.set_bone_pose_position(hips, hips_origin)
+	var head := rigged_target_skeleton.find_bone("mixamorig6_Head")
+	if head >= 0:
+		var head_pose := rigged_target_skeleton.get_bone_pose_rotation(head)
+		rigged_target_skeleton.set_bone_pose_rotation(head, head_pose * Quaternion(Vector3.UP, 0.85))
+	rigged_target_skeleton.force_update_all_bone_transforms()
+
+
+func _apply_strafe_lean() -> void:
+	rotation.z = strafe_lean * -0.38
+	var spine := rigged_target_skeleton.find_bone("mixamorig6_Spine1")
+	if spine < 0:
+		spine = rigged_target_skeleton.find_bone("mixamorig6_Spine")
+	if spine < 0:
+		return
+	var pose := rigged_target_skeleton.get_bone_pose_rotation(spine)
+	# Mixamo spine local Z follows the bone, so a Z roll reads as a side lean.
+	rigged_target_skeleton.set_bone_pose_rotation(spine, pose * Quaternion(Vector3.BACK, strafe_lean * 0.46))
+	rigged_target_skeleton.force_update_all_bone_transforms()
+
+
+func play_hit_react(from_world: Vector3) -> void:
+	note_hit_direction(from_world)
+	flash_hit()
+	hit_react_left = 0.55
+	_apply_hit_react_pose()
+
+
+func hold_react_review(from_world: Vector3) -> void:
+	react_review_locked = true
+	react_review_from = from_world
+	note_hit_direction(from_world)
+	flash_hit()
+	hit_react_left = 8.0
+	ko_locked = false
+	var source_name := get_assigned_clip_source_name("Standard React Large From Front")
+	if rigged_animation_player != null and not source_name.is_empty() and rigged_animation_player.has_animation(source_name):
+		if rigged_animation_tree != null:
+			rigged_animation_tree.active = false
+		rigged_animation_player.play(source_name)
+		rigged_animation_player.seek(0.22, true)
+		rigged_animation_player.advance(0.0)
+		rigged_animation_player.pause()
+		rigged_current_state = String(assigned_clip_states.get("Standard React Large From Front", "idle"))
+		rigged_action_lock = 8.0
+	_apply_hit_react_pose()
+
+
+func _apply_hit_react_pose() -> void:
+	if rigged_target_skeleton == null:
+		return
+	rotation.z = ko_lean * 0.48
+	rotation.x = 0.22 * ko_fall_sign
+	var spine := rigged_target_skeleton.find_bone("mixamorig6_Spine")
+	if spine >= 0:
+		var pose := rigged_target_skeleton.get_bone_pose_rotation(spine)
+		rigged_target_skeleton.set_bone_pose_rotation(
+			spine,
+			pose * Quaternion(Vector3.RIGHT, 0.34 * ko_fall_sign) * Quaternion(Vector3.FORWARD, ko_lean * 0.72)
+		)
+	var head := rigged_target_skeleton.find_bone("mixamorig6_Head")
+	if head >= 0:
+		var head_pose := rigged_target_skeleton.get_bone_pose_rotation(head)
+		rigged_target_skeleton.set_bone_pose_rotation(head, head_pose * Quaternion(Vector3.RIGHT, 0.28 * ko_fall_sign))
+	rigged_target_skeleton.force_update_all_bone_transforms()
+
+
+func _claim_pose_overlay() -> bool:
+	var frame := Engine.get_process_frames()
+	if pose_overlay_frame == frame:
+		return false
+	pose_overlay_frame = frame
+	return true
 
 
 func _tick_hit_flash(delta: float) -> void:
@@ -814,20 +955,33 @@ func _apply_end_pose() -> void:
 		return
 	var pose := rigged_target_skeleton.get_bone_pose_rotation(spine)
 	if end_pose == "victory":
-		rigged_target_skeleton.set_bone_pose_rotation(spine, pose * Quaternion(Vector3.RIGHT, -0.12))
-		_raise_arm("mixamorig6_LeftArm", -1.15)
-		_raise_arm("mixamorig6_RightArm", 1.15)
+		rotation.x = 0.0
+		rigged_target_skeleton.set_bone_pose_rotation(spine, pose * Quaternion(Vector3.RIGHT, -0.22))
+		_raise_arm("mixamorig6_LeftArm", -1.85)
+		_raise_arm("mixamorig6_RightArm", -1.85)
+		_raise_arm("mixamorig6_LeftForeArm", -0.35)
+		_raise_arm("mixamorig6_RightForeArm", -0.35)
 	elif end_pose == "defeat":
-		rigged_target_skeleton.set_bone_pose_rotation(spine, pose * Quaternion(Vector3.RIGHT, 0.42))
-		_raise_arm("mixamorig6_LeftArm", 0.35)
-		_raise_arm("mixamorig6_RightArm", -0.35)
+		rotation.x = 0.22
+		rigged_target_skeleton.set_bone_pose_rotation(spine, pose * Quaternion(Vector3.RIGHT, 0.55))
+		_raise_arm("mixamorig6_LeftArm", 0.28)
+		_raise_arm("mixamorig6_RightArm", 0.28)
+		var head := rigged_target_skeleton.find_bone("mixamorig6_Head")
+		if head >= 0:
+			var head_pose := rigged_target_skeleton.get_bone_pose_rotation(head)
+			rigged_target_skeleton.set_bone_pose_rotation(head, head_pose * Quaternion(Vector3.RIGHT, 0.95))
+		var neck := rigged_target_skeleton.find_bone("mixamorig6_Neck")
+		if neck >= 0:
+			var neck_pose := rigged_target_skeleton.get_bone_pose_rotation(neck)
+			rigged_target_skeleton.set_bone_pose_rotation(neck, neck_pose * Quaternion(Vector3.RIGHT, 0.52))
+	rigged_target_skeleton.force_update_all_bone_transforms()
 
 func _raise_arm(bone_name: String, angle: float) -> void:
 	var bone := rigged_target_skeleton.find_bone(bone_name)
 	if bone < 0:
 		return
 	var pose := rigged_target_skeleton.get_bone_pose_rotation(bone)
-	rigged_target_skeleton.set_bone_pose_rotation(bone, pose * Quaternion(Vector3.FORWARD, angle))
+	rigged_target_skeleton.set_bone_pose_rotation(bone, pose * Quaternion(Vector3.RIGHT, angle))
 
 
 func _apply_climb_hips_scale() -> void:
@@ -904,9 +1058,51 @@ func is_throw_release_ready() -> bool:
 	return rigged_playback.get_current_play_position() >= get_throw_release_time()
 
 func is_throw_playing() -> bool:
+	if throw_pose_locked:
+		return true
 	if rigged_playback == null:
 		return false
 	return String(rigged_playback.get_current_node()) == "throw" or rigged_current_state == "throw"
+
+
+func lock_throw_pose() -> void:
+	throw_pose_locked = true
+	rigged_throw_time = 0.0
+	rigged_action_lock = 2.0
+	throw_aim_active = true
+	throw_aim_releasing = false
+	_hold_throw_review_pose()
+
+
+func _hold_throw_review_pose() -> void:
+	if rigged_animation_player == null or not rigged_animation_player.has_animation(throw_clip_name):
+		return
+	if rigged_animation_tree != null:
+		rigged_animation_tree.active = false
+	rigged_animation_player.play(throw_clip_name)
+	rigged_animation_player.seek(THROW_REVIEW_POSE_TIME, true)
+	rigged_animation_player.advance(0.0)
+	rigged_animation_player.pause()
+	rigged_current_state = "throw"
+	held_snowball_visible = false
+	if held_snowball != null:
+		held_snowball.visible = false
+	if rigged_target_skeleton != null:
+		rigged_target_skeleton.force_update_all_bone_transforms()
+
+
+func set_cover_pose(enabled: bool) -> void:
+	var starting := enabled and not cover_pose
+	cover_pose = enabled
+	if not enabled:
+		position.y = 0.0
+		return
+	position.y = 0.0
+	if starting and rigged_model != null:
+		cover_pose = false
+		set_player_locomotion("Crouch Idle", 0.0, 0.05, 0.0)
+		cover_pose = true
+	_apply_pose_overlays()
 
 
 # The Mixamo clips carry root motion on the hips. The hips bone's parent space is
@@ -1064,8 +1260,9 @@ func _build_rigged_animation_tree() -> void:
 	if resolved.has("run"):
 		_scale_animation_duration(rigged_animation_player.get_animation(resolved["run"]), RUN_ANIMATION_SPEED)
 	if resolved.has("throw"):
-		_set_animation_loop(String(resolved["throw"]), false)
-		var throw_animation := rigged_animation_player.get_animation(resolved["throw"])
+		throw_clip_name = String(resolved["throw"])
+		_set_animation_loop(throw_clip_name, false)
+		var throw_animation := rigged_animation_player.get_animation(throw_clip_name)
 		if not throw_animation.has_meta("throw_scaled"):
 			throw_animation.set_meta("throw_scaled", true)
 			_scale_animation_duration(throw_animation, THROW_ANIMATION_SPEED)
@@ -1390,8 +1587,8 @@ func play_throw() -> void:
 
 
 func flash_hit() -> void:
-	hit_flash_left = 0.45
-	_refresh_rigged_material_tint(Color(2.2, 1.5, 1.15))
+	hit_flash_left = 0.7
+	_refresh_rigged_material_tint(Color(4.0, 4.0, 4.0))
 	if DisplayServer.get_name() != "headless":
 		var outline := _outline_for_team(Color(1.0, 0.82, 0.2))
 		for mesh_instance in outline_meshes:
@@ -1407,6 +1604,7 @@ func play_victory() -> void:
 	rigged_action_lock = 6.0
 	if not play_assigned_clip("Happy Idle", 6.0) and rigged_states.has("idle"):
 		_set_rigged_state("idle")
+	_apply_end_pose()
 
 
 func play_hit() -> void:
@@ -1416,7 +1614,10 @@ func play_hit() -> void:
 
 func note_hit_direction(from_world: Vector3) -> void:
 	var local := global_transform.basis.inverse() * (from_world - global_position)
-	ko_lean = clampf(local.x * 0.35, -0.45, 0.45)
+	ko_lean = clampf(local.x * 0.95, -1.05, 1.05)
+	# Fall away from the incoming snowball: a front hit tips backward.
+	ko_fall_sign = -1.0 if local.z >= 0.0 else 1.0
+	rotation.z = ko_lean
 
 
 func play_ko() -> void:
@@ -1439,6 +1640,10 @@ func clear_ko() -> void:
 	held_snowball_visible = true
 	rigged_action_lock = 0.0
 	position.y = 0.0
+	rotation.x = 0.0
+	rotation.z = 0.0
+	ko_lean = 0.0
+	ko_fall_sign = -1.0
 	_set_rigged_alpha(1.0)
 	_refresh_rigged_material_tint(Color.WHITE)
 	if is_instance_valid(jacket_material):
@@ -1452,13 +1657,9 @@ func play_defeat() -> void:
 	if throw_aim_modifier != null:
 		throw_aim_modifier.set("end_pose", "defeat")
 	rigged_action_lock = 6.0
-	if play_assigned_clip("Sad Idle", 6.0):
-		return
-	if rigged_model != null and rigged_states.has("defeat"):
-		_set_rigged_state("defeat")
-		return
-	if rigged_states.has("idle"):
+	if not play_assigned_clip("Sad Idle", 6.0) and rigged_states.has("idle"):
 		_set_rigged_state("idle")
+	_apply_end_pose()
 
 
 
@@ -1468,6 +1669,12 @@ func set_player_locomotion(clip_name: String, speed_ratio: float, delta: float, 
 		return
 	rigged_action_lock = maxf(0.0, rigged_action_lock - delta)
 	if ko_locked:
+		return
+	if throw_pose_locked:
+		return
+	if cover_pose:
+		position.y = 0.0
+		_apply_pose_overlays()
 		return
 	if rigged_action_lock > 0.0:
 		if rigged_throw_time < 0.0:
@@ -1879,12 +2086,35 @@ func set_invulnerable_blink(enabled: bool) -> void:
 		_set_rigged_alpha(1.0)
 
 
+func hold_ko_review(progress: float) -> void:
+	ko_locked = true
+	held_snowball_visible = false
+	if held_snowball != null:
+		held_snowball.visible = false
+	if rigged_states.has("idle"):
+		_set_rigged_state("idle")
+	set_ko_progress(progress)
+
+
 func set_ko_progress(progress: float) -> void:
 	var fade := clampf(progress, 0.0, 1.0)
-	var fall := clampf(fade * 1.6, 0.0, 1.0)
-	rotation.x = lerpf(rotation.x, -1.15, 0.35)
-	position.y = -0.15 * fall - 0.7 * fade
-	_set_rigged_alpha(1.0 - fade * 0.95)
+	var fallen := -1.57 * ko_fall_sign
+	if fade < 0.12:
+		rotation.x = lerpf(0.0, 0.28 * ko_fall_sign, fade / 0.12)
+		rotation.z = ko_lean * 0.7
+		position.y = 0.0
+		_set_rigged_alpha(1.0)
+	elif fade < 0.58:
+		var fall := (fade - 0.12) / 0.46
+		rotation.x = lerpf(0.28 * ko_fall_sign, fallen, fall)
+		rotation.z = lerpf(ko_lean * 0.7, ko_lean * 0.18, fall)
+		position.y = lerpf(0.0, -0.42, fall)
+		_set_rigged_alpha(1.0)
+	else:
+		rotation.x = fallen
+		rotation.z = ko_lean * 0.18
+		position.y = -0.42
+		_set_rigged_alpha(1.0 - (fade - 0.58) / 0.42 * 0.55)
 	visible = fade < 0.98
 
 
@@ -1971,9 +2201,29 @@ func _set_rigged_alpha(alpha: float) -> void:
 		else:
 			material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 			material.albedo_color.a = alpha
-	pass
+	if rigged_model != null:
+		for node in rigged_model.find_children("*", "MeshInstance3D", true, false):
+			var mesh_instance := node as MeshInstance3D
+			if mesh_instance == null or mesh_instance.mesh == null:
+				continue
+			for surface_index in mesh_instance.mesh.get_surface_count():
+				var active := mesh_instance.get_active_material(surface_index)
+				if active is StandardMaterial3D:
+					var standard := active as StandardMaterial3D
+					if alpha >= 0.99:
+						standard.transparency = BaseMaterial3D.TRANSPARENCY_DISABLED
+						standard.albedo_color.a = 1.0
+					else:
+						standard.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+						standard.albedo_color.a = alpha
+				elif active is ShaderMaterial:
+					(active as ShaderMaterial).set_shader_parameter("fade", alpha)
 	for rim_material in rim_shader_materials:
 		rim_material.set_shader_parameter("fade", alpha)
+	if beanie_shader_material != null:
+		beanie_shader_material.set_shader_parameter("fade", alpha)
+	if jacket_shader_material != null:
+		jacket_shader_material.set_shader_parameter("fade", alpha)
 	if is_instance_valid(jacket_material):
 		jacket_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA if alpha < 0.99 else BaseMaterial3D.TRANSPARENCY_DISABLED
 		jacket_material.albedo_color.a = alpha

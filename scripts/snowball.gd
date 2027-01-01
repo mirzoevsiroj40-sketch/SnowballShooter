@@ -50,8 +50,8 @@ func _ready() -> void:
 	monitorable = false
 	var mesh_instance := MeshInstance3D.new()
 	var mesh := SphereMesh.new()
-	mesh.radius = 0.11
-	mesh.height = 0.22
+	mesh.radius = 0.075
+	mesh.height = 0.15
 	mesh_instance.mesh = mesh
 	mesh_instance.material_override = _shared_ball_material()
 	mesh_instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
@@ -95,15 +95,15 @@ func _spawn_trail() -> void:
 		return
 	var puff := MeshInstance3D.new()
 	var mesh := SphereMesh.new()
-	mesh.radius = 0.035
-	mesh.height = 0.07
+	mesh.radius = 0.07
+	mesh.height = 0.14
 	puff.mesh = mesh
 	puff.material_override = _shared_shard_material()
 	puff.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	scene.add_child(puff)
 	puff.global_position = global_position
 	var tween := puff.create_tween()
-	tween.tween_property(puff, "scale", Vector3.ZERO, 0.18)
+	tween.tween_property(puff, "scale", Vector3.ZERO, 0.48)
 	tween.tween_callback(puff.queue_free)
 
 
@@ -186,7 +186,7 @@ func _on_body_entered(body: Node3D) -> void:
 
 	var hit_combatant := body.has_method("take_hit") or body.has_method("take_strong_hit")
 	if hit_combatant:
-		CombatFx.spawn_hit_burst(get_tree().current_scene, global_position)
+		CombatFx.spawn_hit_puff(get_tree().current_scene, global_position)
 		var audio := get_tree().get_first_node_in_group("game_audio")
 		if audio != null and audio.has_method("play_hit"):
 			audio.call("play_hit")

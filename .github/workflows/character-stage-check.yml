@@ -237,6 +237,14 @@ jobs:
             echo "Phase 5 bot difficulty validation reported an error."
             exit 1
           fi
+          godot --headless --path . --script res://tests/phase5_systems_test.gd 2>&1 | tee phase5-systems.log
+          grep -q 'PHASE5_SYSTEMS_OK' phase5-systems.log
+          grep -q 'PHASE5_BOT_BUY_OK' phase5-systems.log
+          grep -q 'PHASE5_CAMERA_COLLISION_OK' phase5-systems.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|ERROR:' phase5-systems.log; then
+            echo "Phase 5 systems validation reported an error."
+            exit 1
+          fi
 
       - name: Verify a four-client rounds match
         shell: bash

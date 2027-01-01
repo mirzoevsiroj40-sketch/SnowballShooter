@@ -45,13 +45,17 @@ func _apply_end_pose(skeleton: Skeleton3D) -> void:
 	var right := skeleton.find_bone("mixamorig6_RightArm")
 	var spine := skeleton.find_bone("mixamorig6_Spine")
 	if end_pose == "victory":
-		_spin_bone(skeleton, left, Vector3.FORWARD, -1.35)
-		_spin_bone(skeleton, right, Vector3.FORWARD, 1.35)
+		_spin_bone(skeleton, left, Vector3.FORWARD, -2.45)
+		_spin_bone(skeleton, right, Vector3.FORWARD, 2.45)
 		_spin_bone(skeleton, spine, Vector3.RIGHT, -0.12)
 	elif end_pose == "defeat":
-		_spin_bone(skeleton, spine, Vector3.RIGHT, 0.45)
-		_spin_bone(skeleton, left, Vector3.FORWARD, 0.4)
-		_spin_bone(skeleton, right, Vector3.FORWARD, -0.4)
+		_spin_bone(skeleton, spine, Vector3.RIGHT, 0.82)
+		_spin_bone(skeleton, left, Vector3.FORWARD, 0.28)
+		_spin_bone(skeleton, right, Vector3.FORWARD, -0.28)
+		var head := skeleton.find_bone("mixamorig6_Head")
+		var neck := skeleton.find_bone("mixamorig6_Neck")
+		_spin_bone(skeleton, neck, Vector3.RIGHT, 0.52)
+		_spin_bone(skeleton, head, Vector3.RIGHT, 0.95)
 
 
 func _spin_bone(skeleton: Skeleton3D, bone_index: int, axis: Vector3, angle: float) -> void:

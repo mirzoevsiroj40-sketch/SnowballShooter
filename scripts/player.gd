@@ -288,6 +288,7 @@ func _physics_process(delta: float) -> void:
 	var speed_ratio := clampf(actual_speed / (SPEED * SPRINT_SPEED_MULTIPLIER), 0.0, 1.0)
 	visual.call("set_player_locomotion", locomotion_clip, speed_ratio, delta, actual_speed)
 	_tick_footprints(delta, actual_speed)
+	_tick_snow_kicks(delta, actual_speed, running_now)
 
 
 func _update_visual_facing(delta: float, actual_speed: float) -> void:
@@ -295,8 +296,23 @@ func _update_visual_facing(delta: float, actual_speed: float) -> void:
 		return
 	if bool(visual.get("throw_aim_active")):
 		return
-	if actual_speed > 0.12:
+	var local_move := Vector3.ZERO
+	if camera_yaw_pivot != null:
+		local_move = camera_yaw_pivot.global_basis.inverse() * Vector3(velocity.x, 0.0, velocity.z)
+	var strafing := actual_speed > 0.35 and absf(local_move.x) > absf(local_move.z) * 0.85
+	if strafing:
+		visual.rotation.y = camera_yaw_pivot.rotation.y
+		if visual.has_method("set_strafe_lean"):
+			visual.call("set_strafe_lean", clampf(local_move.x / maxf(actual_speed, 0.01), -1.0, 1.0))
+		visual.rotation.z = lerpf(visual.rotation.z, clampf(local_move.x / maxf(actual_speed, 0.01), -1.0, 1.0) * -0.16, 1.0 - exp(-10.0 * delta))
+	elif actual_speed > 0.12:
+		if visual.has_method("set_strafe_lean"):
+			visual.call("set_strafe_lean", 0.0)
+		visual.rotation.z = lerpf(visual.rotation.z, 0.0, 1.0 - exp(-10.0 * delta))
 		visual.call("face_horizontal_velocity", Vector3(velocity.x, 0.0, velocity.z), delta)
+	elif visual.has_method("set_strafe_lean"):
+		visual.call("set_strafe_lean", 0.0)
+		visual.rotation.z = lerpf(visual.rotation.z, 0.0, 1.0 - exp(-10.0 * delta))
 
 
 func _get_camera_relative_direction(input_dir: Vector2) -> Vector3:
@@ -347,6 +363,19 @@ var _faded_meshes: Array[MeshInstance3D] = []
 
 
 var footprint_timer := 0.0
+
+
+var snow_kick_timer := 0.0
+
+
+func _tick_snow_kicks(delta: float, speed: float, running_now: bool) -> void:
+	snow_kick_timer = maxf(0.0, snow_kick_timer - delta)
+	if not running_now or speed < 4.0 or snow_kick_timer > 0.0 or not is_on_floor():
+		return
+	snow_kick_timer = 0.16
+	var scene := get_tree().current_scene
+	if scene != null:
+		CombatFx.spawn_snow_kick(scene, global_position)
 
 
 func _tick_footprints(delta: float, speed: float) -> void:
@@ -478,7 +507,9 @@ func _apply_player_hit(source_position: Vector3, killer: Node = null) -> void:
 		return
 	if armor_hits > 0:
 		armor_hits -= 1
-		if is_instance_valid(visual) and visual.has_method("flash_hit"):
+		if is_instance_valid(visual) and visual.has_method("play_hit_react"):
+			visual.call("play_hit_react", source_position)
+		elif is_instance_valid(visual) and visual.has_method("flash_hit"):
 			visual.call("flash_hit")
 		return
 	health = 0
@@ -813,6 +844,8 @@ func _play_throw_animation() -> void:
 
 func _restore_held_snowball() -> void:
 	if knocked_out or not is_instance_valid(visual):
+		return
+	if visual.get("throw_pose_locked") == true:
 		return
 	if visual.has_method("set_held_snowball_visible"):
 		visual.call("set_held_snowball_visible", true)

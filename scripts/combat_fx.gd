@@ -7,7 +7,36 @@ static var _burst_material: StandardMaterial3D
 
 
 static func spawn_hit_burst(host: Node, world_position: Vector3) -> void:
-	_spawn_burst(host, world_position, 14, 0.32, 1.1, 2.2, 0.28)
+	_spawn_burst(host, world_position, 22, 0.9, 0.8, 1.8, 0.72)
+
+
+static func spawn_snow_kick(host: Node, world_position: Vector3) -> void:
+	_spawn_burst(host, world_position + Vector3(0.0, 0.08, 0.0), 12, 0.55, 0.9, 1.8, 0.42)
+
+
+static func spawn_hit_puff(host: Node, world_position: Vector3) -> void:
+	if host == null or not host.is_inside_tree():
+		return
+	for index in range(7):
+		var puff := MeshInstance3D.new()
+		puff.name = "HitPuff"
+		var mesh := SphereMesh.new()
+		mesh.radius = 0.042 + float(index % 3) * 0.008
+		mesh.height = mesh.radius * 2.0
+		puff.mesh = mesh
+		var material := StandardMaterial3D.new()
+		material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		material.albedo_color = Color(0.97, 0.99, 1.0, 0.94)
+		material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		puff.material_override = material
+		puff.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		host.add_child(puff)
+		var angle := float(index) * 0.9
+		puff.global_position = world_position + Vector3(cos(angle) * 0.11, 0.03 * float(index % 3), sin(angle) * 0.11)
+		var tween := puff.create_tween()
+		tween.tween_property(puff, "scale", Vector3.ONE * 1.25, 0.12)
+		tween.tween_property(material, "albedo_color:a", 0.0, 0.42)
+		tween.tween_callback(puff.queue_free)
 
 
 static func spawn_impact_puff(host: Node, world_position: Vector3) -> void:
@@ -85,7 +114,7 @@ static func spawn_hit_label(host: Node, world_position: Vector3) -> void:
 	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	label.no_depth_test = true
 	host.add_child(label)
-	label.global_position = world_position + Vector3.UP * 1.85
+	label.global_position = world_position + Vector3(0.55, 1.55, 0.0)
 	var tween := label.create_tween()
 	tween.tween_property(label, "global_position", label.global_position + Vector3.UP * 0.35, 0.55)
 	tween.parallel().tween_property(label, "modulate:a", 0.0, 0.55)
@@ -103,7 +132,7 @@ static func spawn_ko_label(host: Node, world_position: Vector3) -> void:
 	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	label.no_depth_test = true
 	host.add_child(label)
-	label.global_position = world_position + Vector3.UP * 2.15
+	label.global_position = world_position + Vector3(0.0, 1.7, 0.0)
 	var tween := label.create_tween()
 	tween.tween_property(label, "global_position", label.global_position + Vector3.UP * 0.45, 0.7)
 	tween.parallel().tween_property(label, "modulate:a", 0.0, 0.7)
