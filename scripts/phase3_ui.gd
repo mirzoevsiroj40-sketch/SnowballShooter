@@ -322,26 +322,29 @@ func show_vote(cards: Array, seconds: int) -> void:
 		bar.size.x = 788.0 * clampf(float(seconds) / 15.0, 0.0, 1.0)
 	for card in cards:
 		var map_id := String(card.id)
-		var button := _button("", Vector2.ZERO, Vector2(152, 132))
+		var button := _button("", Vector2.ZERO, Vector2(156, 304))
 		button.clip_contents = false
 		var preview := TextureRect.new()
 		preview.texture = _map_preview(map_id)
 		preview.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		preview.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
-		preview.position = Vector2(8, 8)
-		preview.size = Vector2(136, 52)
+		preview.position = Vector2(6, 6)
+		preview.size = Vector2(144, 196)
 		preview.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		if bool(card.get("repeat", false)):
 			preview.modulate = Color(0.82, 0.90, 1.0)
 		button.add_child(preview)
-		var name_label := _label(String(card.label), 13)
-		name_label.position = Vector2(8, 64)
-		name_label.size = Vector2(136, 20)
-		name_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		var name_label := _label(String(card.label), 12)
+		name_label.position = Vector2(8, 206)
+		name_label.size = Vector2(140, 46)
+		name_label.custom_minimum_size = Vector2(140, 46)
+		_fit_map_name(name_label, String(card.label), 132.0)
 		button.add_child(name_label)
-		var count := _label("%d" % int(vote_counts.get(map_id, 0)), 16)
-		count.position = Vector2(8, 90)
-		count.size = Vector2(80, 28)
+		name_label.set_deferred("size", Vector2(140, 46))
+		var count := _label("%d" % int(vote_counts.get(map_id, 0)), 18)
+		count.position = Vector2(6, 256)
+		count.size = Vector2(144, 32)
+		count.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		button.add_child(count)
 		if own_vote == String(card.get("key", map_id)):
 			UiKit.style_button(button, Color(0.18, 0.52, 0.34), 14)
@@ -513,7 +516,7 @@ func _build_chat() -> void:
 
 
 func _build_vote() -> void:
-	vote_panel = _panel(Vector2(12, 54), Vector2(820, 268))
+	vote_panel = _panel(Vector2(8, 8), Vector2(828, 374))
 	vote_panel.z_index = 2
 	var bar := ColorRect.new()
 	bar.name = "Bar"
@@ -529,9 +532,9 @@ func _build_vote() -> void:
 	vote_panel.add_child(timer)
 	var cards := HBoxContainer.new()
 	cards.name = "Cards"
-	cards.position = Vector2(12, 56)
-	cards.size = Vector2(796, 148)
-	cards.add_theme_constant_override("separation", 8)
+	cards.position = Vector2(10, 52)
+	cards.size = Vector2(808, 312)
+	cards.add_theme_constant_override("separation", 6)
 	vote_panel.add_child(cards)
 	vote_panel.visible = false
 	add_child(vote_panel)
@@ -692,6 +695,46 @@ func _label(text_value: String, font_size: int) -> Label:
 		label.add_theme_font_override("font", face)
 	label.add_theme_color_override("font_color", Color(0.95, 0.98, 1.0))
 	return label
+
+
+func _fit_map_name(label: Label, text_value: String, width: float) -> void:
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	label.autowrap_mode = TextServer.AUTOWRAP_OFF
+	label.clip_text = false
+	var face := UiKit.font()
+	var chosen := 10
+	var wrapped := text_value
+	for font_size in [13, 12, 11, 10]:
+		var candidate := _wrap_map_name(text_value, width, font_size, face)
+		var fits := true
+		if face != null:
+			for line in candidate.split("\n"):
+				if face.get_string_size(String(line), HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x > width:
+					fits = false
+					break
+		if fits:
+			chosen = font_size
+			wrapped = candidate
+			break
+		wrapped = candidate
+	label.text = wrapped
+	label.add_theme_font_size_override("font_size", chosen)
+
+
+func _wrap_map_name(text_value: String, width: float, font_size: int, face: Font) -> String:
+	if face == null:
+		return text_value
+	if face.get_string_size(text_value, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x <= width:
+		return text_value
+	var words := text_value.split(" ")
+	if words.size() < 2:
+		return text_value
+	var first := String(words[0])
+	var rest := " ".join(words.slice(1))
+	if face.get_string_size(first, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x <= width and face.get_string_size(rest, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x <= width:
+		return first + "\n" + rest
+	return text_value
 
 
 func _map_preview(map_id: String) -> Texture2D:

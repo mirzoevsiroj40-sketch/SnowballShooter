@@ -1,111 +1,90 @@
 extends RefCounted
 
 const ArenaBuilder = preload("res://scripts/arena_builder.gd")
+const MapKit = preload("res://scripts/map_kit.gd")
 
 
 static func build(host: Node3D) -> void:
-	ArenaBuilder._solid_box(host, Vector3(0.0, -0.5, 0.0), Vector3(36.0, 1.0, 36.0), "snow", Color(0.90, 0.94, 0.97), 0.75, 1.0)
-	_ice(host)
-	_tree_field(host)
-	_bench(host, Vector3(-7.4, 0.0, 0.2), 90.0)
-	_bench(host, Vector3(7.4, 0.0, -0.2), 90.0)
-	_kiosk(host, Vector3(-8.6, 0.0, 7.2))
-	_kiosk(host, Vector3(8.6, 0.0, -7.2))
-	_snowman(host, Vector3(-7.5, 0.0, -0.3))
-	_snowman(host, Vector3(7.5, 0.0, 0.1))
-	ArenaBuilder._lamp(host, Vector3(-11.5, 0.0, 11.0))
-	ArenaBuilder._lamp(host, Vector3(11.5, 0.0, -11.0))
+	MapKit.ground(host, Vector3(36.0, 1.0, 36.0), "snow", Color(0.86, 0.92, 0.96))
+	MapKit.path(host, Vector3(0.0, 0.03, 9.2), Vector3(3.4, 0.05, 6.6), Color(0.55, 0.50, 0.44))
+	MapKit.path(host, Vector3(0.0, 0.03, -9.2), Vector3(3.4, 0.05, 6.6), Color(0.55, 0.50, 0.44))
+	MapKit.path(host, Vector3(-8.6, 0.03, 0.0), Vector3(5.2, 0.05, 2.8), Color(0.55, 0.50, 0.44))
+	MapKit.path(host, Vector3(8.6, 0.03, 0.0), Vector3(5.2, 0.05, 2.8), Color(0.55, 0.50, 0.44))
+	MapKit.path(host, Vector3(-8.2, 0.03, 8.2), Vector3(2.4, 0.05, 6.0), Color(0.52, 0.48, 0.42))
+	MapKit.path(host, Vector3(8.2, 0.03, -8.2), Vector3(2.4, 0.05, 6.0), Color(0.52, 0.48, 0.42))
+	_rink(host)
+	MapKit.gazebo(host, Vector3(-9.6, 0.0, -8.8))
+	MapKit.gazebo(host, Vector3(9.6, 0.0, 8.8))
+	var firs := [
+		[Vector3(-12.6, 0.0, -12.0), 1.15], [Vector3(-12.4, 0.0, 12.0), 1.05],
+		[Vector3(12.6, 0.0, -12.0), 1.1], [Vector3(12.4, 0.0, 12.0), 1.2],
+		[Vector3(-12.8, 0.0, -5.2), 0.95], [Vector3(-12.6, 0.0, 5.0), 1.0],
+		[Vector3(12.8, 0.0, -5.0), 1.05], [Vector3(12.6, 0.0, 5.2), 0.95],
+		[Vector3(-8.4, 0.0, -12.8), 1.0], [Vector3(8.4, 0.0, -12.8), 1.1],
+		[Vector3(-8.4, 0.0, 12.8), 1.05], [Vector3(8.4, 0.0, 12.8), 1.0],
+		[Vector3(-8.6, 0.0, 4.4), 0.9], [Vector3(8.6, 0.0, -4.4), 0.95],
+		[Vector3(-4.8, 0.0, -12.4), 0.85], [Vector3(4.8, 0.0, 12.4), 0.9],
+	]
+	for row in firs:
+		MapKit.fir(host, row[0], float(row[1]))
+	MapKit.bench(host, Vector3(-6.4, 0.0, 6.6), 20.0)
+	MapKit.bench(host, Vector3(6.4, 0.0, -6.6), 200.0)
+	MapKit.bench(host, Vector3(-6.6, 0.0, -6.4), -15.0)
+	MapKit.bench(host, Vector3(6.6, 0.0, 6.4), 165.0)
+	MapKit.bench(host, Vector3(-10.4, 0.0, 0.0), 90.0)
+	MapKit.bench(host, Vector3(10.4, 0.0, 0.0), -90.0)
+	MapKit.kiosk(host, Vector3(-9.2, 0.0, 8.6), 180.0, Color(0.74, 0.28, 0.24))
+	MapKit.kiosk(host, Vector3(9.2, 0.0, -8.6), 0.0, Color(0.22, 0.42, 0.64))
+	MapKit.kiosk(host, Vector3(9.4, 0.0, 4.6), -90.0, Color(0.78, 0.55, 0.18))
+	MapKit.snowman(host, Vector3(-3.6, 0.0, 6.4))
+	MapKit.snowman(host, Vector3(3.8, 0.0, 6.2))
+	MapKit.snowman(host, Vector3(-3.8, 0.0, -6.2))
+	MapKit.snowman(host, Vector3(3.6, 0.0, -6.4))
+	MapKit.snowman(host, Vector3(-7.2, 0.0, 1.6))
+	ArenaBuilder._snow_pile(host, Vector3(4.8, 0.0, 4.6), 1.15)
+	ArenaBuilder._snow_pile(host, Vector3(-4.8, 0.0, -4.6), 1.1)
+	ArenaBuilder._snow_pile(host, Vector3(-7.4, 0.0, -1.8), 1.0)
+	ArenaBuilder._snow_pile(host, Vector3(7.4, 0.0, 1.8), 1.05)
+	ArenaBuilder._snow_pile(host, Vector3(2.4, 0.0, 8.8), 0.85)
+	ArenaBuilder._snow_pile(host, Vector3(-2.4, 0.0, -8.8), 0.9)
+	for lamp in [
+		Vector3(-3.6, 0.0, 9.0), Vector3(3.6, 0.0, 9.0),
+		Vector3(-3.6, 0.0, -9.0), Vector3(3.6, 0.0, -9.0),
+		Vector3(-10.6, 0.0, 3.2), Vector3(10.6, 0.0, -3.2),
+		Vector3(-6.8, 0.0, 0.0), Vector3(6.8, 0.0, 0.0),
+	]:
+		ArenaBuilder._lamp(host, lamp)
+	ArenaBuilder._fence(host, Vector3(0.0, 0.0, -14.4), 28.0, 0.0)
+	ArenaBuilder._fence(host, Vector3(0.0, 0.0, 14.4), 28.0, 0.0)
+	ArenaBuilder._fence(host, Vector3(-14.4, 0.0, 0.0), 28.0, 90.0)
+	ArenaBuilder._fence(host, Vector3(14.4, 0.0, 0.0), 28.0, 90.0)
 
 
-static func _ice(host: Node3D) -> void:
+static func _rink(host: Node3D) -> void:
 	var ice := MeshInstance3D.new()
 	ice.name = "IceRink"
 	var mesh := BoxMesh.new()
-	mesh.size = Vector3(11.0, 0.06, 8.0)
+	mesh.size = Vector3(13.2, 0.08, 9.2)
 	ice.mesh = mesh
 	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color(0.62, 0.82, 0.94, 0.95)
-	mat.roughness = 0.08
-	mat.metallic = 0.15
+	mat.albedo_color = Color(0.32, 0.70, 0.92)
+	mat.roughness = 0.04
+	mat.metallic = 0.25
+	mat.emission_enabled = true
+	mat.emission = Color(0.22, 0.48, 0.68)
+	mat.emission_energy_multiplier = 0.25
 	ice.material_override = mat
-	ice.position = Vector3(0.0, 0.03, 0.0)
+	ice.position = Vector3(0.0, 0.05, 0.0)
 	host.add_child(ice)
-
-
-static func _tree_field(host: Node3D) -> void:
-	var spots := [
-		Vector3(-12.2, 0.0, -8.4), Vector3(-12.0, 0.0, 8.2), Vector3(12.2, 0.0, -8.0), Vector3(12.0, 0.0, 8.4),
-		Vector3(-11.4, 0.0, 0.0), Vector3(11.4, 0.0, 0.4), Vector3(-4.8, 0.0, -12.2), Vector3(4.8, 0.0, 12.2),
-	]
-	var mesh := CylinderMesh.new()
-	mesh.top_radius = 0.18
-	mesh.bottom_radius = 0.28
-	mesh.height = 2.2
-	var multi := MultiMeshInstance3D.new()
-	multi.name = "ParkTrees"
-	var mm := MultiMesh.new()
-	mm.transform_format = MultiMesh.TRANSFORM_3D
-	mm.mesh = mesh
-	mm.instance_count = spots.size()
-	for i in spots.size():
-		var spot: Vector3 = spots[i]
-		mm.set_instance_transform(i, Transform3D(Basis.IDENTITY, spot + Vector3(0.0, 1.1, 0.0)))
-		_tree_collision(host, spot)
-		_canopy(host, spot)
-	multi.multimesh = mm
-	var bark := StandardMaterial3D.new()
-	bark.albedo_color = Color(0.42, 0.28, 0.16)
-	multi.material_override = bark
-	host.add_child(multi)
-
-
-static func _tree_collision(host: Node3D, pos: Vector3) -> void:
-	var body := StaticBody3D.new()
-	body.position = pos
-	host.add_child(body)
-	ArenaBuilder._collision_box(body, Vector3(0.0, 1.1, 0.0), Vector3(0.55, 2.2, 0.55))
-
-
-static func _canopy(host: Node3D, pos: Vector3) -> void:
-	var crown := MeshInstance3D.new()
-	var mesh := SphereMesh.new()
-	mesh.radius = 1.15
-	mesh.height = 2.0
-	crown.mesh = mesh
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color(0.78, 0.88, 0.92)
-	crown.material_override = mat
-	crown.position = pos + Vector3(0.0, 2.5, 0.0)
-	host.add_child(crown)
-
-
-static func _bench(host: Node3D, pos: Vector3, yaw: float) -> void:
-	var body := StaticBody3D.new()
-	body.position = pos
-	body.rotation_degrees.y = yaw
-	host.add_child(body)
-	ArenaBuilder._mesh_box(body, Vector3(0.0, 0.42, 0.0), Vector3(1.8, 0.16, 0.55), "wood", Color(0.62, 0.42, 0.26), 0.2, 1.0)
-	ArenaBuilder._collision_box(body, Vector3(0.0, 0.4, 0.0), Vector3(1.8, 0.8, 0.55))
-
-
-static func _kiosk(host: Node3D, pos: Vector3) -> void:
-	ArenaBuilder._building(host, pos + Vector3(0.0, 1.2, 0.0), Vector3(3.2, 2.4, 2.6), "wood", Color(0.70, 0.28, 0.24))
-
-
-static func _snowman(host: Node3D, pos: Vector3) -> void:
-	var body := StaticBody3D.new()
-	body.name = "Snowman"
-	body.position = pos
-	host.add_child(body)
-	for part in [[0.42, 0.42], [1.05, 0.32], [1.52, 0.22]]:
-		var ball := MeshInstance3D.new()
-		var mesh := SphereMesh.new()
-		mesh.radius = float(part[1])
-		mesh.height = float(part[1]) * 2.0
-		ball.mesh = mesh
-		var mat := StandardMaterial3D.new()
-		mat.albedo_color = Color(0.95, 0.97, 1.0)
-		ball.material_override = mat
-		ball.position = Vector3(0.0, float(part[0]), 0.0)
-		body.add_child(ball)
-	ArenaBuilder._collision_box(body, Vector3(0.0, 0.7, 0.0), Vector3(0.9, 1.4, 0.9))
+	ArenaBuilder._mesh_box(host, Vector3(0.0, 0.1, 0.0), Vector3(0.14, 0.02, 8.6), "metal", Color(0.86, 0.16, 0.18), 0.0, 1.0)
+	ArenaBuilder._mesh_box(host, Vector3(0.0, 0.1, 0.0), Vector3(12.4, 0.02, 0.1), "metal", Color(0.92, 0.94, 0.96), 0.0, 1.0)
+	var board := Color(0.16, 0.40, 0.62)
+	for z in [-4.8, 4.8]:
+		ArenaBuilder._solid_box(host, Vector3(-3.5, 0.55, z), Vector3(5.6, 1.1, 0.2), "wood", board, 0.05, 1.0)
+		ArenaBuilder._solid_box(host, Vector3(3.5, 0.55, z), Vector3(5.6, 1.1, 0.2), "wood", board, 0.05, 1.0)
+		ArenaBuilder._mesh_box(host, Vector3(-3.5, 1.14, z), Vector3(5.6, 0.08, 0.22), "metal", Color(0.92, 0.93, 0.95), 0.0, 1.0)
+		ArenaBuilder._mesh_box(host, Vector3(3.5, 1.14, z), Vector3(5.6, 0.08, 0.22), "metal", Color(0.92, 0.93, 0.95), 0.0, 1.0)
+	ArenaBuilder._solid_box(host, Vector3(-6.8, 0.55, -2.7), Vector3(0.2, 1.1, 3.6), "wood", board, 0.05, 1.0)
+	ArenaBuilder._solid_box(host, Vector3(-6.8, 0.55, 2.7), Vector3(0.2, 1.1, 3.6), "wood", board, 0.05, 1.0)
+	ArenaBuilder._solid_box(host, Vector3(6.8, 0.55, -2.7), Vector3(0.2, 1.1, 3.6), "wood", board, 0.05, 1.0)
+	ArenaBuilder._solid_box(host, Vector3(6.8, 0.55, 2.7), Vector3(0.2, 1.1, 3.6), "wood", board, 0.05, 1.0)

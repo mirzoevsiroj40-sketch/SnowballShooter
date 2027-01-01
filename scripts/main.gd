@@ -1427,7 +1427,7 @@ func _run_shot(shot: String) -> void:
 			return_to_menu()
 			if hud != null and hud.has_method("show_match_setup"):
 				hud.call("show_match_setup")
-		"yard_spawn", "village_spawn", "port_spawn", "park_spawn", "base_spawn", "yard_match", "village_match", "port_match", "park_match", "base_match":
+		"yard_spawn", "village_spawn", "port_spawn", "park_spawn", "base_spawn", "yard_match", "village_match", "port_match", "park_match", "base_match", "yard_angle", "village_angle", "port_angle", "park_angle", "base_angle":
 			var map_id := shot.get_slice("_", 0)
 			if match_state != null:
 				match_state.map_id = map_id
@@ -1436,6 +1436,28 @@ func _run_shot(shot: String) -> void:
 			shot_lock = true
 			if shot.ends_with("_match"):
 				await get_tree().create_timer(4.0).timeout
+			elif shot.ends_with("_angle"):
+				if hud != null:
+					hud.visible = false
+				var beauty := Camera3D.new()
+				beauty.fov = 48.0
+				add_child(beauty)
+				if map_id == "port":
+					beauty.global_position = Vector3(0.5, 11.0, 15.4)
+					beauty.look_at(Vector3(-0.5, 1.0, -2.0), Vector3.UP)
+				elif map_id == "base":
+					beauty.global_position = Vector3(-8.0, 8.5, 14.5)
+					beauty.look_at(Vector3(2.0, 1.0, -1.0), Vector3.UP)
+				elif map_id == "park":
+					beauty.global_position = Vector3(12.0, 8.0, 13.0)
+					beauty.look_at(Vector3(0.0, 0.6, 0.0), Vector3.UP)
+				elif map_id == "village":
+					beauty.global_position = Vector3(12.5, 8.2, 13.5)
+					beauty.look_at(Vector3(-0.5, 1.0, 0.0), Vector3.UP)
+				else:
+					beauty.global_position = Vector3(11.5, 7.4, 12.5)
+					beauty.look_at(Vector3(0.0, 1.1, 0.0), Vector3.UP)
+				beauty.current = true
 		"game", "waves":
 			start_waves()
 		"map", "overview":
