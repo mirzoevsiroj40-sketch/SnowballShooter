@@ -61,10 +61,9 @@ static func _water(host: Node3D) -> void:
 	var mesh := BoxMesh.new()
 	mesh.size = Vector3(8.0, 0.2, 36.0)
 	water.mesh = mesh
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color(0.12, 0.36, 0.55)
-	mat.roughness = 0.12
-	mat.metallic = 0.15
+	var shader := load("res://assets/fx/water.gdshader") as Shader
+	var mat := ShaderMaterial.new()
+	mat.shader = shader
 	water.material_override = mat
 	water.position = Vector3(16.4, -0.18, 0.0)
 	host.add_child(water)

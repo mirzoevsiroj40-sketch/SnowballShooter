@@ -14,6 +14,7 @@ var previous_position := Vector3.ZERO
 var start_position := Vector3.ZERO
 var release_hand_position := Vector3.ZERO
 var release_elapsed := 0.0
+var trail_timer := 0.0
 static var _ball_material: StandardMaterial3D
 static var _shard_material: StandardMaterial3D
 
@@ -80,8 +81,30 @@ func _physics_process(delta: float) -> void:
 
 	global_position = next_position
 	previous_position = next_position
+	trail_timer -= delta
+	if trail_timer <= 0.0:
+		trail_timer = 0.05
+		_spawn_trail()
 	if life <= 0.0:
 		queue_free()
+
+
+func _spawn_trail() -> void:
+	var scene := get_tree().current_scene
+	if scene == null:
+		return
+	var puff := MeshInstance3D.new()
+	var mesh := SphereMesh.new()
+	mesh.radius = 0.07
+	mesh.height = 0.14
+	puff.mesh = mesh
+	puff.material_override = _shared_shard_material()
+	puff.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	scene.add_child(puff)
+	puff.global_position = global_position
+	var tween := puff.create_tween()
+	tween.tween_property(puff, "scale", Vector3.ZERO, 0.18)
+	tween.tween_callback(puff.queue_free)
 
 
 func _sweep_hit(from: Vector3, to: Vector3) -> Node3D:
@@ -177,6 +200,16 @@ func _on_body_entered(body: Node3D) -> void:
 			body.take_strong_hit(global_position)
 	else:
 		CombatFx.spawn_impact_puff(get_tree().current_scene, global_position)
+		var normal := Vector3.UP
+		var space := get_world_3d().direct_space_state
+		var ray := PhysicsRayQueryParameters3D.create(previous_position, global_position + velocity.normalized() * 0.4)
+		ray.collision_mask = 1
+		var hit := space.intersect_ray(ray)
+		if not hit.is_empty():
+			normal = hit.get("normal", Vector3.UP)
+			CombatFx.spawn_wall_decal(get_tree().current_scene, hit.get("position", global_position), normal)
+		else:
+			CombatFx.spawn_wall_decal(get_tree().current_scene, global_position, normal)
 
 	_shatter()
 

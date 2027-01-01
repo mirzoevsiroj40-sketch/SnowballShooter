@@ -107,6 +107,9 @@ var throw_aim_world_dir := Vector3.FORWARD
 var throw_aim_base_yaw := 0.0
 var throw_aim_root_target := 0.0
 var throw_aim_applied_frame := -1
+var hit_flash_left := 0.0
+var end_pose := ""
+var ko_lean := 0.0
 var held_snowball: MeshInstance3D
 var team_marker: MeshInstance3D
 var held_snowball_visible := true
@@ -782,6 +785,31 @@ func _physics_process(delta: float) -> void:
 	_apply_throw_aim_modifier()
 	_update_held_snowball()
 	_update_invuln_blink(delta)
+	_tick_hit_flash(delta)
+	_apply_end_pose()
+
+
+func _tick_hit_flash(delta: float) -> void:
+	if hit_flash_left <= 0.0:
+		return
+	hit_flash_left = maxf(0.0, hit_flash_left - delta)
+	if hit_flash_left <= 0.0 and not ko_locked:
+		_refresh_rigged_material_tint(Color.WHITE)
+		if team_look_id >= 0:
+			apply_team_look(team_look_id)
+
+
+func _apply_end_pose() -> void:
+	if end_pose.is_empty() or rigged_target_skeleton == null:
+		return
+	var spine := rigged_target_skeleton.find_bone("mixamorig6_Spine")
+	if spine < 0:
+		return
+	var pose := rigged_target_skeleton.get_bone_pose_rotation(spine)
+	if end_pose == "victory":
+		rigged_target_skeleton.set_bone_pose_rotation(spine, pose * Quaternion(Vector3.RIGHT, -0.18))
+	elif end_pose == "defeat":
+		rigged_target_skeleton.set_bone_pose_rotation(spine, pose * Quaternion(Vector3.RIGHT, 0.28))
 
 func _apply_climb_hips_scale() -> void:
 	if rigged_target_skeleton == null:
@@ -1118,7 +1146,7 @@ func _transition_blend_time(from_state: String, to_state: String) -> float:
 		return CROUCH_BLEND_TIME
 	if from_state in ["jump", "fall", "land", "clip_jump", "clip_jump_1", "clip_running_jump"] or to_state in ["jump", "fall", "land"]:
 		return 0.16
-	return 0.18
+	return 0.26
 
 func _build_runtime_pose_states() -> void:
 	if rigged_animation_player == null or rigged_target_skeleton == null or rigged_animation_tree == null:
@@ -1340,12 +1368,32 @@ func play_throw() -> void:
 	throw_tween.tween_property(right_arm, "rotation:x", 0.0, 0.2)
 
 
+func flash_hit() -> void:
+	hit_flash_left = 0.28
+	_refresh_rigged_material_tint(Color(1.6, 1.35, 1.2))
+
+
+func play_victory() -> void:
+	end_pose = "victory"
+	ko_locked = false
+	rigged_action_lock = 4.0
+	if rigged_states.has("idle"):
+		_set_rigged_state("idle")
+
+
 func play_hit() -> void:
+	flash_hit()
 	play_ko()
+
+
+func note_hit_direction(from_world: Vector3) -> void:
+	var local := global_transform.basis.inverse() * (from_world - global_position)
+	ko_lean = clampf(local.x * 0.35, -0.45, 0.45)
 
 
 func play_ko() -> void:
 	ko_locked = true
+	rotation.z = ko_lean
 	held_snowball_visible = false
 	if rigged_model == null:
 		return
@@ -1372,9 +1420,14 @@ func clear_ko() -> void:
 
 
 func play_defeat() -> void:
+	end_pose = "defeat"
 	if rigged_model != null and rigged_states.has("defeat"):
 		rigged_action_lock = 2.0
 		_set_rigged_state("defeat")
+		return
+	rigged_action_lock = 4.0
+	if rigged_states.has("idle"):
+		_set_rigged_state("idle")
 
 
 

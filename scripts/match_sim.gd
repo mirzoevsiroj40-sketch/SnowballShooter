@@ -5,6 +5,7 @@ const NetProtocol = preload("res://scripts/net_protocol.gd")
 const NetConfig = preload("res://scripts/net_config.gd")
 const Phase3Balance = preload("res://scripts/phase3_balance.gd")
 const Phase3Rules = preload("res://scripts/phase3_rules.gd")
+const BotDifficulty = preload("res://scripts/bot_difficulty.gd")
 const MapCatalog = preload("res://scripts/map_catalog.gd")
 
 const SPEED := 6.0
@@ -342,21 +343,50 @@ func _drive_bot(fighter: Dictionary) -> void:
 	var dx := float(target.x) - float(fighter.x)
 	var dz := float(target.z) - float(fighter.z)
 	var offset := Vector2(dx, dz)
-	if offset.length() > 6.0:
-		fighter.input_move = offset.normalized()
+	var profile := BotDifficulty.profile(difficulty)
+	if difficulty == "easy" and offset.length() > 9.0:
+		fighter.input_move = Vector2(sin(float(fighter.id)), cos(float(fighter.id) * 0.7)).normalized() * 0.45
+		fighter.input_run = false
+	elif offset.length() > 6.0:
+		var flank := float(profile.flank)
+		var move := offset.normalized()
+		if flank > 0.4:
+			move = (move + Vector2(-move.y, move.x) * flank).normalized()
+		fighter.input_move = move
 		fighter.input_run = true
 	else:
-		fighter.input_move = Vector2(-offset.y, offset.x).normalized() * 0.4
+		var strafe := float(profile.strafe)
+		fighter.input_move = Vector2(-offset.y, offset.x).normalized() * (0.25 + 0.35 * strafe)
+		if float(profile.cover) > 0.4:
+			fighter.input_move = _cover_move(fighter, fighter.input_move)
 		fighter.input_run = false
 	fighter.input_yaw = atan2(dx, dz)
-	fighter.aim = Vector3(float(target.x), 1.2, float(target.z))
+	var lead := float(profile.lead)
+	fighter.aim = Vector3(float(target.x) + float(target.get("vx", 0.0)) * lead, 1.2, float(target.z) + float(target.get("vz", 0.0)) * lead)
+	var miss := float(profile.aim_error)
+	fighter.aim += Vector3(randf_range(-miss, miss) * 0.15, 0.0, randf_range(-miss, miss) * 0.15)
 	var reach := 12.0
 	if difficulty == "easy":
 		reach = 8.0
 	elif difficulty == "hard" or difficulty == "expert":
 		reach = 14.0
-	if offset.length() < reach and float(fighter.cooldown) <= 0.0:
+	var seen_for := float(fighter.get("seen_for", 0.0)) + 0.033
+	fighter.seen_for = seen_for
+	if offset.length() < reach and float(fighter.cooldown) <= 0.0 and seen_for >= float(profile.reaction):
 		fighter.want_throw = true
+
+
+func _cover_move(fighter: Dictionary, fallback: Vector2) -> Vector2:
+	var best := fallback
+	var best_dist := INF
+	for cover_rect in MapCatalog.covers(map_id):
+		var rect: Rect2 = cover_rect
+		var center := rect.get_center()
+		var delta := center - Vector2(float(fighter.x), float(fighter.z))
+		if delta.length() < best_dist and delta.length() > 0.8:
+			best_dist = delta.length()
+			best = delta.normalized()
+	return best
 
 
 func _spawn_ball(fighter: Dictionary) -> void:

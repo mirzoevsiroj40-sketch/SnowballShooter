@@ -11,7 +11,85 @@ static func spawn_hit_burst(host: Node, world_position: Vector3) -> void:
 
 
 static func spawn_impact_puff(host: Node, world_position: Vector3) -> void:
-	_spawn_burst(host, world_position, 12, 0.28, 1.4, 2.8, 0.38)
+	_spawn_burst(host, world_position, 16, 0.34, 1.6, 3.2, 0.46)
+
+
+static func spawn_wall_decal(host: Node, world_position: Vector3, normal: Vector3) -> void:
+	if host == null or not host.is_inside_tree():
+		return
+	var existing := host.get_tree().get_nodes_in_group("snow_decal")
+	if existing.size() >= 18:
+		var oldest: Node = existing[0]
+		if is_instance_valid(oldest):
+			oldest.queue_free()
+	var decal := MeshInstance3D.new()
+	decal.name = "SnowDecal"
+	decal.add_to_group("snow_decal")
+	var mesh := SphereMesh.new()
+	mesh.radius = 0.22
+	mesh.height = 0.06
+	decal.mesh = mesh
+	var material := StandardMaterial3D.new()
+	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	material.albedo_color = Color(0.95, 0.98, 1.0, 0.82)
+	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	decal.material_override = material
+	decal.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	host.add_child(decal)
+	var facing := normal.normalized() if normal.length() > 0.05 else Vector3.UP
+	decal.global_position = world_position + facing * 0.03
+	if absf(facing.dot(Vector3.UP)) < 0.92:
+		decal.look_at(decal.global_position + facing, Vector3.UP)
+	var tween := decal.create_tween()
+	tween.tween_interval(1.1)
+	tween.tween_property(material, "albedo_color:a", 0.0, 1.3)
+	tween.tween_callback(decal.queue_free)
+
+
+static func spawn_footprint(host: Node, world_position: Vector3) -> void:
+	if host == null or not host.is_inside_tree():
+		return
+	var prints := host.get_tree().get_nodes_in_group("snow_print")
+	if prints.size() >= 24:
+		var oldest: Node = prints[0]
+		if is_instance_valid(oldest):
+			oldest.queue_free()
+	var mark := MeshInstance3D.new()
+	mark.add_to_group("snow_print")
+	var mesh := SphereMesh.new()
+	mesh.radius = 0.11
+	mesh.height = 0.03
+	mark.mesh = mesh
+	var material := StandardMaterial3D.new()
+	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	material.albedo_color = Color(0.78, 0.86, 0.92, 0.55)
+	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mark.material_override = material
+	mark.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	host.add_child(mark)
+	mark.global_position = Vector3(world_position.x, 0.03, world_position.z)
+	var tween := mark.create_tween()
+	tween.tween_interval(0.7)
+	tween.tween_property(material, "albedo_color:a", 0.0, 0.8)
+	tween.tween_callback(mark.queue_free)
+
+
+static func spawn_ko_label(host: Node, world_position: Vector3) -> void:
+	if host == null or not host.is_inside_tree():
+		return
+	var label := Label3D.new()
+	label.text = "KO"
+	label.font_size = 64
+	label.modulate = Color(1.0, 0.92, 0.35)
+	label.outline_size = 10
+	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	label.no_depth_test = true
+	host.add_child(label)
+	label.global_position = world_position + Vector3.UP * 2.15
+	var tween := label.create_tween()
+	tween.tween_property(label, "global_position", label.global_position + Vector3.UP * 0.45, 0.7)
+	tween.parallel().tween_property(label, "modulate:a", 0.0, 0.7)
+	tween.tween_callback(label.queue_free)
 
 
 static func shared_burst_mesh() -> SphereMesh:

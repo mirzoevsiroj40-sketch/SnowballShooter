@@ -12,6 +12,8 @@ const MatchStateScript = preload("res://scripts/match_state.gd")
 const GameSettingsScript = preload("res://scripts/game_settings.gd")
 const BotDifficulty = preload("res://scripts/bot_difficulty.gd")
 const MapCatalog = preload("res://scripts/map_catalog.gd")
+const Phase3Rules = preload("res://scripts/phase3_rules.gd")
+const Phase3Balance = preload("res://scripts/phase3_balance.gd")
 const SnowballScript = preload("res://scripts/snowball.gd")
 const CharacterScene = preload("res://assets/characters/mixamo_character_work.glb")
 const BreathingIdleScene = preload("res://assets/characters/animations/Breathing Idle.fbx")
@@ -136,10 +138,12 @@ func _create_environment() -> void:
 	env.background_color = SKY_COLOR
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color = Color(0.78, 0.88, 0.98)
-	env.ambient_light_energy = 0.72
+	env.ambient_light_energy = 0.78
 	env.adjustment_enabled = true
-	env.adjustment_saturation = 1.18
-	env.adjustment_contrast = 1.04
+	env.adjustment_saturation = 1.22
+	env.adjustment_contrast = 1.08
+	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	env.tonemap_exposure = 1.02
 	env.fog_enabled = true
 	env.fog_mode = Environment.FOG_MODE_DEPTH
 	env.fog_light_color = Color(0.70, 0.84, 0.95)
@@ -148,24 +152,25 @@ func _create_environment() -> void:
 	env.fog_depth_curve = 0.85
 	env.fog_sky_affect = 0.35
 	world.environment = env
+	world.name = "WorldEnvironment"
 	add_child(world)
 
 	var sun := DirectionalLight3D.new()
 	sun.rotation_degrees = Vector3(-52, -28, 0)
-	sun.light_energy = 1.12
-	sun.light_color = Color(1.0, 0.98, 0.92)
+	sun.light_energy = 1.18
+	sun.light_color = Color(1.0, 0.96, 0.88)
 	sun.shadow_enabled = true
-	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
-	sun.directional_shadow_max_distance = 28.0
-	sun.shadow_blur = 0.05
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+	sun.directional_shadow_max_distance = 32.0
+	sun.shadow_blur = 1.4
 	sun.shadow_bias = 0.03
 	sun.shadow_normal_bias = 0.8
 	add_child(sun)
 	sun_light = sun
 
 	_create_sky_dome()
-	if not OS.has_feature("web"):
-		_create_snowfall()
+	_create_snowfall()
+	_create_snow_sparkle()
 	_create_menu_camera()
 
 
@@ -189,7 +194,7 @@ func _create_sky_dome() -> void:
 func _create_snowfall() -> void:
 	snowfall = CPUParticles3D.new()
 	snowfall.name = "Snowfall"
-	snowfall.amount = 180
+	snowfall.amount = 72 if OS.has_feature("web") else 180
 	snowfall.lifetime = 3.6
 	snowfall.preprocess = 2.4
 	snowfall.local_coords = false
@@ -213,12 +218,36 @@ func _create_snowfall() -> void:
 	snowfall.mesh = mesh
 	add_child(snowfall)
 	snowfall.emitting = true
-	if OS.has_feature("web"):
-		# WebGL can draw a snow particle as a stretched jacket glyph in TDM.
-		snowfall.visible = false
-		snowfall.emitting = false
-	else:
-		snowfall.emitting = true
+	snowfall.visible = true
+
+
+func _create_snow_sparkle() -> void:
+	var sparkle := CPUParticles3D.new()
+	sparkle.name = "SnowSparkle"
+	sparkle.amount = 28 if OS.has_feature("web") else 48
+	sparkle.lifetime = 1.6
+	sparkle.preprocess = 0.8
+	sparkle.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	sparkle.emission_box_extents = Vector3(8.0, 0.4, 8.0)
+	sparkle.direction = Vector3(0.0, 1.0, 0.0)
+	sparkle.spread = 40.0
+	sparkle.initial_velocity_min = 0.05
+	sparkle.initial_velocity_max = 0.2
+	sparkle.gravity = Vector3.ZERO
+	sparkle.scale_amount_min = 0.2
+	sparkle.scale_amount_max = 0.45
+	var mesh := SphereMesh.new()
+	mesh.radius = 0.02
+	mesh.height = 0.04
+	var material := StandardMaterial3D.new()
+	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	material.albedo_color = Color(1.0, 1.0, 1.0, 0.85)
+	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mesh.material = material
+	sparkle.mesh = mesh
+	sparkle.position = Vector3(0.0, 0.2, 0.0)
+	add_child(sparkle)
+	sparkle.emitting = true
 
 
 func _create_menu_camera() -> void:
@@ -274,9 +303,53 @@ func load_map(map_id: String) -> void:
 	arena_root.name = "ArenaRoot"
 	add_child(arena_root)
 	ArenaBuilder.build(arena_root, current_map_id)
+	_apply_map_grade(current_map_id)
 	_bake_navigation()
 	if match_state != null:
 		match_state.map_id = current_map_id
+
+
+func _apply_map_grade(map_id: String) -> void:
+	var world := get_node_or_null("WorldEnvironment") as WorldEnvironment
+	if world == null or world.environment == null:
+		return
+	var env := world.environment
+	match map_id:
+		"village":
+			env.fog_light_color = Color(0.78, 0.84, 0.90)
+			env.ambient_light_color = Color(0.82, 0.86, 0.92)
+			env.adjustment_saturation = 1.16
+		"port":
+			env.fog_light_color = Color(0.62, 0.74, 0.82)
+			env.ambient_light_color = Color(0.70, 0.80, 0.88)
+			env.adjustment_saturation = 1.12
+		"park":
+			env.fog_light_color = Color(0.74, 0.88, 0.96)
+			env.ambient_light_color = Color(0.80, 0.90, 0.98)
+			env.adjustment_saturation = 1.24
+		"base":
+			env.fog_light_color = Color(0.70, 0.76, 0.72)
+			env.ambient_light_color = Color(0.74, 0.80, 0.76)
+			env.adjustment_saturation = 1.10
+		_:
+			env.fog_light_color = Color(0.70, 0.84, 0.95)
+			env.ambient_light_color = Color(0.78, 0.88, 0.98)
+			env.adjustment_saturation = 1.22
+
+
+func _play_end_poses(blue_won: bool) -> void:
+	for node in get_tree().get_nodes_in_group("combatant"):
+		if not (node is Node):
+			continue
+		var visual := (node as Node).get_node_or_null("CharacterVisual")
+		if visual == null:
+			continue
+		var team := int(node.call("get_team_id")) if node.has_method("get_team_id") else 0
+		var won := (team == MatchRules.TEAM_BLUE and blue_won) or (team == MatchRules.TEAM_RED and not blue_won)
+		if won and visual.has_method("play_victory"):
+			visual.call("play_victory")
+		elif visual.has_method("play_defeat"):
+			visual.call("play_defeat")
 
 
 func _bake_navigation() -> void:
@@ -569,8 +642,13 @@ func _ensure_remote(fighter: Dictionary) -> void:
 		visual.name = "Visual"
 		remote.add_child(visual)
 		online_remotes[fighter_id] = remote
-	remote.global_position = Vector3(float(fighter.x), 0.0, float(fighter.z))
-	remote.rotation.y = float(fighter.yaw)
+	var next_pos := Vector3(float(fighter.x), 0.0, float(fighter.z))
+	var previous_pos: Vector3 = remote.get_meta("prev_pos", next_pos)
+	var remote_speed := previous_pos.distance_to(next_pos) / 0.05
+	remote.set_meta("prev_pos", next_pos)
+	remote.global_position = next_pos
+	remote.rotation.y = lerp_angle(remote.rotation.y, float(fighter.yaw), 0.45)
+	remote.set_meta("remote_speed", remote_speed)
 	_update_nameplate(remote, fighter)
 	var remote_visual := remote.get_node_or_null("Visual")
 	if remote_visual == null:
@@ -579,8 +657,13 @@ func _ensure_remote(fighter: Dictionary) -> void:
 		remote_visual.call("apply_team_look", int(fighter.get("team", MatchRules.TEAM_BLUE)))
 	var anim := int(fighter.anim)
 	if remote_visual != null and remote_visual.has_method("set_player_locomotion"):
-		var running := anim == 1
-		remote_visual.call("set_player_locomotion", "Running" if running else "Idle", 1.0 if running else 0.0, 0.05, 4.0 if running else 0.0)
+		var measured_speed := float(remote.get_meta("remote_speed", 0.0))
+		var clip := "Idle"
+		if measured_speed > 4.6 or anim == 1:
+			clip = "Run"
+		elif measured_speed > 0.2:
+			clip = "Walking"
+		remote_visual.call("set_player_locomotion", clip, clampf(measured_speed / 8.0, 0.0, 1.0), 0.05, measured_speed)
 	var previous_anim := int(remote.get_meta("anim", -1))
 	remote.set_meta("anim", anim)
 	if anim == 2 and previous_anim != 2 and remote_visual != null and remote_visual.has_method("play_throw"):
@@ -899,6 +982,7 @@ func _finish_rounds_match() -> void:
 		hud.phase3_ui.move_child(hud.phase3_ui.score_panel, -1)
 		if hud.has_method("set_match_hud_visible"):
 			hud.set_match_hud_visible(false)
+	_play_end_poses(blue_rounds >= red_rounds)
 
 
 func _update_spectate() -> void:
@@ -1011,7 +1095,29 @@ func _revive_round_fighters() -> void:
 
 
 func _bot_buys() -> void:
-	pass
+	var difficulty := BotDifficulty.NORMAL
+	if match_state != null:
+		difficulty = BotDifficulty.normalize(String(match_state.difficulty))
+	for node in get_tree().get_nodes_in_group("combatant"):
+		if node == player or not (node is Node):
+			continue
+		if not node.has_method("get_team_id"):
+			continue
+		var money := 800
+		if node.get("bot_money") != null:
+			money = int(node.get("bot_money"))
+		var owned := {}
+		var plan := Phase3Rules.bot_buy_plan(money, difficulty, owned)
+		for item_id in plan:
+			var spec := Phase3Balance.item(String(item_id))
+			if spec.is_empty() or money < int(spec.price):
+				continue
+			money -= int(spec.price)
+			if String(item_id) == "vest":
+				node.set("armor_hits", 1)
+			elif String(item_id) == "boots":
+				node.set("gear_speed", 1.1)
+		node.set("bot_money", money)
 
 
 func buy_offline(item_id: String) -> void:
@@ -1127,6 +1233,7 @@ func _stage_phase3_shot(shot: String) -> void:
 			ui.score_panel.z_index = 4
 			if hud.has_method("set_match_hud_visible"):
 				hud.set_match_hud_visible(false)
+			_play_end_poses(true)
 		"kick_confirm":
 			ui.score_panel.visible = true
 			ui.chat_log.visible = false
@@ -1281,6 +1388,10 @@ func register_knockout(victim: Node, killer: Node) -> void:
 	if killer != null and killer.has_method("get_team_id"):
 		killer_team = int(killer.call("get_team_id"))
 	var victim_team := int(victim.call("get_team_id")) if victim.has_method("get_team_id") else -1
+	CombatFx.spawn_ko_label(self, (victim as Node3D).global_position if victim is Node3D else Vector3.ZERO)
+	var victim_visual := victim.get_node_or_null("CharacterVisual") if victim is Node else null
+	if victim_visual != null and victim_visual.has_method("flash_hit"):
+		victim_visual.call("flash_hit")
 	if match_state != null:
 		match_state.record_knockout(killer_team, victim_team, killer == player)
 		blue_score = int(match_state.blue_score)
@@ -1339,6 +1450,7 @@ func _finish_tdm(result: String) -> void:
 		title = "ПОБЕДА КРАСНЫХ"
 	if hud:
 		hud.show_end_screen(title, "Ваши нокауты: %d" % player_kills)
+	_play_end_poses(result != "red")
 
 
 func debug_end_timer() -> void:
@@ -1510,6 +1622,29 @@ func _run_shot(shot: String) -> void:
 			start_tdm()
 			await get_tree().create_timer(0.4).timeout
 			_stage_reticle()
+		"phase5_throw":
+			start_tdm()
+			await get_tree().create_timer(0.45).timeout
+			if is_instance_valid(player) and player.has_method("throw_snowball"):
+				player.call("throw_snowball")
+		"phase5_ko":
+			start_tdm()
+			await get_tree().create_timer(0.4).timeout
+			for node in get_tree().get_nodes_in_group("combatant"):
+				if node != player and node.has_method("take_hit"):
+					node.call("take_hit", player.global_position if is_instance_valid(player) else Vector3.ZERO, player)
+					break
+		"phase5_cover":
+			if match_state != null:
+				match_state.map_id = "yard"
+				match_state.team_size = 3
+			start_tdm()
+			if match_state != null:
+				match_state.difficulty = "expert"
+			for node in get_tree().get_nodes_in_group("combatant"):
+				if node.has_method("_apply_difficulty"):
+					node.call("_apply_difficulty")
+			await get_tree().create_timer(3.2).timeout
 		"hit":
 			start_tdm()
 			await get_tree().create_timer(0.35).timeout

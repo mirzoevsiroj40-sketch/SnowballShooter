@@ -1,14 +1,15 @@
 extends CharacterBody3D
 
 const SnowballScript = preload("res://scripts/snowball.gd")
+const CombatFx = preload("res://scripts/combat_fx.gd")
 const CharacterVisualScript = preload("res://scripts/character_visual.gd")
 const MatchRules = preload("res://scripts/match_rules.gd")
 const FighterCommand = preload("res://scripts/fighter_command.gd")
 
 const SPEED := 6.0
 const THROW_COOLDOWN := MatchRules.THROW_COOLDOWN
-const ACCELERATION := 14.0
-const DECELERATION := 18.0
+const ACCELERATION := 18.0
+const DECELERATION := 22.0
 const MOUSE_SENSITIVITY := 0.0025
 const TOUCH_SENSITIVITY := 0.0015
 const SNOWBALL_SPEED := 26.0
@@ -139,7 +140,7 @@ func _build_character() -> void:
 	var spring := SpringArm3D.new()
 	spring.name = "CameraCollisionArm"
 	spring.spring_length = CAMERA_DISTANCE
-	spring.margin = 0.18
+	spring.margin = 0.28
 	spring.collision_mask = 1
 	var camera_collision_shape := SphereShape3D.new()
 	camera_collision_shape.radius = CAMERA_COLLISION_RADIUS
@@ -169,7 +170,25 @@ func _process(delta: float) -> void:
 	camera_yaw_pivot.rotation.y = lerp_angle(camera_yaw_pivot.rotation.y, target_camera_yaw, rotation_weight)
 	camera_pivot.rotation.x = lerp_angle(camera_pivot.rotation.x, target_camera_pitch, rotation_weight)
 	_tick_camera_shake(delta)
+	_pull_camera_out_of_walls()
 	_fade_camera_blockers()
+
+
+func _pull_camera_out_of_walls() -> void:
+	if camera == null:
+		return
+	var space := get_world_3d().direct_space_state
+	var from := global_position + Vector3.UP * 1.35
+	var to := camera.global_position
+	var query := PhysicsRayQueryParameters3D.create(from, to)
+	query.exclude = [get_rid()]
+	query.collision_mask = 1
+	var hit := space.intersect_ray(query)
+	if hit.is_empty():
+		return
+	var point: Vector3 = hit.get("position", to)
+	var normal: Vector3 = hit.get("normal", Vector3.UP)
+	camera.global_position = point + normal * 0.22
 
 
 func _physics_process(delta: float) -> void:
@@ -239,7 +258,7 @@ func _physics_process(delta: float) -> void:
 	if scene != null and scene.get("current_map_id") != null:
 		var MapCatalog = load("res://scripts/map_catalog.gd")
 		if MapCatalog.on_ice(String(scene.get("current_map_id")), global_position):
-			rate *= 0.38
+			rate *= 0.22 if direction.length() <= 0.05 else 0.42
 	horizontal_velocity = horizontal_velocity.move_toward(target_velocity, rate * delta)
 	velocity.x = horizontal_velocity.x
 	velocity.z = horizontal_velocity.z
@@ -268,6 +287,7 @@ func _physics_process(delta: float) -> void:
 	var locomotion_clip := _select_locomotion_clip(moving, sprinting, input_magnitude, _is_moving_up_stairs(direction))
 	var speed_ratio := clampf(actual_speed / (SPEED * SPRINT_SPEED_MULTIPLIER), 0.0, 1.0)
 	visual.call("set_player_locomotion", locomotion_clip, speed_ratio, delta, actual_speed)
+	_tick_footprints(delta, actual_speed)
 
 
 func _update_visual_facing(delta: float, actual_speed: float) -> void:
@@ -324,6 +344,19 @@ func _apply_camera_drag(relative: Vector2, sensitivity: float) -> void:
 
 
 var _faded_meshes: Array[MeshInstance3D] = []
+
+
+var footprint_timer := 0.0
+
+
+func _tick_footprints(delta: float, speed: float) -> void:
+	footprint_timer = maxf(0.0, footprint_timer - delta)
+	if speed < 2.2 or footprint_timer > 0.0 or not is_on_floor():
+		return
+	footprint_timer = 0.22
+	var scene := get_tree().current_scene
+	if scene != null:
+		CombatFx.spawn_footprint(scene, global_position)
 
 
 func _fade_camera_blockers() -> void:
@@ -445,6 +478,8 @@ func _apply_player_hit(source_position: Vector3, killer: Node = null) -> void:
 		return
 	if armor_hits > 0:
 		armor_hits -= 1
+		if is_instance_valid(visual) and visual.has_method("flash_hit"):
+			visual.call("flash_hit")
 		return
 	health = 0
 	knocked_out = true
@@ -459,6 +494,8 @@ func _apply_player_hit(source_position: Vector3, killer: Node = null) -> void:
 	if hurtbox != null:
 		hurtbox.collision_layer = 0
 	if is_instance_valid(visual):
+		if visual.has_method("note_hit_direction"):
+			visual.call("note_hit_direction", source_position)
 		visual.call("play_ko")
 		visual.call("set_held_snowball_visible", false)
 	_punch_camera_shake(0.55)

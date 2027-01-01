@@ -254,17 +254,23 @@ func _physics_process(delta: float) -> void:
 		_update_visual(delta, toward_target, distance)
 		return
 
-	if distance > approach_distance:
+	var profile := BotDifficulty.profile(difficulty_id)
+	if float(profile.wander) > 0.5 and not _has_line_of_sight():
+		desired_direction = Vector3(sin(strafe_timer * 0.7), 0.0, cos(strafe_timer * 0.55))
+	elif distance > approach_distance:
 		desired_direction = toward_target
+		if float(profile.flank) > 0.4:
+			desired_direction = (toward_target + Vector3(-toward_target.z, 0.0, toward_target.x) * strafe_sign * float(profile.flank)).normalized()
 	elif distance < retreat_distance:
 		desired_direction = -toward_target
 	else:
-		var strafe := float(BotDifficulty.profile(difficulty_id).strafe)
+		var strafe := float(profile.strafe)
 		desired_direction = toward_target.rotated(
 			Vector3.UP,
 			strafe_sign * 0.75 * strafe
 		) * (0.35 + 0.40 * strafe)
 		desired_direction = _cover_direction(desired_direction, toward_target)
+	desired_direction = _dodge_direction(desired_direction)
 
 	desired_direction = _navigate_direction(desired_direction, toward_target)
 	desired_direction = _avoid_obstacles(desired_direction, toward_target)
@@ -521,6 +527,8 @@ func take_hit(source_position: Vector3 = Vector3.ZERO, killer: Node = null) -> v
 		return
 	if armor_hits > 0:
 		armor_hits -= 1
+		if is_instance_valid(visual) and visual.has_method("flash_hit"):
+			visual.call("flash_hit")
 		return
 
 	health = 0
@@ -533,6 +541,8 @@ func take_hit(source_position: Vector3 = Vector3.ZERO, killer: Node = null) -> v
 	velocity = Vector3.ZERO
 
 	if is_instance_valid(visual):
+		if visual.has_method("note_hit_direction"):
+			visual.call("note_hit_direction", source_position)
 		visual.call("play_ko")
 		visual.call("set_held_snowball_visible", false)
 
@@ -633,7 +643,51 @@ func _cover_direction(desired_direction: Vector3, toward_target: Vector3) -> Vec
 	if cover <= 0.05 or not is_instance_valid(target):
 		return desired_direction
 	var side := Vector3(-toward_target.z, 0.0, toward_target.x) * strafe_sign
+	var cover_point := _nearest_cover_point()
+	if cover_point != Vector3.INF and global_position.distance_to(cover_point) > 1.1:
+		var to_cover := cover_point - global_position
+		to_cover.y = 0.0
+		if to_cover.length() > 0.05:
+			return to_cover.normalized()
 	return (desired_direction + side * cover).normalized()
+
+
+func _nearest_cover_point() -> Vector3:
+	var scene := get_tree().current_scene
+	if scene == null or scene.get("current_map_id") == null:
+		return Vector3.INF
+	var MapCatalog = load("res://scripts/map_catalog.gd")
+	var best := Vector3.INF
+	var best_dist := INF
+	for cover_rect in MapCatalog.covers(String(scene.get("current_map_id"))):
+		var rect: Rect2 = cover_rect
+		var point := Vector3(rect.get_center().x, 0.0, rect.get_center().y)
+		var dist := global_position.distance_to(point)
+		if dist < best_dist:
+			best_dist = dist
+			best = point
+	return best
+
+
+func _dodge_direction(desired_direction: Vector3) -> Vector3:
+	var dodge := float(BotDifficulty.profile(difficulty_id).dodge)
+	if dodge <= 0.05:
+		return desired_direction
+	for node in get_tree().current_scene.get_children():
+		if not (node is Area3D) or node.get("velocity") == null or node.get("owner_player") == self:
+			continue
+		var ball := node as Area3D
+		var offset := global_position - ball.global_position
+		offset.y = 0.0
+		if offset.length() > 4.5:
+			continue
+		var vel: Vector3 = ball.get("velocity")
+		vel.y = 0.0
+		if vel.length() < 1.0 or vel.normalized().dot(offset.normalized()) < 0.35:
+			continue
+		var side := Vector3(-vel.z, 0.0, vel.x).normalized() * strafe_sign
+		return (desired_direction + side * dodge).normalized()
+	return desired_direction
 
 
 func _refresh_target() -> void:
