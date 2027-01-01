@@ -1,0 +1,492 @@
+extends RefCounted
+
+const NetConfig = preload("res://scripts/net_config.gd")
+
+const ANIM_IDLE := 0
+const ANIM_RUN := 1
+const ANIM_THROW := 2
+const ANIM_HIT := 3
+const ANIM_FALL := 4
+
+const TYPES := {
+	"hello": 1,
+	"ping": 2,
+	"pong": 3,
+	"list": 4,
+	"rooms": 5,
+	"create": 6,
+	"join": 7,
+	"code": 8,
+	"quick": 9,
+	"ready": 10,
+	"team": 11,
+	"start": 12,
+	"input": 13,
+	"snap": 14,
+	"relay_snap": 15,
+	"lobby": 16,
+	"error": 17,
+	"reconnect": 18,
+	"reconnected": 19,
+	"kick": 20,
+	"leave": 21,
+	"hello_lan": 22,
+}
+
+const TYPE_NAMES := [
+	"",
+	"hello",
+	"ping",
+	"pong",
+	"list",
+	"rooms",
+	"create",
+	"join",
+	"code",
+	"quick",
+	"ready",
+	"team",
+	"start",
+	"input",
+	"snap",
+	"relay_snap",
+	"lobby",
+	"error",
+	"reconnect",
+	"reconnected",
+	"kick",
+	"leave",
+	"hello_lan",
+]
+
+
+static func encode(message: Dictionary) -> PackedByteArray:
+	var buf := StreamPeerBuffer.new()
+	var kind := String(message.get("t", ""))
+	buf.put_u8(1)
+	buf.put_u8(int(TYPES.get(kind, 0)))
+	match kind:
+		"hello":
+			buf.put_u16(int(message.get("id", 0)))
+			buf.put_u8(int(message.get("protocol", NetConfig.PROTOCOL)))
+		"ping", "pong":
+			buf.put_u32(int(message.get("c", 0)))
+			buf.put_u16(clampi(int(message.get("ms", 0)), 0, 65535))
+		"list", "team", "start", "leave":
+			pass
+		"create":
+			_put_str(buf, String(message.get("name", "Комната")))
+			_put_str(buf, String(message.get("nick", "Игрок")))
+			buf.put_u8(1 if String(message.get("mode", "tdm")) == "tdm" else 0)
+			buf.put_u8(1)
+			buf.put_u8(clampi(int(message.get("team_size", 4)), 1, 5))
+			var flags := 0
+			if bool(message.get("private", false)):
+				flags |= 1
+			if bool(message.get("relay", false)):
+				flags |= 2
+			if bool(message.get("bots", true)):
+				flags |= 4
+			buf.put_u8(flags)
+			buf.put_u8(_difficulty_id(String(message.get("difficulty", "normal"))))
+			_put_str(buf, String(message.get("password", "")))
+		"join":
+			buf.put_u16(int(message.get("room", 0)))
+			_put_str(buf, String(message.get("password", "")))
+			_put_str(buf, String(message.get("nick", "Игрок")))
+		"code":
+			_put_str(buf, String(message.get("code", "")))
+			_put_str(buf, String(message.get("nick", "Игрок")))
+		"quick", "hello_lan":
+			_put_str(buf, String(message.get("nick", "Игрок")))
+		"ready":
+			buf.put_u8(1 if bool(message.get("ready", true)) else 0)
+		"input":
+			buf.put_u16(int(message.get("seq", 0)))
+			buf.put_8(clampi(int(round(float(message.get("mx", 0.0)) * 100.0)), -100, 100))
+			buf.put_8(clampi(int(round(float(message.get("mz", 0.0)) * 100.0)), -100, 100))
+			var input_flags := 0
+			if bool(message.get("run", false)):
+				input_flags |= 1
+			if bool(message.get("throw", false)):
+				input_flags |= 2
+			buf.put_u8(input_flags)
+			buf.put_16(clampi(int(round(float(message.get("yaw", 0.0)) * 1000.0)), -32768, 32767))
+			buf.put_16(quantize_cm(float(message.get("ax", 0.0))))
+			buf.put_16(quantize_cm(float(message.get("ay", 1.2))))
+			buf.put_16(quantize_cm(float(message.get("az", 0.0))))
+			buf.put_u16(int(message.get("from", 0)))
+		"snap", "relay_snap":
+			_put_snapshot(buf, message)
+		"lobby":
+			_put_lobby(buf, message)
+		"rooms":
+			var rooms: Array = message.get("rooms", [])
+			buf.put_u8(mini(rooms.size(), 255))
+			for room in rooms:
+				buf.put_u16(int(room.get("id", 0)))
+				_put_str(buf, String(room.get("name", "")))
+				buf.put_u8(1 if String(room.get("map", "yard")) == "yard" else 0)
+				buf.put_u8(1 if String(room.get("mode", "tdm")) == "tdm" else 0)
+				buf.put_u8(int(room.get("players", 0)))
+				buf.put_u8(int(room.get("max", 10)))
+				buf.put_u8(1 if bool(room.get("locked", false)) else 0)
+		"error":
+			_put_str(buf, String(message.get("error", "Ошибка")))
+		"reconnect":
+			buf.put_u16(int(message.get("old", 0)))
+			buf.put_u16(int(message.get("room", 0)))
+		"reconnected":
+			buf.put_u8(1 if bool(message.get("ok", false)) else 0)
+			buf.put_u16(int(message.get("id", 0)))
+		"kick":
+			buf.put_u16(int(message.get("id", 0)))
+		_:
+			pass
+	return buf.data_array
+
+
+static func decode(payload: PackedByteArray) -> Dictionary:
+	if payload.size() < 2:
+		return {}
+	var buf := StreamPeerBuffer.new()
+	buf.data_array = payload
+	buf.seek(0)
+	if buf.get_u8() != 1:
+		return {}
+	var type_id := buf.get_u8()
+	if type_id <= 0 or type_id >= TYPE_NAMES.size():
+		return {}
+	var kind: String = TYPE_NAMES[type_id]
+	var message := {"t": kind}
+	match kind:
+		"hello":
+			message["id"] = buf.get_u16()
+			message["protocol"] = buf.get_u8()
+		"ping", "pong":
+			message["c"] = buf.get_u32()
+			message["ms"] = buf.get_u16()
+		"create":
+			message["name"] = _get_str(buf)
+			message["nick"] = _get_str(buf)
+			message["mode"] = "tdm" if buf.get_u8() == 1 else "tdm"
+			message["map"] = "yard" if buf.get_u8() == 1 else "yard"
+			message["team_size"] = buf.get_u8()
+			var flags := buf.get_u8()
+			message["private"] = (flags & 1) != 0
+			message["relay"] = (flags & 2) != 0
+			message["bots"] = (flags & 4) != 0
+			message["difficulty"] = _difficulty_name(buf.get_u8())
+			message["password"] = _get_str(buf)
+		"join":
+			message["room"] = buf.get_u16()
+			message["password"] = _get_str(buf)
+			message["nick"] = _get_str(buf)
+		"code":
+			message["code"] = _get_str(buf)
+			message["nick"] = _get_str(buf)
+		"quick", "hello_lan":
+			message["nick"] = _get_str(buf)
+		"ready":
+			message["ready"] = buf.get_u8() == 1
+		"input":
+			message["seq"] = buf.get_u16()
+			message["mx"] = float(buf.get_8()) / 100.0
+			message["mz"] = float(buf.get_8()) / 100.0
+			var input_flags := buf.get_u8()
+			message["run"] = (input_flags & 1) != 0
+			message["throw"] = (input_flags & 2) != 0
+			message["yaw"] = float(buf.get_16()) / 1000.0
+			message["ax"] = dequantize_cm(buf.get_16())
+			message["ay"] = dequantize_cm(buf.get_16())
+			message["az"] = dequantize_cm(buf.get_16())
+			message["from"] = buf.get_u16()
+		"snap", "relay_snap":
+			_get_snapshot(buf, message)
+		"lobby":
+			_get_lobby(buf, message)
+		"rooms":
+			var count := buf.get_u8()
+			var rooms: Array = []
+			for _i in count:
+				rooms.append({
+					"id": buf.get_u16(),
+					"name": _get_str(buf),
+					"map": "yard" if buf.get_u8() == 1 else "yard",
+					"mode": "tdm" if buf.get_u8() == 1 else "tdm",
+					"players": buf.get_u8(),
+					"max": buf.get_u8(),
+					"locked": buf.get_u8() == 1,
+				})
+			message["rooms"] = rooms
+		"error":
+			message["error"] = _get_str(buf)
+		"reconnect":
+			message["old"] = buf.get_u16()
+			message["room"] = buf.get_u16()
+		"reconnected":
+			message["ok"] = buf.get_u8() == 1
+			message["id"] = buf.get_u16()
+		"kick":
+			message["id"] = buf.get_u16()
+	return message
+
+
+static func quantize_cm(value: float) -> int:
+	return clampi(int(round(value * 100.0)), -32768, 32767)
+
+
+static func dequantize_cm(value: int) -> float:
+	return float(value) / 100.0
+
+
+static func pack_fighter(fighter: Dictionary) -> Array:
+	return [
+		int(fighter.id),
+		int(fighter.team),
+		quantize_cm(float(fighter.x)),
+		quantize_cm(float(fighter.y)),
+		quantize_cm(float(fighter.z)),
+		int(round(float(fighter.yaw) * 1000.0)),
+		int(fighter.anim),
+		1 if bool(fighter.alive) else 0,
+		1 if bool(fighter.bot) else 0,
+		String(fighter.nick),
+		int(fighter.get("last_seq", 0)),
+	]
+
+
+static func unpack_fighter(row: Array) -> Dictionary:
+	return {
+		"id": int(row[0]),
+		"team": int(row[1]),
+		"x": dequantize_cm(int(row[2])),
+		"y": dequantize_cm(int(row[3])),
+		"z": dequantize_cm(int(row[4])),
+		"yaw": float(row[5]) / 1000.0,
+		"anim": int(row[6]),
+		"alive": int(row[7]) == 1,
+		"bot": int(row[8]) == 1,
+		"nick": String(row[9]),
+		"last_seq": int(row[10]) if row.size() > 10 else 0,
+	}
+
+
+static func fighter_changed(previous: Array, current: Array) -> bool:
+	if previous.is_empty() or previous.size() != current.size():
+		return true
+	for i in current.size():
+		if previous[i] != current[i]:
+			return true
+	return false
+
+
+static func make_code() -> String:
+	const ALPHABET := "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+	var code := ""
+	for _i in 6:
+		code += ALPHABET[randi() % ALPHABET.length()]
+	return code
+
+
+static func map_label(map_id: String) -> String:
+	if map_id == "yard":
+		return "Промышленный двор"
+	return "Промышленный двор"
+
+
+static func mode_label(mode_id: String) -> String:
+	if mode_id == "tdm":
+		return "Команда на команду"
+	return "Команда на команду"
+
+
+static func _put_snapshot(buf: StreamPeerBuffer, message: Dictionary) -> void:
+	buf.put_u16(int(message.get("k", 0)))
+	buf.put_u8(clampi(int(message.get("b", 0)), 0, 255))
+	buf.put_u8(clampi(int(message.get("r", 0)), 0, 255))
+	buf.put_u16(clampi(int(message.get("tm", 0)), 0, 65535))
+	var flags := 0
+	if bool(message.get("over", false)):
+		flags |= 1
+	if bool(message.get("full", false)):
+		flags |= 2
+	buf.put_u8(flags)
+	_put_str(buf, String(message.get("win", "")))
+	var rows: Array = message.get("p", [])
+	buf.put_u8(mini(rows.size(), 255))
+	for row in rows:
+		buf.put_u16(int(row[0]))
+		buf.put_u8(int(row[1]))
+		buf.put_16(int(row[2]))
+		buf.put_16(int(row[3]))
+		buf.put_16(int(row[4]))
+		buf.put_16(clampi(int(row[5]), -32768, 32767))
+		buf.put_u8(int(row[6]))
+		var fighter_flags := 0
+		if int(row[7]) == 1:
+			fighter_flags |= 1
+		if int(row[8]) == 1:
+			fighter_flags |= 2
+		buf.put_u8(fighter_flags)
+		_put_str(buf, String(row[9]))
+		buf.put_u16(int(row[10]) if row.size() > 10 else 0)
+	var balls: Array = message.get("s", [])
+	buf.put_u8(mini(balls.size(), 255))
+	for ball in balls:
+		buf.put_u16(int(ball[0]))
+		buf.put_16(int(ball[1]))
+		buf.put_16(int(ball[2]))
+		buf.put_16(int(ball[3]))
+	var events: Array = message.get("ev", [])
+	buf.put_u8(mini(events.size(), 255))
+	for event in events:
+		var kind := String(event.get("e", ""))
+		buf.put_u8(1 if kind == "hit" else 2)
+		buf.put_u16(int(event.get("killer", event.get("id", 0))))
+		buf.put_u16(int(event.get("victim", event.get("ball", 0))))
+
+
+static func _get_snapshot(buf: StreamPeerBuffer, message: Dictionary) -> void:
+	message["k"] = buf.get_u16()
+	message["b"] = buf.get_u8()
+	message["r"] = buf.get_u8()
+	message["tm"] = buf.get_u16()
+	var flags := buf.get_u8()
+	message["over"] = (flags & 1) != 0
+	message["full"] = (flags & 2) != 0
+	message["win"] = _get_str(buf)
+	var fighter_count := buf.get_u8()
+	var rows: Array = []
+	for _i in fighter_count:
+		var fighter_id := buf.get_u16()
+		var team := buf.get_u8()
+		var x := buf.get_16()
+		var y := buf.get_16()
+		var z := buf.get_16()
+		var yaw := buf.get_16()
+		var anim := buf.get_u8()
+		var fighter_flags := buf.get_u8()
+		var nick := _get_str(buf)
+		var seq := buf.get_u16()
+		rows.append([fighter_id, team, x, y, z, yaw, anim, 1 if (fighter_flags & 1) != 0 else 0, 1 if (fighter_flags & 2) != 0 else 0, nick, seq])
+	message["p"] = rows
+	var ball_count := buf.get_u8()
+	var balls: Array = []
+	for _j in ball_count:
+		balls.append([buf.get_u16(), buf.get_16(), buf.get_16(), buf.get_16()])
+	message["s"] = balls
+	var event_count := buf.get_u8()
+	var events: Array = []
+	for _k in event_count:
+		var event_kind := buf.get_u8()
+		var a := buf.get_u16()
+		var b := buf.get_u16()
+		if event_kind == 1:
+			events.append({"e": "hit", "killer": a, "victim": b})
+		else:
+			events.append({"e": "throw", "id": a, "ball": b})
+	message["ev"] = events
+
+
+static func _put_lobby(buf: StreamPeerBuffer, message: Dictionary) -> void:
+	buf.put_u16(int(message.get("room", 0)))
+	_put_str(buf, String(message.get("name", "")))
+	_put_str(buf, String(message.get("code", "")))
+	buf.put_u8(1 if String(message.get("phase", "lobby")) == "lobby" else 2)
+	buf.put_u8(int(message.get("team_size", 4)))
+	var flags := 0
+	if bool(message.get("relay", false)):
+		flags |= 1
+	if bool(message.get("bots", true)):
+		flags |= 2
+	buf.put_u8(flags)
+	buf.put_u16(int(message.get("host", 0)))
+	var players: Array = message.get("players", [])
+	buf.put_u8(mini(players.size(), 255))
+	for player in players:
+		buf.put_u16(int(player.get("id", 0)))
+		_put_str(buf, String(player.get("nick", "")))
+		buf.put_u8(int(player.get("team", 0)))
+		var player_flags := 0
+		if bool(player.get("ready", false)):
+			player_flags |= 1
+		if bool(player.get("host", false)):
+			player_flags |= 2
+		if bool(player.get("connected", true)):
+			player_flags |= 4
+		if bool(player.get("bot", false)):
+			player_flags |= 8
+		buf.put_u8(player_flags)
+		buf.put_u16(clampi(int(player.get("ping", 0)), 0, 65535))
+
+
+static func _get_lobby(buf: StreamPeerBuffer, message: Dictionary) -> void:
+	message["room"] = buf.get_u16()
+	message["name"] = _get_str(buf)
+	message["code"] = _get_str(buf)
+	message["phase"] = "lobby" if buf.get_u8() == 1 else "match"
+	message["team_size"] = buf.get_u8()
+	var flags := buf.get_u8()
+	message["relay"] = (flags & 1) != 0
+	message["bots"] = (flags & 2) != 0
+	message["host"] = buf.get_u16()
+	var count := buf.get_u8()
+	var players: Array = []
+	for _i in count:
+		var player_flags := 0
+		var player := {
+			"id": buf.get_u16(),
+			"nick": _get_str(buf),
+			"team": buf.get_u8(),
+		}
+		player_flags = buf.get_u8()
+		player["ready"] = (player_flags & 1) != 0
+		player["host"] = (player_flags & 2) != 0
+		player["connected"] = (player_flags & 4) != 0
+		player["bot"] = (player_flags & 8) != 0
+		player["ping"] = buf.get_u16()
+		players.append(player)
+	message["players"] = players
+
+
+static func _put_str(buf: StreamPeerBuffer, value: String) -> void:
+	var bytes := value.to_utf8_buffer()
+	var size := mini(bytes.size(), 255)
+	buf.put_u8(size)
+	if size > 0:
+		buf.put_data(bytes.slice(0, size))
+
+
+static func _get_str(buf: StreamPeerBuffer) -> String:
+	var size := buf.get_u8()
+	if size <= 0:
+		return ""
+	var chunk: Array = buf.get_data(size)
+	if int(chunk[0]) != OK:
+		return ""
+	return (chunk[1] as PackedByteArray).get_string_from_utf8()
+
+
+static func _difficulty_id(value: String) -> int:
+	match value:
+		"easy":
+			return 0
+		"hard":
+			return 2
+		"expert":
+			return 3
+		_:
+			return 1
+
+
+static func _difficulty_name(value: int) -> String:
+	match value:
+		0:
+			return "easy"
+		2:
+			return "hard"
+		3:
+			return "expert"
+		_:
+			return "normal"

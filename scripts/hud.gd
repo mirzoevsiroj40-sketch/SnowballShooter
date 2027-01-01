@@ -101,6 +101,25 @@ var settings_tab_buttons: Array[Button] = []
 var settings_tab_ids: Array[String] = []
 var active_settings_tab := "graphics"
 var god_badge_panel: Panel
+var online_status: Label
+var online_rooms: Label
+var online_code_label: Label
+var lobby_list: Label
+var ping_label: Label
+var net_session: Node
+var online_match := false
+var online_lobby_controls: Array[Control] = []
+var online_room_box: VBoxContainer
+var online_name_edit: LineEdit
+var online_password_edit: LineEdit
+var online_code_edit: LineEdit
+var online_ip_edit: LineEdit
+var online_team_size := 4
+var online_private := false
+var online_create_panel: Control
+var online_code_panel: Control
+var online_lan_panel: Control
+var lan_session: Node
 
 
 func _ready() -> void:
@@ -172,6 +191,11 @@ func _ready() -> void:
 func _process(delta: float) -> void:
 	_update_offscreen_indicators()
 	_place_idle_joystick()
+	_process_online()
+	if kill_feed_timer > 0.0:
+		kill_feed_timer = maxf(0.0, kill_feed_timer - delta)
+		if kill_feed != null and kill_feed_timer <= 0.0:
+			kill_feed.visible = false
 	_update_editor_outline()
 	if hit_marker_timer > 0.0:
 		hit_marker_timer = maxf(0.0, hit_marker_timer - delta)
@@ -520,6 +544,8 @@ func _toggle_settings() -> void:
 
 
 func set_god_mode(enabled: bool, persist: bool = true) -> void:
+	if online_match:
+		enabled = false
 	god_mode = enabled
 	if persist:
 		_save_settings()
@@ -537,7 +563,7 @@ func _on_god_toggled(enabled: bool) -> void:
 func _refresh_god_ui() -> void:
 	if god_button != null:
 		god_button.set_pressed_no_signal(god_mode)
-		god_button.text = "Бессмертие ✓" if god_mode else "Бессмертие"
+		god_button.text = "Бессмертие: вкл" if god_mode else "Бессмертие"
 	if god_badge_panel != null:
 		var editor_open := editor_screen != null and editor_screen.visible
 		god_badge_panel.visible = god_mode and match_hud_visible and not editor_open
@@ -796,7 +822,7 @@ func _touch_hits_action_ui(position: Vector2) -> bool:
 
 
 func _on_quick_run_toggled(enabled: bool) -> void:
-	quick_run_button.text = "БЕГ ✓" if enabled else "БЕГ"
+	quick_run_button.text = "БЕГ вкл" if enabled else "БЕГ"
 	quick_run_toggled.emit(enabled)
 
 
@@ -804,7 +830,7 @@ func set_quick_run_active(enabled: bool) -> void:
 	if not is_instance_valid(quick_run_button):
 		return
 	quick_run_button.set_pressed_no_signal(enabled)
-	quick_run_button.text = "БЕГ ✓" if enabled else "БЕГ"
+	quick_run_button.text = "БЕГ вкл" if enabled else "БЕГ"
 
 
 func _update_joystick(pos: Vector2) -> void:
@@ -1068,6 +1094,22 @@ func _label_fits_at(label: Label, font_size: int) -> bool:
 	return text_width <= maxf(label.size.x, 48.0) - 6.0
 
 
+var kill_feed: Label
+var kill_feed_timer := 0.0
+
+
+func show_kill_feed(line: String) -> void:
+	if kill_feed == null:
+		kill_feed = _make_label("", 16)
+		kill_feed.position = Vector2(250, 72)
+		kill_feed.size = Vector2(340, 28)
+		kill_feed.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		root_control.add_child(kill_feed)
+	kill_feed.text = line
+	kill_feed.visible = true
+	kill_feed_timer = 8.0
+
+
 func set_player_kills(value: int) -> void:
 	if is_instance_valid(kill_label):
 		kill_label.text = str(value)
@@ -1206,11 +1248,7 @@ func _on_menu_action(action: String) -> void:
 		"play":
 			show_match_setup()
 		"online":
-			_hide_phase_screens()
-			if menu_panel:
-				menu_panel.visible = false
-			if online_screen:
-				online_screen.visible = true
+			show_online_screen()
 		"settings":
 			show_settings_screen()
 		"custom":
@@ -1278,7 +1316,7 @@ func _create_phase_screens(root: Control) -> void:
 	editor_screen = _make_screen(root, "HudEditor")
 	_build_settings_screen()
 	_build_setup_screen()
-	_build_placeholder(online_screen, "Онлайн", "Скоро: комнаты и игра по коду.")
+	_build_online_screen()
 	_build_placeholder(custom_screen, "Кастомизация", "Скоро: внешний вид бойца.")
 	_build_editor_screen()
 
@@ -1295,6 +1333,581 @@ func _make_screen(root: Control, screen_name: String) -> Control:
 	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	screen.add_child(dim)
 	return screen
+
+
+var online_ui: Control
+
+
+func _build_online_screen() -> void:
+	var ui_script := load("res://scripts/online_ui.gd") as Script
+	online_ui = ui_script.new()
+	online_ui.name = "OnlineUi"
+	online_screen.add_child(online_ui)
+	online_ui.build()
+	online_ui.quick_pressed.connect(_online_quick)
+	online_ui.create_pressed.connect(_online_create_spec)
+	online_ui.code_create_pressed.connect(_online_create_code)
+	online_ui.code_join_pressed.connect(_online_join_code_value)
+	online_ui.refresh_pressed.connect(_online_refresh)
+	online_ui.join_pressed.connect(_online_join_room)
+	online_ui.ready_pressed.connect(_online_ready)
+	online_ui.team_pressed.connect(_online_team)
+	online_ui.start_pressed.connect(_online_start)
+	online_ui.leave_pressed.connect(_online_leave)
+	online_ui.kick_pressed.connect(_online_kick)
+	online_ui.retry_pressed.connect(_online_retry)
+	online_ui.nickname_confirmed.connect(_online_nickname)
+	online_ui.lan_host_pressed.connect(_lan_host)
+	online_ui.lan_join_pressed.connect(_lan_join_address)
+	ping_label = _make_label("", 16)
+	ping_label.position = Vector2(700, 12)
+	ping_label.size = Vector2(120, 24)
+	ping_label.visible = false
+	root_control.add_child(ping_label)
+	return
+	var title := _make_label("Онлайн", 26)
+	_place_anchored(title, Control.PRESET_TOP_LEFT, Vector2(24, 8), Vector2(180, 32))
+	online_screen.add_child(title)
+	online_status = _make_label("Сервер не подключён", 16)
+	online_status.position = Vector2(200, 12)
+	online_status.size = Vector2(420, 24)
+	online_screen.add_child(online_status)
+	var quick := _make_button("Быстрый матч", Vector2(16, 44), Vector2(168, 40), Color(0.16, 0.46, 0.82), Control.PRESET_TOP_LEFT)
+	quick.pressed.connect(_online_quick)
+	online_screen.add_child(quick)
+	var create := _make_button("Создать", Vector2(192, 44), Vector2(120, 40), Color(0.18, 0.40, 0.66), Control.PRESET_TOP_LEFT)
+	create.pressed.connect(_show_create_panel)
+	online_screen.add_child(create)
+	var code_btn := _make_button("По коду", Vector2(320, 44), Vector2(120, 40), Color(0.18, 0.38, 0.62), Control.PRESET_TOP_LEFT)
+	code_btn.pressed.connect(show_code_panel)
+	online_screen.add_child(code_btn)
+	var lan := _make_button("LAN", Vector2(448, 44), Vector2(100, 40), Color(0.22, 0.36, 0.52), Control.PRESET_TOP_LEFT)
+	lan.name = "LanButton"
+	lan.pressed.connect(_online_lan)
+	if OS.has_feature("web"):
+		lan.text = "LAN нет"
+		lan.disabled = true
+	online_screen.add_child(lan)
+	online_rooms = _make_label("Комнаты появятся после подключения", 15)
+	online_rooms.position = Vector2(16, 92)
+	online_rooms.size = Vector2(520, 22)
+	online_screen.add_child(online_rooms)
+	online_room_box = VBoxContainer.new()
+	online_room_box.position = Vector2(16, 116)
+	online_room_box.size = Vector2(520, 150)
+	online_screen.add_child(online_room_box)
+	online_code_label = _make_label("", 18)
+	online_code_label.name = "JoinCodeLabel"
+	online_code_label.position = Vector2(16, 268)
+	online_code_label.size = Vector2(280, 24)
+	online_code_label.visible = false
+	online_screen.add_child(online_code_label)
+	lobby_list = _make_label("", 15)
+	lobby_list.position = Vector2(16, 292)
+	lobby_list.size = Vector2(420, 48)
+	lobby_list.visible = false
+	online_screen.add_child(lobby_list)
+	var ready := _make_button("Готов", Vector2(560, 250), Vector2(120, 40), Color(0.16, 0.46, 0.70), Control.PRESET_TOP_LEFT)
+	ready.pressed.connect(_online_ready)
+	ready.visible = false
+	online_screen.add_child(ready)
+	var team := _make_button("Команда", Vector2(688, 250), Vector2(130, 40), Color(0.42, 0.24, 0.28), Control.PRESET_TOP_LEFT)
+	team.pressed.connect(_online_team)
+	team.visible = false
+	online_screen.add_child(team)
+	var start := _make_button("Старт", Vector2(560, 298), Vector2(120, 40), Color(0.16, 0.50, 0.78), Control.PRESET_TOP_LEFT)
+	start.pressed.connect(_online_start)
+	start.visible = false
+	online_screen.add_child(start)
+	online_lobby_controls = [ready, team, start, online_code_label, lobby_list]
+	_build_create_panel()
+	_build_code_panel()
+	_build_lan_panel()
+	var back := _make_button("Назад", Vector2(16, -54), Vector2(120, 40), Color(0.18, 0.34, 0.56), Control.PRESET_BOTTOM_LEFT)
+	back.pressed.connect(show_menu)
+	online_screen.add_child(back)
+	ping_label = _make_label("", 16)
+	ping_label.position = Vector2(680, 12)
+	ping_label.size = Vector2(140, 24)
+	root_control.add_child(ping_label)
+
+
+func _online_edit(placeholder: String, pos: Vector2, size_value: Vector2) -> LineEdit:
+	var edit := LineEdit.new()
+	edit.placeholder_text = placeholder
+	edit.position = pos
+	edit.size = size_value
+	edit.add_theme_font_size_override("font_size", 16)
+	return edit
+
+
+func _build_create_panel() -> void:
+	online_create_panel = Control.new()
+	online_create_panel.visible = false
+	online_create_panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	online_screen.add_child(online_create_panel)
+	online_name_edit = _online_edit("Название комнаты", Vector2(16, 96), Vector2(240, 36))
+	online_name_edit.text = "Двор"
+	online_create_panel.add_child(online_name_edit)
+	online_password_edit = _online_edit("Пароль, если закрытая", Vector2(268, 96), Vector2(220, 36))
+	online_create_panel.add_child(online_password_edit)
+	for i in 5:
+		var size_button := _make_button("%dv%d" % [i + 1, i + 1], Vector2(16 + i * 78, 144), Vector2(70, 36), Color(0.18, 0.38, 0.60), Control.PRESET_TOP_LEFT)
+		size_button.pressed.connect(_set_online_team_size.bind(i + 1))
+		online_create_panel.add_child(size_button)
+	var private_button := _make_button("Закрытая", Vector2(420, 144), Vector2(140, 36), Color(0.28, 0.32, 0.48), Control.PRESET_TOP_LEFT)
+	private_button.pressed.connect(_toggle_online_private)
+	online_create_panel.add_child(private_button)
+	var mode := _make_label("Режим: TDM    Карта: двор", 16)
+	mode.position = Vector2(16, 190)
+	mode.size = Vector2(360, 24)
+	online_create_panel.add_child(mode)
+	var confirm := _make_button("Создать комнату", Vector2(16, 224), Vector2(200, 40), Color(0.16, 0.46, 0.78), Control.PRESET_TOP_LEFT)
+	confirm.pressed.connect(_online_create)
+	online_create_panel.add_child(confirm)
+
+
+func _build_code_panel() -> void:
+	online_code_panel = Control.new()
+	online_code_panel.visible = false
+	online_code_panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	online_screen.add_child(online_code_panel)
+	var hint := _make_label("Создайте игру и передайте код друзьям", 16)
+	hint.position = Vector2(16, 96)
+	hint.size = Vector2(520, 24)
+	online_code_panel.add_child(hint)
+	online_code_edit = _online_edit("Код из 6 символов", Vector2(16, 132), Vector2(220, 40))
+	online_code_edit.name = "JoinCodeEdit"
+	online_code_edit.max_length = 6
+	online_code_panel.add_child(online_code_edit)
+	var join := _make_button("Войти", Vector2(248, 132), Vector2(120, 40), Color(0.16, 0.46, 0.78), Control.PRESET_TOP_LEFT)
+	join.pressed.connect(_online_join_code)
+	online_code_panel.add_child(join)
+	var host := _make_button("Создать игру", Vector2(16, 188), Vector2(180, 40), Color(0.18, 0.40, 0.66), Control.PRESET_TOP_LEFT)
+	host.pressed.connect(_online_create_code)
+	online_code_panel.add_child(host)
+
+
+func _build_lan_panel() -> void:
+	online_lan_panel = Control.new()
+	online_lan_panel.visible = false
+	online_lan_panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	online_screen.add_child(online_lan_panel)
+	var host := _make_button("Создать LAN", Vector2(16, 96), Vector2(160, 40), Color(0.16, 0.46, 0.78), Control.PRESET_TOP_LEFT)
+	host.pressed.connect(_lan_host)
+	online_lan_panel.add_child(host)
+	online_ip_edit = _online_edit("IP адрес", Vector2(188, 96), Vector2(180, 40))
+	online_ip_edit.text = "127.0.0.1"
+	online_lan_panel.add_child(online_ip_edit)
+	var join := _make_button("Войти по IP", Vector2(380, 96), Vector2(150, 40), Color(0.18, 0.40, 0.66), Control.PRESET_TOP_LEFT)
+	join.pressed.connect(_lan_join_ip)
+	online_lan_panel.add_child(join)
+
+
+func show_code_panel() -> void:
+	if online_ui != null:
+		online_ui.show_code()
+		return
+	_hide_online_panels()
+	if online_code_panel:
+		online_code_panel.visible = true
+	if online_rooms:
+		online_rooms.visible = false
+	if online_room_box:
+		online_room_box.visible = false
+
+
+func show_online_screen() -> void:
+	_hide_phase_screens()
+	if menu_panel:
+		menu_panel.visible = false
+	if online_screen:
+		online_screen.visible = true
+	if online_ui != null:
+		online_ui.show_menu()
+		var shot := ""
+		if OS.has_feature("web"):
+			shot = str(JavaScriptBridge.eval("new URLSearchParams(location.search).get('shot') || ''", true))
+		if game_settings != null and not bool(game_settings.nickname_chosen) and shot.is_empty():
+			online_ui.ask_nickname(String(game_settings.nickname))
+	_ensure_session()
+	if net_session != null and not bool(net_session.connected):
+		var url := ""
+		var nick := "Игрок"
+		if game_settings != null:
+			url = String(game_settings.server_url)
+			nick = String(game_settings.nickname)
+		if url.is_empty() and OS.has_feature("web"):
+			var local_flag := str(JavaScriptBridge.eval("new URLSearchParams(location.search).get('local') || ''", true))
+			if local_flag == "1":
+				url = "ws://127.0.0.1:9080"
+		net_session.connect_to(url, nick)
+
+
+func _ensure_session() -> void:
+	if net_session != null:
+		return
+	var session_script := load("res://scripts/net_session.gd") as Script
+	net_session = session_script.new()
+	net_session.name = "NetSession"
+	add_child(net_session)
+	net_session.status_changed.connect(_online_status)
+	net_session.failed.connect(_online_failed)
+	net_session.rooms_changed.connect(_on_rooms)
+	net_session.lobby_changed.connect(_on_lobby)
+	net_session.match_started.connect(_on_online_match_started)
+	net_session.snapshot_received.connect(_on_online_snapshot)
+
+
+func _process_online() -> void:
+	var session := _active_session()
+	if session != null:
+		session.poll_session(get_process_delta_time())
+		if online_ui != null:
+			online_ui.set_ping(int(session.ping_ms))
+			online_ui.visible = not online_match
+		if ping_label != null:
+			ping_label.text = "" if int(session.ping_ms) <= 0 else "%d мс" % int(session.ping_ms)
+			ping_label.visible = online_match
+	if lan_session != null and online_lan_panel != null and online_lan_panel.visible and online_rooms != null:
+		var games: Array = lan_session.discovered_games()
+		if not games.is_empty():
+			var lines: PackedStringArray = []
+			for game in games:
+				lines.append("%s  %s" % [game.get("name", "LAN"), game.get("ip", "")])
+			online_rooms.text = "\n".join(lines)
+			online_rooms.visible = true
+
+
+func _active_session() -> Node:
+	if lan_session != null and bool(lan_session.connected):
+		return lan_session
+	return net_session
+
+
+func _hide_online_panels() -> void:
+	for panel in [online_create_panel, online_code_panel, online_lan_panel]:
+		if panel != null:
+			panel.visible = false
+	if online_rooms:
+		online_rooms.visible = true
+	if online_room_box:
+		online_room_box.visible = true
+
+
+func _show_create_panel() -> void:
+	_hide_online_panels()
+	if online_create_panel:
+		online_create_panel.visible = true
+	if online_rooms:
+		online_rooms.visible = false
+	if online_room_box:
+		online_room_box.visible = false
+
+
+func _set_online_team_size(size_value: int) -> void:
+	online_team_size = clampi(size_value, 1, 5)
+	if online_status:
+		online_status.text = "Команда %dv%d" % [online_team_size, online_team_size]
+
+
+func _toggle_online_private() -> void:
+	online_private = not online_private
+	if online_status:
+		online_status.text = "Закрытая комната" if online_private else "Открытая комната"
+
+
+func _online_quick() -> void:
+	_ensure_session()
+	_hide_online_panels()
+	net_session.send({"t": "quick", "nick": _nick()})
+
+
+func _online_create() -> void:
+	_ensure_session()
+	var room_name := "Двор"
+	var password := ""
+	if online_name_edit != null and not online_name_edit.text.strip_edges().is_empty():
+		room_name = online_name_edit.text.strip_edges()
+	if online_password_edit != null:
+		password = online_password_edit.text.strip_edges()
+	net_session.send({
+		"t": "create",
+		"name": room_name,
+		"nick": _nick(),
+		"mode": "tdm",
+		"map": "yard",
+		"team_size": online_team_size,
+		"private": online_private or not password.is_empty(),
+		"password": password,
+		"relay": false,
+	})
+
+
+func _online_create_code() -> void:
+	_ensure_session()
+	net_session.send({
+		"t": "create",
+		"name": "Код",
+		"nick": _nick(),
+		"team_size": online_team_size,
+		"private": true,
+		"relay": true,
+	})
+
+
+func _online_join_code() -> void:
+	_ensure_session()
+	var code := ""
+	if online_code_edit != null:
+		code = online_code_edit.text.strip_edges()
+	if code.is_empty() and OS.has_feature("web"):
+		code = str(JavaScriptBridge.eval("new URLSearchParams(location.search).get('code') || ''", true))
+	if code.is_empty():
+		online_status.text = "Введите код из 6 символов"
+		return
+	net_session.send({"t": "code", "code": code, "nick": _nick()})
+
+
+func _online_lan() -> void:
+	if OS.has_feature("web"):
+		online_status.text = "LAN недоступен в браузере"
+		return
+	_hide_online_panels()
+	if online_lan_panel:
+		online_lan_panel.visible = true
+	_ensure_lan()
+	lan_session.poll_session(0.0)
+	if lan_session.discovery != null:
+		lan_session.discovery.start_listener()
+	online_status.text = "LAN: игры рядом появятся сами"
+
+
+func _ensure_lan() -> void:
+	if lan_session != null:
+		return
+	var lan_script := load("res://scripts/lan_session.gd") as Script
+	lan_session = lan_script.new()
+	lan_session.name = "LanSession"
+	add_child(lan_session)
+	lan_session.status_changed.connect(func(text: String): online_status.text = text)
+	lan_session.failed.connect(func(text: String): online_status.text = text)
+	lan_session.lobby_changed.connect(_on_lobby)
+	lan_session.match_started.connect(_on_online_match_started)
+	lan_session.snapshot_received.connect(_on_online_snapshot)
+
+
+func _lan_host() -> void:
+	_ensure_lan()
+	lan_session.host_game("LAN", _nick(), online_team_size)
+
+
+func _lan_join_ip() -> void:
+	_ensure_lan()
+	var address := "127.0.0.1"
+	if online_ip_edit != null and not online_ip_edit.text.strip_edges().is_empty():
+		address = online_ip_edit.text.strip_edges()
+	lan_session.join_game(address, _nick())
+
+
+func _online_ready() -> void:
+	var session := _active_session()
+	if session != null:
+		session.send({"t": "ready", "ready": true})
+
+
+func _online_team() -> void:
+	var session := _active_session()
+	if session != null:
+		session.send({"t": "team"})
+
+
+func _online_start() -> void:
+	var session := _active_session()
+	if session != null:
+		session.send({"t": "start"})
+
+
+func _nick() -> String:
+	if game_settings == null:
+		return "Игрок"
+	return String(game_settings.nickname)
+
+
+func _on_rooms(rooms: Array) -> void:
+	if online_ui != null:
+		online_ui.show_rooms(rooms)
+		return
+	if online_rooms == null:
+		return
+	if online_room_box != null:
+		for child in online_room_box.get_children():
+			child.queue_free()
+	if rooms.is_empty():
+		online_rooms.text = "Публичных комнат нет"
+		return
+	online_rooms.text = "Комнаты  ·  пинг %d мс" % (0 if net_session == null else int(net_session.ping_ms))
+	for room in rooms:
+		var room_id := int(room.get("id", 0))
+		var locked := "  пароль" if bool(room.get("locked", false)) else ""
+		var label := "%s  %s  %s  %d/%d%s" % [room.get("name", ""), room.get("map", ""), room.get("mode", ""), int(room.get("players", 0)), int(room.get("max", 10)), locked]
+		var button := _make_button(label, Vector2.ZERO, Vector2(500, 36), Color(0.16, 0.36, 0.58), Control.PRESET_TOP_LEFT)
+		button.pressed.connect(_join_listed_room.bind(room_id))
+		if online_room_box != null:
+			online_room_box.add_child(button)
+
+
+func _join_listed_room(room_id: int) -> void:
+	_ensure_session()
+	var password := ""
+	if online_password_edit != null:
+		password = online_password_edit.text.strip_edges()
+	net_session.send({"t": "join", "room": room_id, "password": password, "nick": _nick()})
+
+
+func _on_lobby(state: Dictionary) -> void:
+	if online_ui != null:
+		var session := _active_session()
+		online_ui.show_lobby(state, 0 if session == null else int(session.peer_id))
+		return
+	_hide_online_panels()
+	for control in online_lobby_controls:
+		control.visible = true
+	if online_code_label != null:
+		online_code_label.text = "Код: %s" % String(state.get("code", ""))
+	var lines: PackedStringArray = []
+	for player in state.get("players", []):
+		var team := "синие" if int(player.get("team", 0)) == 0 else "красные"
+		var ready_text := "  готов" if bool(player.get("ready", false)) else ""
+		lines.append("%s  %s%s%s" % [player.get("nick", ""), team, "  хост" if bool(player.get("host", false)) else "", ready_text])
+	if lobby_list != null:
+		lobby_list.text = "\n".join(lines)
+	if online_status != null:
+		online_status.text = "Лобби: %s" % String(state.get("name", ""))
+
+
+func _on_online_match_started() -> void:
+	online_match = true
+	set_god_mode(false, false)
+	var scene := get_tree().current_scene
+	if scene != null and scene.has_method("start_online_match"):
+		scene.call("start_online_match")
+
+
+func _on_online_snapshot(snapshot: Dictionary) -> void:
+	var scene := get_tree().current_scene
+	if scene != null and scene.has_method("apply_online_snapshot"):
+		scene.call("apply_online_snapshot", snapshot)
+
+
+func active_net_session() -> Node:
+	return _active_session()
+
+
+func _online_status(text: String) -> void:
+	var mapped := text
+	if text == "На связи" or text == "Снова в комнате":
+		mapped = "Онлайн"
+	elif text.begins_with("Подключение"):
+		mapped = "Подключение…"
+	elif text.begins_with("Связь потеряна") or text.begins_with("Не удалось"):
+		mapped = "Нет соединения с сервером"
+	if online_ui != null:
+		online_ui.set_status(mapped, mapped == "Нет соединения с сервером")
+	elif online_status != null:
+		online_status.text = mapped
+
+
+func _online_failed(text: String) -> void:
+	_online_status(text if not text.is_empty() else "Нет соединения с сервером")
+	if online_ui != null:
+		online_ui.set_status("Нет соединения с сервером", true)
+
+
+func _online_create_spec(spec: Dictionary) -> void:
+	_ensure_session()
+	spec["t"] = "create"
+	spec["nick"] = _nick()
+	net_session.send(spec)
+
+
+func _online_join_code_value(code: String) -> void:
+	_ensure_session()
+	if code.length() < 6:
+		_online_status("Введите код из 6 символов")
+		return
+	net_session.send({"t": "code", "code": code, "nick": _nick()})
+
+
+func _online_refresh() -> void:
+	_ensure_session()
+	net_session.send({"t": "list"})
+
+
+func _online_join_room(room_id: int, password: String) -> void:
+	_ensure_session()
+	net_session.send({"t": "join", "room": room_id, "password": password, "nick": _nick()})
+
+
+func _online_leave() -> void:
+	var session := _active_session()
+	if session != null and int(session.room_id) != 0:
+		session.send({"t": "leave"})
+		session.room_id = 0
+	if online_ui != null:
+		online_ui.show_menu()
+	else:
+		show_menu()
+
+
+func _online_kick(peer_id: int) -> void:
+	var session := _active_session()
+	if session != null:
+		session.send({"t": "kick", "id": peer_id})
+
+
+func _online_retry() -> void:
+	if net_session != null:
+		var url := ""
+		if game_settings != null:
+			url = String(game_settings.server_url)
+		if url.is_empty() and OS.has_feature("web"):
+			url = "ws://127.0.0.1:9080"
+		net_session.connect_to(url, _nick())
+
+
+func _online_nickname(nick: String) -> void:
+	if game_settings == null:
+		return
+	game_settings.nickname = nick if not nick.is_empty() else "Игрок"
+	game_settings.nickname_chosen = true
+	game_settings.save_to_disk()
+	if net_session != null:
+		net_session.nickname = game_settings.nickname
+
+
+func _lan_join_address(address: String) -> void:
+	_ensure_lan()
+	lan_session.join_game(address if not address.is_empty() else "127.0.0.1", _nick())
+
+
+func show_create_room() -> void:
+	if online_ui != null:
+		online_ui.show_create()
+
+
+func _on_nickname_changed(value: String) -> void:
+	if game_settings == null:
+		return
+	game_settings.nickname = value.strip_edges()
+	game_settings.save_to_disk()
+
+
+func _on_server_url_changed(value: String) -> void:
+	if game_settings == null:
+		return
+	game_settings.server_url = value.strip_edges()
+	game_settings.save_to_disk()
 
 
 func _build_placeholder(screen: Control, title: String, detail: String) -> void:
@@ -1409,6 +2022,23 @@ func _build_settings_screen() -> void:
 		var diff_button := _make_button(BotDifficulty.label(diffs[i]), Vector2(36 + i * 130, 144), Vector2(122, 48), Color(0.20, 0.36, 0.58), Control.PRESET_TOP_LEFT)
 		diff_button.pressed.connect(_set_difficulty.bind(diffs[i]))
 		game_tab.add_child(diff_button)
+	_add_tab_label(game_tab, "Ник", Vector2(36, 268))
+	var nick_edit := LineEdit.new()
+	nick_edit.name = "NicknameEdit"
+	nick_edit.position = Vector2(90, 264)
+	nick_edit.size = Vector2(180, 36)
+	nick_edit.text = "Игрок" if game_settings == null else String(game_settings.nickname)
+	nick_edit.text_changed.connect(_on_nickname_changed)
+	game_tab.add_child(nick_edit)
+	_add_tab_label(game_tab, "Сервер", Vector2(290, 268))
+	var server_edit := LineEdit.new()
+	server_edit.name = "ServerUrlEdit"
+	server_edit.position = Vector2(370, 264)
+	server_edit.size = Vector2(360, 36)
+	server_edit.placeholder_text = "wss://…"
+	server_edit.text = "" if game_settings == null else String(game_settings.server_url)
+	server_edit.text_changed.connect(_on_server_url_changed)
+	game_tab.add_child(server_edit)
 	god_button = _make_button("Бессмертие", Vector2(36, 212), Vector2(220, 52), Color(0.22, 0.40, 0.62), Control.PRESET_TOP_LEFT)
 	god_button.toggle_mode = true
 	god_button.toggled.connect(_on_god_toggled)
@@ -1472,9 +2102,9 @@ func _fit_settings_tabs() -> void:
 	for i in count:
 		var tab := settings_tab_buttons[i]
 		tab.set_anchors_preset(Control.PRESET_TOP_LEFT)
-		tab.position = Vector2(left + float(i) * (width + gap), 52)
-		tab.size = Vector2(width, 46)
-		tab.custom_minimum_size = Vector2(width, 46)
+		tab.position = Vector2(left + float(i) * (width + gap), 66.0)
+		tab.size = Vector2(width, 42)
+		tab.custom_minimum_size = Vector2(width, 42)
 		tab.add_theme_constant_override("h_separation", 8)
 		var font_size := 18
 		var face := tab.get_theme_font("font")

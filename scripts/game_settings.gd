@@ -19,6 +19,9 @@ var bot_difficulty := BotDifficulty.NORMAL
 var team_size := 4
 var hud_opacity := 1.0
 var hud_layout := {}
+var nickname := "Игрок"
+var nickname_chosen := false
+var server_url := ""
 
 
 func _init() -> void:
@@ -57,6 +60,11 @@ func load_from_disk() -> void:
 		fps_limit = 60
 	bot_difficulty = BotDifficulty.normalize(String(config.get_value("game", "bot_difficulty", bot_difficulty)))
 	team_size = clampi(int(config.get_value("game", "team_size", team_size)), 1, 5)
+	nickname = String(config.get_value("game", "nickname", nickname)).strip_edges()
+	nickname_chosen = bool(config.get_value("game", "nickname_chosen", false))
+	if nickname.is_empty():
+		nickname = "Игрок"
+	server_url = String(config.get_value("network", "server_url", server_url)).strip_edges()
 	hud_opacity = clampf(float(config.get_value("hud", "opacity", hud_opacity)), 0.25, 1.0)
 	for id in HUD_IDS:
 		var key := "layout_%s" % id
@@ -81,6 +89,9 @@ func save_to_disk() -> void:
 	config.set_value("graphics", "fps_limit", fps_limit)
 	config.set_value("game", "bot_difficulty", bot_difficulty)
 	config.set_value("game", "team_size", team_size)
+	config.set_value("game", "nickname", nickname)
+	config.set_value("game", "nickname_chosen", nickname_chosen)
+	config.set_value("network", "server_url", server_url)
 	config.set_value("hud", "opacity", hud_opacity)
 	for id in HUD_IDS:
 		config.set_value("hud", "layout_%s" % id, hud_layout.get(id, {}))
