@@ -7,7 +7,7 @@ static var _burst_material: StandardMaterial3D
 
 
 static func spawn_hit_burst(host: Node, world_position: Vector3) -> void:
-	_spawn_burst(host, world_position, 36, 0.7, 3.8, 7.0, 1.15)
+	_spawn_burst(host, world_position, 14, 0.32, 1.1, 2.2, 0.28)
 
 
 static func spawn_impact_puff(host: Node, world_position: Vector3) -> void:
@@ -72,6 +72,24 @@ static func spawn_footprint(host: Node, world_position: Vector3) -> void:
 	tween.tween_interval(0.7)
 	tween.tween_property(material, "albedo_color:a", 0.0, 0.8)
 	tween.tween_callback(mark.queue_free)
+
+
+static func spawn_hit_label(host: Node, world_position: Vector3) -> void:
+	if host == null or not host.is_inside_tree():
+		return
+	var label := Label3D.new()
+	label.text = "HIT"
+	label.font_size = 48
+	label.modulate = Color(1.0, 0.45, 0.28)
+	label.outline_size = 8
+	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	label.no_depth_test = true
+	host.add_child(label)
+	label.global_position = world_position + Vector3.UP * 1.85
+	var tween := label.create_tween()
+	tween.tween_property(label, "global_position", label.global_position + Vector3.UP * 0.35, 0.55)
+	tween.parallel().tween_property(label, "modulate:a", 0.0, 0.55)
+	tween.tween_callback(label.queue_free)
 
 
 static func spawn_ko_label(host: Node, world_position: Vector3) -> void:

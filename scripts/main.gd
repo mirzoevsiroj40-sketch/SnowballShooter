@@ -137,32 +137,37 @@ func _create_environment() -> void:
 	env.background_mode = Environment.BG_COLOR
 	env.background_color = SKY_COLOR
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color(0.78, 0.88, 0.98)
-	env.ambient_light_energy = 0.78
+	env.ambient_light_color = Color(0.72, 0.80, 0.92)
+	env.ambient_light_energy = 0.70
 	env.adjustment_enabled = true
-	env.adjustment_saturation = 1.22
-	env.adjustment_contrast = 1.08
+	env.adjustment_saturation = 1.24
+	env.adjustment_contrast = 1.12
+	env.adjustment_brightness = 1.0
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-	env.tonemap_exposure = 1.02
+	env.tonemap_exposure = 1.0
 	env.fog_enabled = true
 	env.fog_mode = Environment.FOG_MODE_DEPTH
-	env.fog_light_color = Color(0.70, 0.84, 0.95)
-	env.fog_depth_begin = 28.0
-	env.fog_depth_end = 72.0
-	env.fog_depth_curve = 0.85
-	env.fog_sky_affect = 0.35
+	env.fog_light_color = Color(0.90, 0.84, 0.74)
+	env.fog_depth_begin = 16.0
+	env.fog_depth_end = 52.0
+	env.fog_depth_curve = 1.05
+	env.fog_sky_affect = 0.28
+	env.ssao_enabled = DisplayServer.get_name() != "headless"
+	env.ssao_radius = 1.4
+	env.ssao_intensity = 2.4
+	env.ssao_power = 1.6
 	world.environment = env
 	world.name = "WorldEnvironment"
 	add_child(world)
 
 	var sun := DirectionalLight3D.new()
-	sun.rotation_degrees = Vector3(-52, -28, 0)
-	sun.light_energy = 1.18
-	sun.light_color = Color(1.0, 0.96, 0.88)
+	sun.rotation_degrees = Vector3(-38, -42, 0)
+	sun.light_energy = 1.28
+	sun.light_color = Color(1.0, 0.88, 0.70)
 	sun.shadow_enabled = true
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
-	sun.directional_shadow_max_distance = 32.0
-	sun.shadow_blur = 1.4
+	sun.directional_shadow_max_distance = 36.0
+	sun.shadow_blur = 2.4
 	sun.shadow_bias = 0.03
 	sun.shadow_normal_bias = 0.8
 	add_child(sun)
@@ -365,6 +370,46 @@ func _apply_map_grade(map_id: String) -> void:
 			env.adjustment_saturation = 1.22
 
 
+func _stage_end_lineup() -> void:
+	var blue_i := 0
+	var red_i := 0
+	for node in get_tree().get_nodes_in_group("combatant"):
+		if not (node is Node3D) or not node.has_method("get_team_id"):
+			continue
+		var body := node as Node3D
+		if int(node.call("get_team_id")) == MatchRules.TEAM_BLUE:
+			body.global_position = Vector3(-2.2 + float(blue_i) * 1.1, 1.0, 2.4)
+			body.rotation.y = PI
+			blue_i += 1
+		else:
+			body.global_position = Vector3(-2.2 + float(red_i) * 1.1, 1.0, 0.2)
+			body.rotation.y = 0.0
+			red_i += 1
+	if is_instance_valid(player) and player.get("camera") != null:
+		var play_camera: Camera3D = player.get("camera") as Camera3D
+		if play_camera != null:
+			play_camera.current = false
+	var lineup := Camera3D.new()
+	lineup.name = "EndLineupCamera"
+	lineup.fov = 46.0
+	add_child(lineup)
+	lineup.fov = 52.0
+	lineup.global_position = Vector3(0.0, 2.6, -11.5)
+	lineup.look_at(Vector3(0.0, 1.2, 1.4), Vector3.UP)
+	lineup.current = true
+	var fill := OmniLight3D.new()
+	fill.light_energy = 4.2
+	fill.light_color = Color(1.0, 0.92, 0.78)
+	fill.omni_range = 12.0
+	add_child(fill)
+	fill.global_position = Vector3(0.0, 3.2, 3.4)
+	if hud != null and hud.get("phase3_ui") != null:
+		var end_ui: Node = hud.get("phase3_ui")
+		var dim := end_ui.get_node_or_null("Dim") as CanvasItem
+		if dim != null:
+			dim.visible = false
+
+
 func _play_end_poses(blue_won: bool) -> void:
 	for node in get_tree().get_nodes_in_group("combatant"):
 		if not (node is Node):
@@ -486,6 +531,9 @@ func apply_runtime_settings() -> void:
 	if sun_light != null:
 		var quality := String(game_settings.quality)
 		sun_light.shadow_enabled = bool(game_settings.shadows) and quality != "low"
+		var world := get_node_or_null("WorldEnvironment") as WorldEnvironment
+		if world != null and world.environment != null:
+			world.environment.ssao_enabled = quality != "low" and DisplayServer.get_name() != "headless"
 		if quality == "high":
 			sun_light.directional_shadow_max_distance = 28.0
 		elif quality == "medium":
@@ -1263,10 +1311,7 @@ func _stage_phase3_shot(shot: String) -> void:
 			if hud.has_method("set_match_hud_visible"):
 				hud.set_match_hud_visible(false)
 			_play_end_poses(true)
-			if is_instance_valid(player) and player.get("camera") != null:
-				var play_camera: Camera3D = player.get("camera") as Camera3D
-				if play_camera != null:
-					play_camera.current = true
+			_stage_end_lineup()
 		"kick_confirm":
 			ui.score_panel.visible = true
 			ui.chat_log.visible = false
@@ -1658,30 +1703,21 @@ func _run_shot(shot: String) -> void:
 		"phase5_throw":
 			start_tdm()
 			shot_lock = true
-			if hud != null:
-				hud.visible = false
-			var beauty := Camera3D.new()
-			beauty.fov = 42.0
-			add_child(beauty)
+			await get_tree().create_timer(5.15).timeout
 			if is_instance_valid(player):
-				beauty.global_position = player.global_position + Vector3(2.4, 1.7, 1.6)
-				beauty.look_at(player.global_position + Vector3(0.0, 1.2, -1.2), Vector3.UP)
-			beauty.current = true
-			for _i in 6:
-				await get_tree().create_timer(0.45).timeout
-				if is_instance_valid(player):
-					player.set("throw_timer", 0.0)
-					if player.has_method("throw_snowball"):
-						player.call("throw_snowball")
-					beauty.global_position = player.global_position + Vector3(2.4, 1.7, 1.6)
-					beauty.look_at(player.global_position + Vector3(0.0, 1.25, -0.4), Vector3.UP)
+				player.set("throw_timer", 0.0)
+				if player.has_method("throw_snowball"):
+					player.call("throw_snowball")
 		"phase5_ko":
 			start_tdm()
-			await get_tree().create_timer(0.4).timeout
+			await get_tree().create_timer(0.25).timeout
 			for node in get_tree().get_nodes_in_group("combatant"):
-				if node != player and node.has_method("take_hit"):
-					node.call("take_hit", player.global_position if is_instance_valid(player) else Vector3.ZERO, player)
+				if node != player and node is Node3D and node.has_method("take_hit"):
+					(node as Node3D).global_position = player.global_position + Vector3(1.3, 0.0, -2.4)
+					node.set("throw_timer", 99.0)
+					node.call("take_hit", player.global_position, player)
 					break
+			await get_tree().create_timer(0.55).timeout
 		"phase5_cover":
 			if match_state != null:
 				match_state.map_id = "yard"
@@ -1689,16 +1725,38 @@ func _run_shot(shot: String) -> void:
 			start_tdm()
 			if match_state != null:
 				match_state.difficulty = "expert"
+			var cover_bot: Node3D = null
 			for node in get_tree().get_nodes_in_group("combatant"):
 				if node.has_method("_apply_difficulty"):
 					node.call("_apply_difficulty")
-			await get_tree().create_timer(3.2).timeout
+				if node != player:
+					node.set("throw_timer", 99.0)
+					node.set("move_speed", 0.0)
+				if cover_bot == null and node != player and node is Node3D and node.has_method("get_team_id") and int(node.call("get_team_id")) == MatchRules.TEAM_RED:
+					cover_bot = node as Node3D
+			for _hold in 16:
+				if cover_bot != null:
+					cover_bot.global_position = Vector3(6.15, 1.0, 0.15)
+					cover_bot.rotation.y = PI
+					cover_bot.set("velocity", Vector3.ZERO)
+				await get_tree().create_timer(0.25).timeout
 		"hit":
 			start_tdm()
-			await get_tree().create_timer(0.35).timeout
-			if is_instance_valid(player):
-				CombatFx.spawn_hit_burst(self, player.global_position + Vector3(0.0, 1.35, -1.8))
-				get_tree().create_timer(0.12).timeout.connect(func(): CombatFx.spawn_hit_burst(self, player.global_position + Vector3(0.0, 1.35, -1.8)))
+			await get_tree().create_timer(0.3).timeout
+			for node in get_tree().get_nodes_in_group("combatant"):
+				if node != player and node is Node3D and node.has_method("take_hit"):
+					(node as Node3D).global_position = player.global_position + Vector3(0.15, 0.0, -2.2)
+					node.set("throw_timer", 99.0)
+					var visual := (node as Node).get_node_or_null("CharacterVisual")
+					if visual != null and visual.has_method("flash_hit"):
+						visual.call("flash_hit")
+					CombatFx.spawn_hit_burst(self, (node as Node3D).global_position + Vector3(0.0, 1.25, 0.0))
+					CombatFx.spawn_hit_label(self, (node as Node3D).global_position)
+					if hud != null and hud.has_method("show_hit_marker"):
+						hud.call("show_hit_marker")
+					if player.has_method("_punch_camera_shake"):
+						player.call("_punch_camera_shake", 0.45)
+					break
 		"oneshot":
 			start_waves()
 			await get_tree().create_timer(0.3).timeout

@@ -101,8 +101,8 @@ func _sync_dim() -> void:
 	var dim := get_node_or_null("Dim") as ColorRect
 	if dim == null:
 		return
-	var end_only := end_panel != null and end_panel.visible and (score_panel == null or not score_panel.visible)
-	dim.color = Color(0.02, 0.05, 0.10, 0.18 if end_only else 0.78)
+	var end_visible := end_panel != null and end_panel.visible
+	dim.color = Color(0.02, 0.05, 0.10, 0.22 if end_visible else 0.78)
 	dim.visible = (score_panel != null and score_panel.visible) or (vote_panel != null and vote_panel.visible) or (end_panel != null and end_panel.visible) or (kick_panel != null and kick_panel.visible)
 
 
@@ -544,7 +544,7 @@ func _build_vote() -> void:
 
 func _build_end() -> void:
 	end_panel = _panel(Vector2(0, 0), Vector2(844, 390))
-	end_panel.add_theme_stylebox_override("panel", UiKit.icy_button_style(Color(0.08, 0.16, 0.30, 0.28)))
+	end_panel.add_theme_stylebox_override("panel", UiKit.icy_button_style(Color(0.08, 0.16, 0.30, 0.08)))
 	end_panel.z_index = 3
 	end_panel.name = "EndPanel"
 	end_panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)

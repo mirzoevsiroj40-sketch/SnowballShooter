@@ -574,7 +574,7 @@ func _tick_ko(delta: float) -> void:
 		return
 	ko_elapsed += delta
 	if is_instance_valid(visual) and visual.has_method("set_ko_progress"):
-		var fade := 0.0 if ko_elapsed < 0.85 else clampf((ko_elapsed - 0.85) / maxf(MatchRules.KO_FADE - 0.85, 0.2), 0.0, 1.0)
+		var fade := clampf(ko_elapsed / maxf(MatchRules.KO_FADE, 0.4), 0.0, 1.0)
 		visual.call("set_ko_progress", fade)
 	if respawns and not rounds_mode:
 		respawn_timer = maxf(0.0, respawn_timer - delta)

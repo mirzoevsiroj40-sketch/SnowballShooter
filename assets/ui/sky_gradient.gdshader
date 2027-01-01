@@ -9,7 +9,9 @@ void vertex() {
 
 void fragment() {
 	float t = clamp(sky_height * 0.85 + 0.18, 0.0, 1.0);
-	vec3 horizon = vec3(0.78, 0.90, 0.99);
-	vec3 zenith = vec3(0.36, 0.64, 0.93);
-	ALBEDO = mix(horizon, zenith, t);
+	vec3 horizon = vec3(0.98, 0.86, 0.68);
+	vec3 mid = vec3(0.62, 0.80, 0.96);
+	vec3 zenith = vec3(0.28, 0.52, 0.86);
+	ALBEDO = mix(horizon, mid, smoothstep(0.0, 0.42, t));
+	ALBEDO = mix(ALBEDO, zenith, smoothstep(0.38, 1.0, t));
 }

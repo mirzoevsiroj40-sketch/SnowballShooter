@@ -778,6 +778,10 @@ func apply_climb_pose_correction() -> void:
 	_tick_throw_aim(get_process_delta_time())
 	_apply_throw_aim_modifier()
 
+func _process(_delta: float) -> void:
+	_apply_end_pose()
+
+
 func _physics_process(delta: float) -> void:
 	if climb_scale_active:
 		_apply_climb_hips_scale()
@@ -795,6 +799,9 @@ func _tick_hit_flash(delta: float) -> void:
 	hit_flash_left = maxf(0.0, hit_flash_left - delta)
 	if hit_flash_left <= 0.0 and not ko_locked:
 		_refresh_rigged_material_tint(Color.WHITE)
+		for mesh_instance in outline_meshes:
+			if is_instance_valid(mesh_instance):
+				mesh_instance.material_overlay = null
 		if team_look_id >= 0:
 			apply_team_look(team_look_id)
 
@@ -807,9 +814,21 @@ func _apply_end_pose() -> void:
 		return
 	var pose := rigged_target_skeleton.get_bone_pose_rotation(spine)
 	if end_pose == "victory":
-		rigged_target_skeleton.set_bone_pose_rotation(spine, pose * Quaternion(Vector3.RIGHT, -0.18))
+		rigged_target_skeleton.set_bone_pose_rotation(spine, pose * Quaternion(Vector3.RIGHT, -0.12))
+		_raise_arm("mixamorig6_LeftArm", -1.15)
+		_raise_arm("mixamorig6_RightArm", 1.15)
 	elif end_pose == "defeat":
-		rigged_target_skeleton.set_bone_pose_rotation(spine, pose * Quaternion(Vector3.RIGHT, 0.28))
+		rigged_target_skeleton.set_bone_pose_rotation(spine, pose * Quaternion(Vector3.RIGHT, 0.42))
+		_raise_arm("mixamorig6_LeftArm", 0.35)
+		_raise_arm("mixamorig6_RightArm", -0.35)
+
+func _raise_arm(bone_name: String, angle: float) -> void:
+	var bone := rigged_target_skeleton.find_bone(bone_name)
+	if bone < 0:
+		return
+	var pose := rigged_target_skeleton.get_bone_pose_rotation(bone)
+	rigged_target_skeleton.set_bone_pose_rotation(bone, pose * Quaternion(Vector3.FORWARD, angle))
+
 
 func _apply_climb_hips_scale() -> void:
 	if rigged_target_skeleton == null:
@@ -1371,15 +1390,22 @@ func play_throw() -> void:
 
 
 func flash_hit() -> void:
-	hit_flash_left = 0.28
-	_refresh_rigged_material_tint(Color(1.6, 1.35, 1.2))
+	hit_flash_left = 0.45
+	_refresh_rigged_material_tint(Color(2.2, 1.5, 1.15))
+	if DisplayServer.get_name() != "headless":
+		var outline := _outline_for_team(Color(1.0, 0.82, 0.2))
+		for mesh_instance in outline_meshes:
+			if is_instance_valid(mesh_instance):
+				mesh_instance.material_overlay = outline
 
 
 func play_victory() -> void:
 	end_pose = "victory"
+	if throw_aim_modifier != null:
+		throw_aim_modifier.set("end_pose", "victory")
 	ko_locked = false
-	rigged_action_lock = 4.0
-	if rigged_states.has("idle"):
+	rigged_action_lock = 6.0
+	if not play_assigned_clip("Happy Idle", 6.0) and rigged_states.has("idle"):
 		_set_rigged_state("idle")
 
 
@@ -1423,11 +1449,14 @@ func clear_ko() -> void:
 
 func play_defeat() -> void:
 	end_pose = "defeat"
+	if throw_aim_modifier != null:
+		throw_aim_modifier.set("end_pose", "defeat")
+	rigged_action_lock = 6.0
+	if play_assigned_clip("Sad Idle", 6.0):
+		return
 	if rigged_model != null and rigged_states.has("defeat"):
-		rigged_action_lock = 2.0
 		_set_rigged_state("defeat")
 		return
-	rigged_action_lock = 4.0
 	if rigged_states.has("idle"):
 		_set_rigged_state("idle")
 
@@ -1852,8 +1881,11 @@ func set_invulnerable_blink(enabled: bool) -> void:
 
 func set_ko_progress(progress: float) -> void:
 	var fade := clampf(progress, 0.0, 1.0)
-	position.y = -0.55 * fade
-	_set_rigged_alpha(1.0 - fade * 0.92)
+	var fall := clampf(fade * 1.6, 0.0, 1.0)
+	rotation.x = lerpf(rotation.x, -1.15, 0.35)
+	position.y = -0.15 * fall - 0.7 * fade
+	_set_rigged_alpha(1.0 - fade * 0.95)
+	visible = fade < 0.98
 
 
 func _ensure_held_snowball() -> void:
@@ -1901,7 +1933,8 @@ func _update_held_snowball() -> void:
 	if held_snowball == null:
 		return
 	var throwing := is_throw_playing()
-	held_snowball.visible = held_snowball_visible and not throwing and not ko_locked
+	var released := throwing and has_method("is_throw_release_ready") and is_throw_release_ready()
+	held_snowball.visible = held_snowball_visible and not released and not ko_locked
 	if not held_snowball.visible:
 		return
 	var hand := get_right_hand_global_position()

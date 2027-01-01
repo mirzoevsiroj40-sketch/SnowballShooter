@@ -613,6 +613,12 @@ func _select_locomotion_clip(moving: bool, sprinting: bool, input_magnitude: flo
 	if not moving:
 		return idle_default_clip
 	if sprinting:
+		var planar := Vector3(velocity.x, 0.0, velocity.z)
+		var lateral := 0.0
+		if camera_yaw_pivot != null and planar.length() > 0.05:
+			lateral = absf(planar.normalized().dot(camera_yaw_pivot.global_basis.x))
+		if lateral > 0.62:
+			return "Running Arc"
 		return "Run"
 	if input_magnitude <= JOYSTICK_WALK_LIMIT:
 		return "Walking"
@@ -695,8 +701,6 @@ func throw_snowball() -> void:
 	var audio := get_tree().get_first_node_in_group("game_audio")
 	if audio != null and audio.has_method("play_throw"):
 		audio.call("play_throw")
-	if visual != null and visual.has_method("set_held_snowball_visible"):
-		visual.call("set_held_snowball_visible", false)
 	if visual != null and visual.has_method("begin_throw_aim"):
 		var aim_point := _get_throw_aim_point()
 		visual.call("begin_throw_aim", aim_point - global_position)
@@ -768,6 +772,8 @@ func _release_snowball() -> void:
 			visual.call("set_held_snowball_visible", false)
 		get_tree().create_timer(0.16).timeout.connect(_restore_held_snowball)
 		return
+	if visual != null and visual.has_method("set_held_snowball_visible"):
+		visual.call("set_held_snowball_visible", false)
 	var ball = SnowballScript.new()
 	ball.owner_player = self
 	get_tree().current_scene.add_child(ball)
@@ -823,7 +829,7 @@ func _tick_respawn(delta: float) -> void:
 		return
 	ko_elapsed += delta
 	if is_instance_valid(visual) and visual.has_method("set_ko_progress"):
-		var fade := 0.0 if ko_elapsed < 0.85 else clampf((ko_elapsed - 0.85) / maxf(MatchRules.KO_FADE - 0.85, 0.2), 0.0, 1.0)
+		var fade := clampf(ko_elapsed / maxf(MatchRules.KO_FADE, 0.4), 0.0, 1.0)
 		visual.call("set_ko_progress", fade)
 	respawn_timer = maxf(0.0, respawn_timer - delta)
 	if respawn_timer <= 0.0 and not rounds_mode:

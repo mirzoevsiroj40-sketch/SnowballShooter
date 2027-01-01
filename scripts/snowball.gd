@@ -50,8 +50,8 @@ func _ready() -> void:
 	monitorable = false
 	var mesh_instance := MeshInstance3D.new()
 	var mesh := SphereMesh.new()
-	mesh.radius = BALL_RADIUS
-	mesh.height = BALL_RADIUS * 2.0
+	mesh.radius = 0.11
+	mesh.height = 0.22
 	mesh_instance.mesh = mesh
 	mesh_instance.material_override = _shared_ball_material()
 	mesh_instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
@@ -95,8 +95,8 @@ func _spawn_trail() -> void:
 		return
 	var puff := MeshInstance3D.new()
 	var mesh := SphereMesh.new()
-	mesh.radius = 0.07
-	mesh.height = 0.14
+	mesh.radius = 0.035
+	mesh.height = 0.07
 	puff.mesh = mesh
 	puff.material_override = _shared_shard_material()
 	puff.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
