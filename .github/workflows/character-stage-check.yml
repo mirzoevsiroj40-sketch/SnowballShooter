@@ -225,6 +225,33 @@ jobs:
             exit 1
           fi
 
+      - name: Verify bot difficulty reaction and accuracy stay ordered
+        shell: bash
+        run: |
+          set -euo pipefail
+          godot --headless --path . --script res://tests/phase5_bot_difficulty_test.gd 2>&1 | tee phase5-bots.log
+          grep -q 'PHASE5_BOT_DIFFICULTY_OK' phase5-bots.log
+          grep -q 'PHASE5_REACTION_ORDER_OK' phase5-bots.log
+          grep -q 'PHASE5_ACCURACY_ORDER_OK' phase5-bots.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|ERROR:' phase5-bots.log; then
+            echo "Phase 5 bot difficulty validation reported an error."
+            exit 1
+          fi
+          godot --headless --path . --script res://tests/phase5_systems_test.gd 2>&1 | tee phase5-systems.log
+          grep -q 'PHASE5_SYSTEMS_OK' phase5-systems.log
+          grep -q 'PHASE5_BOT_BUY_OK' phase5-systems.log
+          grep -q 'PHASE5_CAMERA_COLLISION_OK' phase5-systems.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|ERROR:' phase5-systems.log; then
+            echo "Phase 5 systems validation reported an error."
+            exit 1
+          fi
+          godot --headless --path . --script res://tests/phase5_debug_labels_test.gd 2>&1 | tee phase5-debug.log
+          grep -q 'PHASE5_DEBUG_LABELS_OK' phase5-debug.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|ERROR:' phase5-debug.log; then
+            echo "Phase 5 debug label validation reported an error."
+            exit 1
+          fi
+
       - name: Verify a four-client rounds match
         shell: bash
         run: |

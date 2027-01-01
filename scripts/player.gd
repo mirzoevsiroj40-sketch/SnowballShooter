@@ -1,14 +1,15 @@
 extends CharacterBody3D
 
 const SnowballScript = preload("res://scripts/snowball.gd")
+const CombatFx = preload("res://scripts/combat_fx.gd")
 const CharacterVisualScript = preload("res://scripts/character_visual.gd")
 const MatchRules = preload("res://scripts/match_rules.gd")
 const FighterCommand = preload("res://scripts/fighter_command.gd")
 
 const SPEED := 6.0
 const THROW_COOLDOWN := MatchRules.THROW_COOLDOWN
-const ACCELERATION := 14.0
-const DECELERATION := 18.0
+const ACCELERATION := 18.0
+const DECELERATION := 22.0
 const MOUSE_SENSITIVITY := 0.0025
 const TOUCH_SENSITIVITY := 0.0015
 const SNOWBALL_SPEED := 26.0
@@ -139,7 +140,7 @@ func _build_character() -> void:
 	var spring := SpringArm3D.new()
 	spring.name = "CameraCollisionArm"
 	spring.spring_length = CAMERA_DISTANCE
-	spring.margin = 0.18
+	spring.margin = 0.28
 	spring.collision_mask = 1
 	var camera_collision_shape := SphereShape3D.new()
 	camera_collision_shape.radius = CAMERA_COLLISION_RADIUS
@@ -169,7 +170,25 @@ func _process(delta: float) -> void:
 	camera_yaw_pivot.rotation.y = lerp_angle(camera_yaw_pivot.rotation.y, target_camera_yaw, rotation_weight)
 	camera_pivot.rotation.x = lerp_angle(camera_pivot.rotation.x, target_camera_pitch, rotation_weight)
 	_tick_camera_shake(delta)
+	_pull_camera_out_of_walls()
 	_fade_camera_blockers()
+
+
+func _pull_camera_out_of_walls() -> void:
+	if camera == null:
+		return
+	var space := get_world_3d().direct_space_state
+	var from := global_position + Vector3.UP * 1.35
+	var to := camera.global_position
+	var query := PhysicsRayQueryParameters3D.create(from, to)
+	query.exclude = [get_rid()]
+	query.collision_mask = 1
+	var hit := space.intersect_ray(query)
+	if hit.is_empty():
+		return
+	var point: Vector3 = hit.get("position", to)
+	var normal: Vector3 = hit.get("normal", Vector3.UP)
+	camera.global_position = point + normal * 0.22
 
 
 func _physics_process(delta: float) -> void:
@@ -239,7 +258,7 @@ func _physics_process(delta: float) -> void:
 	if scene != null and scene.get("current_map_id") != null:
 		var MapCatalog = load("res://scripts/map_catalog.gd")
 		if MapCatalog.on_ice(String(scene.get("current_map_id")), global_position):
-			rate *= 0.38
+			rate *= 0.22 if direction.length() <= 0.05 else 0.42
 	horizontal_velocity = horizontal_velocity.move_toward(target_velocity, rate * delta)
 	velocity.x = horizontal_velocity.x
 	velocity.z = horizontal_velocity.z
@@ -268,6 +287,8 @@ func _physics_process(delta: float) -> void:
 	var locomotion_clip := _select_locomotion_clip(moving, sprinting, input_magnitude, _is_moving_up_stairs(direction))
 	var speed_ratio := clampf(actual_speed / (SPEED * SPRINT_SPEED_MULTIPLIER), 0.0, 1.0)
 	visual.call("set_player_locomotion", locomotion_clip, speed_ratio, delta, actual_speed)
+	_tick_footprints(delta, actual_speed)
+	_tick_snow_kicks(delta, actual_speed, running_now)
 
 
 func _update_visual_facing(delta: float, actual_speed: float) -> void:
@@ -275,8 +296,23 @@ func _update_visual_facing(delta: float, actual_speed: float) -> void:
 		return
 	if bool(visual.get("throw_aim_active")):
 		return
-	if actual_speed > 0.12:
+	var local_move := Vector3.ZERO
+	if camera_yaw_pivot != null:
+		local_move = camera_yaw_pivot.global_basis.inverse() * Vector3(velocity.x, 0.0, velocity.z)
+	var strafing := actual_speed > 0.35 and absf(local_move.x) > absf(local_move.z) * 0.85
+	if strafing:
+		visual.rotation.y = camera_yaw_pivot.rotation.y
+		if visual.has_method("set_strafe_lean"):
+			visual.call("set_strafe_lean", clampf(local_move.x / maxf(actual_speed, 0.01), -1.0, 1.0))
+		visual.rotation.z = lerpf(visual.rotation.z, clampf(local_move.x / maxf(actual_speed, 0.01), -1.0, 1.0) * -0.16, 1.0 - exp(-10.0 * delta))
+	elif actual_speed > 0.12:
+		if visual.has_method("set_strafe_lean"):
+			visual.call("set_strafe_lean", 0.0)
+		visual.rotation.z = lerpf(visual.rotation.z, 0.0, 1.0 - exp(-10.0 * delta))
 		visual.call("face_horizontal_velocity", Vector3(velocity.x, 0.0, velocity.z), delta)
+	elif visual.has_method("set_strafe_lean"):
+		visual.call("set_strafe_lean", 0.0)
+		visual.rotation.z = lerpf(visual.rotation.z, 0.0, 1.0 - exp(-10.0 * delta))
 
 
 func _get_camera_relative_direction(input_dir: Vector2) -> Vector3:
@@ -324,6 +360,32 @@ func _apply_camera_drag(relative: Vector2, sensitivity: float) -> void:
 
 
 var _faded_meshes: Array[MeshInstance3D] = []
+
+
+var footprint_timer := 0.0
+
+
+var snow_kick_timer := 0.0
+
+
+func _tick_snow_kicks(delta: float, speed: float, running_now: bool) -> void:
+	snow_kick_timer = maxf(0.0, snow_kick_timer - delta)
+	if not running_now or speed < 4.0 or snow_kick_timer > 0.0 or not is_on_floor():
+		return
+	snow_kick_timer = 0.16
+	var scene := get_tree().current_scene
+	if scene != null:
+		CombatFx.spawn_snow_kick(scene, global_position)
+
+
+func _tick_footprints(delta: float, speed: float) -> void:
+	footprint_timer = maxf(0.0, footprint_timer - delta)
+	if speed < 2.2 or footprint_timer > 0.0 or not is_on_floor():
+		return
+	footprint_timer = 0.22
+	var scene := get_tree().current_scene
+	if scene != null:
+		CombatFx.spawn_footprint(scene, global_position)
 
 
 func _fade_camera_blockers() -> void:
@@ -445,6 +507,12 @@ func _apply_player_hit(source_position: Vector3, killer: Node = null) -> void:
 		return
 	if armor_hits > 0:
 		armor_hits -= 1
+		if hud != null and hud.has_method("show_hurt_vignette"):
+			hud.call("show_hurt_vignette")
+		if is_instance_valid(visual) and visual.has_method("play_hit_react"):
+			visual.call("play_hit_react", source_position)
+		elif is_instance_valid(visual) and visual.has_method("flash_hit"):
+			visual.call("flash_hit")
 		return
 	health = 0
 	knocked_out = true
@@ -459,9 +527,13 @@ func _apply_player_hit(source_position: Vector3, killer: Node = null) -> void:
 	if hurtbox != null:
 		hurtbox.collision_layer = 0
 	if is_instance_valid(visual):
+		if visual.has_method("note_hit_direction"):
+			visual.call("note_hit_direction", source_position)
 		visual.call("play_ko")
 		visual.call("set_held_snowball_visible", false)
 	_punch_camera_shake(0.55)
+	if hud != null and hud.has_method("show_hurt_vignette"):
+		hud.call("show_hurt_vignette")
 	var scene := get_tree().current_scene
 	if scene != null and scene.has_method("register_knockout"):
 		scene.call("register_knockout", self, killer)
@@ -576,6 +648,12 @@ func _select_locomotion_clip(moving: bool, sprinting: bool, input_magnitude: flo
 	if not moving:
 		return idle_default_clip
 	if sprinting:
+		var planar := Vector3(velocity.x, 0.0, velocity.z)
+		var lateral := 0.0
+		if camera_yaw_pivot != null and planar.length() > 0.05:
+			lateral = absf(planar.normalized().dot(camera_yaw_pivot.global_basis.x))
+		if lateral > 0.62:
+			return "Running Arc"
 		return "Run"
 	if input_magnitude <= JOYSTICK_WALK_LIMIT:
 		return "Walking"
@@ -658,8 +736,6 @@ func throw_snowball() -> void:
 	var audio := get_tree().get_first_node_in_group("game_audio")
 	if audio != null and audio.has_method("play_throw"):
 		audio.call("play_throw")
-	if visual != null and visual.has_method("set_held_snowball_visible"):
-		visual.call("set_held_snowball_visible", false)
 	if visual != null and visual.has_method("begin_throw_aim"):
 		var aim_point := _get_throw_aim_point()
 		visual.call("begin_throw_aim", aim_point - global_position)
@@ -731,6 +807,8 @@ func _release_snowball() -> void:
 			visual.call("set_held_snowball_visible", false)
 		get_tree().create_timer(0.16).timeout.connect(_restore_held_snowball)
 		return
+	if visual != null and visual.has_method("set_held_snowball_visible"):
+		visual.call("set_held_snowball_visible", false)
 	var ball = SnowballScript.new()
 	ball.owner_player = self
 	get_tree().current_scene.add_child(ball)
@@ -771,6 +849,8 @@ func _play_throw_animation() -> void:
 func _restore_held_snowball() -> void:
 	if knocked_out or not is_instance_valid(visual):
 		return
+	if visual.get("throw_pose_locked") == true:
+		return
 	if visual.has_method("set_held_snowball_visible"):
 		visual.call("set_held_snowball_visible", true)
 
@@ -786,7 +866,7 @@ func _tick_respawn(delta: float) -> void:
 		return
 	ko_elapsed += delta
 	if is_instance_valid(visual) and visual.has_method("set_ko_progress"):
-		var fade := 0.0 if ko_elapsed < 0.85 else clampf((ko_elapsed - 0.85) / maxf(MatchRules.KO_FADE - 0.85, 0.2), 0.0, 1.0)
+		var fade := clampf(ko_elapsed / maxf(MatchRules.KO_FADE, 0.4), 0.0, 1.0)
 		visual.call("set_ko_progress", fade)
 	respawn_timer = maxf(0.0, respawn_timer - delta)
 	if respawn_timer <= 0.0 and not rounds_mode:

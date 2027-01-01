@@ -66,18 +66,12 @@ static func _rink(host: Node3D) -> void:
 	var mesh := BoxMesh.new()
 	mesh.size = Vector3(13.2, 0.08, 9.2)
 	ice.mesh = mesh
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color(0.32, 0.70, 0.92)
-	mat.roughness = 0.04
-	mat.metallic = 0.25
-	mat.emission_enabled = true
-	mat.emission = Color(0.22, 0.48, 0.68)
-	mat.emission_energy_multiplier = 0.25
+	var shader := load("res://assets/fx/ice.gdshader") as Shader
+	var mat := ShaderMaterial.new()
+	mat.shader = shader
 	ice.material_override = mat
 	ice.position = Vector3(0.0, 0.05, 0.0)
 	host.add_child(ice)
-	ArenaBuilder._mesh_box(host, Vector3(0.0, 0.1, 0.0), Vector3(0.14, 0.02, 8.6), "metal", Color(0.86, 0.16, 0.18), 0.0, 1.0)
-	ArenaBuilder._mesh_box(host, Vector3(0.0, 0.1, 0.0), Vector3(12.4, 0.02, 0.1), "metal", Color(0.92, 0.94, 0.96), 0.0, 1.0)
 	var board := Color(0.16, 0.40, 0.62)
 	for z in [-4.8, 4.8]:
 		ArenaBuilder._solid_box(host, Vector3(-3.5, 0.55, z), Vector3(5.6, 1.1, 0.2), "wood", board, 0.05, 1.0)

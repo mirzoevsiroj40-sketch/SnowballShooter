@@ -13,6 +13,7 @@ const MAX_PITCH := 0.523599  # 30 degrees
 
 var yaw := 0.0
 var pitch := 0.0
+var end_pose := ""
 
 
 func set_aim_twist(yaw_radians: float, pitch_radians: float) -> void:
@@ -25,16 +26,43 @@ func apply_now() -> void:
 
 
 func _process_modification_with_delta(_delta: float) -> void:
-	if absf(yaw) < 0.0005 and absf(pitch) < 0.0005:
-		return
 	var skeleton := get_skeleton()
 	if skeleton == null:
+		return
+	if not end_pose.is_empty():
+		_apply_end_pose(skeleton)
+	if absf(yaw) < 0.0005 and absf(pitch) < 0.0005:
 		return
 	for index in range(SPINE_BONES.size()):
 		var bone_index := skeleton.find_bone(SPINE_BONES[index])
 		if bone_index < 0:
 			continue
 		_twist_bone(skeleton, bone_index, yaw * BONE_WEIGHTS[index], pitch * BONE_WEIGHTS[index])
+
+
+func _apply_end_pose(skeleton: Skeleton3D) -> void:
+	var left := skeleton.find_bone("mixamorig6_LeftArm")
+	var right := skeleton.find_bone("mixamorig6_RightArm")
+	var spine := skeleton.find_bone("mixamorig6_Spine")
+	if end_pose == "victory":
+		_spin_bone(skeleton, left, Vector3.FORWARD, -2.45)
+		_spin_bone(skeleton, right, Vector3.FORWARD, 2.45)
+		_spin_bone(skeleton, spine, Vector3.RIGHT, -0.12)
+	elif end_pose == "defeat":
+		_spin_bone(skeleton, spine, Vector3.RIGHT, 0.82)
+		_spin_bone(skeleton, left, Vector3.FORWARD, 0.28)
+		_spin_bone(skeleton, right, Vector3.FORWARD, -0.28)
+		var head := skeleton.find_bone("mixamorig6_Head")
+		var neck := skeleton.find_bone("mixamorig6_Neck")
+		_spin_bone(skeleton, neck, Vector3.RIGHT, 0.52)
+		_spin_bone(skeleton, head, Vector3.RIGHT, 0.95)
+
+
+func _spin_bone(skeleton: Skeleton3D, bone_index: int, axis: Vector3, angle: float) -> void:
+	if bone_index < 0:
+		return
+	var pose := skeleton.get_bone_pose_rotation(bone_index)
+	skeleton.set_bone_pose_rotation(bone_index, pose * Quaternion(axis, angle))
 
 
 func _twist_bone(skeleton: Skeleton3D, bone_index: int, yaw_radians: float, pitch_radians: float) -> void:

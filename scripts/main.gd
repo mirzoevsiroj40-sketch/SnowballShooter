@@ -12,6 +12,8 @@ const MatchStateScript = preload("res://scripts/match_state.gd")
 const GameSettingsScript = preload("res://scripts/game_settings.gd")
 const BotDifficulty = preload("res://scripts/bot_difficulty.gd")
 const MapCatalog = preload("res://scripts/map_catalog.gd")
+const Phase3Rules = preload("res://scripts/phase3_rules.gd")
+const Phase3Balance = preload("res://scripts/phase3_balance.gd")
 const SnowballScript = preload("res://scripts/snowball.gd")
 const CharacterScene = preload("res://assets/characters/mixamo_character_work.glb")
 const BreathingIdleScene = preload("res://assets/characters/animations/Breathing Idle.fbx")
@@ -105,7 +107,16 @@ func _prewarm_runtime() -> void:
 	await prewarm.start(self, hud)
 
 
+var review_camera_locked := false
+var review_shot_active := false
+
+
 func _process(delta: float) -> void:
+	if review_camera_locked:
+		var locked_review := get_node_or_null("ReviewCamera") as Camera3D
+		if locked_review != null:
+			locked_review.current = true
+			locked_review.make_current()
 	_follow_atmosphere()
 	_orbit_menu_camera(delta)
 	if online_active:
@@ -129,44 +140,96 @@ func _process(delta: float) -> void:
 		_finish_tdm(result)
 
 
+var plain_look := false
+
+
 func _create_environment() -> void:
+	plain_look = _read_look_param() == "plain"
 	var world := WorldEnvironment.new()
 	var env := Environment.new()
-	env.background_mode = Environment.BG_COLOR
-	env.background_color = SKY_COLOR
-	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color(0.78, 0.88, 0.98)
-	env.ambient_light_energy = 0.72
-	env.adjustment_enabled = true
-	env.adjustment_saturation = 1.18
-	env.adjustment_contrast = 1.04
-	env.fog_enabled = true
-	env.fog_mode = Environment.FOG_MODE_DEPTH
-	env.fog_light_color = Color(0.70, 0.84, 0.95)
-	env.fog_depth_begin = 28.0
-	env.fog_depth_end = 72.0
-	env.fog_depth_curve = 0.85
-	env.fog_sky_affect = 0.35
 	world.environment = env
+	world.name = "WorldEnvironment"
 	add_child(world)
 
 	var sun := DirectionalLight3D.new()
-	sun.rotation_degrees = Vector3(-52, -28, 0)
-	sun.light_energy = 1.12
-	sun.light_color = Color(1.0, 0.98, 0.92)
+	sun.rotation_degrees = Vector3(-28, -42, 0)
 	sun.shadow_enabled = true
-	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
-	sun.directional_shadow_max_distance = 28.0
-	sun.shadow_blur = 0.05
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+	sun.directional_shadow_max_distance = 36.0
+	sun.shadow_blur = 3.4
 	sun.shadow_bias = 0.03
 	sun.shadow_normal_bias = 0.8
 	add_child(sun)
 	sun_light = sun
 
+	_apply_world_look()
 	_create_sky_dome()
-	if not OS.has_feature("web"):
-		_create_snowfall()
+	_apply_world_look()
+	_create_snowfall()
+	_create_snow_sparkle()
 	_create_menu_camera()
+
+
+func _apply_world_look() -> void:
+	var world := get_node_or_null("WorldEnvironment") as WorldEnvironment
+	if world == null or world.environment == null:
+		return
+	var env := world.environment
+	if plain_look:
+		env.background_mode = Environment.BG_COLOR
+		env.background_color = SKY_COLOR
+		env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+		env.ambient_light_color = Color(0.78, 0.84, 0.90)
+		env.ambient_light_energy = 0.85
+		env.adjustment_enabled = false
+		env.tonemap_mode = Environment.TONE_MAPPER_LINEAR
+		env.fog_enabled = false
+		env.glow_enabled = false
+		env.ssao_enabled = false
+		if sun_light != null:
+			sun_light.light_energy = 1.05
+			sun_light.light_color = Color(1.0, 0.98, 0.94)
+			sun_light.shadow_blur = 0.4
+		if sky_dome != null:
+			sky_dome.visible = false
+		return
+	var sky := Sky.new()
+	var sky_material := ShaderMaterial.new()
+	sky_material.shader = load("res://assets/ui/sky_gradient_sky.gdshader") as Shader
+	sky.sky_material = sky_material
+	env.background_mode = Environment.BG_SKY
+	env.sky = sky
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = Color(0.80, 0.88, 0.96)
+	env.ambient_light_energy = 0.68
+	env.adjustment_enabled = true
+	env.adjustment_saturation = 1.04
+	env.adjustment_contrast = 1.14
+	env.adjustment_brightness = 1.04
+	env.tonemap_mode = Environment.TONE_MAPPER_ACES
+	env.tonemap_exposure = 1.02
+	env.fog_enabled = true
+	env.fog_mode = Environment.FOG_MODE_DEPTH
+	env.fog_light_color = Color(0.78, 0.88, 0.98)
+	env.fog_depth_begin = 46.0
+	env.fog_depth_end = 108.0
+	env.fog_depth_curve = 1.35
+	env.fog_sky_affect = 0.06
+	env.glow_enabled = true
+	env.glow_intensity = 0.22
+	env.glow_bloom = 0.03
+	env.glow_hdr_threshold = 1.05
+	env.ssao_enabled = DisplayServer.get_name() != "headless"
+	env.ssao_radius = 1.4
+	env.ssao_intensity = 1.6
+	env.ssao_power = 1.5
+	if sun_light != null:
+		sun_light.light_energy = 1.18
+		sun_light.light_color = Color(0.97, 0.98, 1.0)
+		sun_light.shadow_blur = 3.8
+		sun_light.rotation_degrees = Vector3(-32, -48, 0)
+	if sky_dome != null:
+		sky_dome.visible = false
 
 
 func _create_sky_dome() -> void:
@@ -189,7 +252,7 @@ func _create_sky_dome() -> void:
 func _create_snowfall() -> void:
 	snowfall = CPUParticles3D.new()
 	snowfall.name = "Snowfall"
-	snowfall.amount = 180
+	snowfall.amount = 72 if OS.has_feature("web") else 180
 	snowfall.lifetime = 3.6
 	snowfall.preprocess = 2.4
 	snowfall.local_coords = false
@@ -212,13 +275,65 @@ func _create_snowfall() -> void:
 	mesh.material = material
 	snowfall.mesh = mesh
 	add_child(snowfall)
-	snowfall.emitting = true
+	snowfall.emitting = not OS.has_feature("web")
+	snowfall.visible = not OS.has_feature("web")
 	if OS.has_feature("web"):
-		# WebGL can draw a snow particle as a stretched jacket glyph in TDM.
-		snowfall.visible = false
-		snowfall.emitting = false
-	else:
-		snowfall.emitting = true
+		_create_web_snow()
+
+
+func _create_snow_sparkle() -> void:
+	var sparkle := CPUParticles3D.new()
+	sparkle.name = "SnowSparkle"
+	sparkle.amount = 28 if OS.has_feature("web") else 48
+	sparkle.lifetime = 1.6
+	sparkle.preprocess = 0.8
+	sparkle.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	sparkle.emission_box_extents = Vector3(8.0, 0.4, 8.0)
+	sparkle.direction = Vector3(0.0, 1.0, 0.0)
+	sparkle.spread = 40.0
+	sparkle.initial_velocity_min = 0.05
+	sparkle.initial_velocity_max = 0.2
+	sparkle.gravity = Vector3.ZERO
+	sparkle.scale_amount_min = 0.2
+	sparkle.scale_amount_max = 0.45
+	var mesh := SphereMesh.new()
+	mesh.radius = 0.02
+	mesh.height = 0.04
+	var material := StandardMaterial3D.new()
+	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	material.albedo_color = Color(1.0, 1.0, 1.0, 0.85)
+	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mesh.material = material
+	sparkle.mesh = mesh
+	sparkle.position = Vector3(0.0, 0.2, 0.0)
+	add_child(sparkle)
+	sparkle.emitting = not OS.has_feature("web")
+	sparkle.visible = not OS.has_feature("web")
+
+
+func _create_web_snow() -> void:
+	var layer := CanvasLayer.new()
+	layer.name = "WebSnow"
+	layer.layer = 1
+	add_child(layer)
+	var flakes := CPUParticles2D.new()
+	flakes.name = "WebSnowFlakes"
+	flakes.amount = 36
+	flakes.lifetime = 4.0
+	flakes.preprocess = 2.0
+	flakes.emission_shape = CPUParticles2D.EMISSION_SHAPE_RECTANGLE
+	flakes.emission_rect_extents = Vector2(460, 8)
+	flakes.position = Vector2(422, -8)
+	flakes.direction = Vector2(0.15, 1.0)
+	flakes.spread = 12.0
+	flakes.initial_velocity_min = 18.0
+	flakes.initial_velocity_max = 36.0
+	flakes.gravity = Vector2(0, 8)
+	flakes.scale_amount_min = 1.4
+	flakes.scale_amount_max = 2.6
+	flakes.color = Color(1, 1, 1, 0.85)
+	layer.add_child(flakes)
+	flakes.emitting = true
 
 
 func _create_menu_camera() -> void:
@@ -274,9 +389,190 @@ func load_map(map_id: String) -> void:
 	arena_root.name = "ArenaRoot"
 	add_child(arena_root)
 	ArenaBuilder.build(arena_root, current_map_id)
+	_apply_map_grade(current_map_id)
+	if plain_look:
+		_apply_world_look()
 	_bake_navigation()
 	if match_state != null:
 		match_state.map_id = current_map_id
+
+
+func _apply_map_grade(map_id: String) -> void:
+	var world := get_node_or_null("WorldEnvironment") as WorldEnvironment
+	if world == null or world.environment == null:
+		return
+	var env := world.environment
+	match map_id:
+		"village":
+			env.fog_light_color = Color(0.82, 0.88, 0.94)
+			env.ambient_light_color = Color(0.84, 0.90, 0.96)
+			env.adjustment_saturation = 1.03
+		"port":
+			env.fog_light_color = Color(0.76, 0.86, 0.94)
+			env.ambient_light_color = Color(0.80, 0.88, 0.95)
+			env.adjustment_saturation = 1.02
+		"park":
+			env.fog_light_color = Color(0.80, 0.90, 0.98)
+			env.ambient_light_color = Color(0.84, 0.92, 0.98)
+			env.adjustment_saturation = 1.05
+		"base":
+			env.fog_light_color = Color(0.80, 0.86, 0.92)
+			env.ambient_light_color = Color(0.82, 0.88, 0.94)
+			env.adjustment_saturation = 1.02
+		_:
+			env.fog_light_color = Color(0.78, 0.88, 0.98)
+			env.ambient_light_color = Color(0.80, 0.88, 0.96)
+			env.adjustment_saturation = 1.04
+			env.adjustment_contrast = 1.14
+
+
+func _stage_end_lineup() -> void:
+	var blue_i := 0
+	var red_i := 0
+	var mvp: Node3D = null
+	for node in get_tree().get_nodes_in_group("combatant"):
+		if not (node is Node3D) or not node.has_method("get_team_id"):
+			continue
+		var body := node as Node3D
+		body.set("move_speed", 0.0)
+		body.set("throw_timer", 99.0)
+		body.set_physics_process(false)
+		if body.get("velocity") != null:
+			body.set("velocity", Vector3.ZERO)
+		if int(node.call("get_team_id")) == MatchRules.TEAM_BLUE:
+			body.global_position = Vector3(-2.7 + float(blue_i) * 1.35, 0.16, 8.05)
+			body.rotation.x = 0.0
+			body.rotation.y = PI
+			var winner_visual := body.get_node_or_null("CharacterVisual")
+			if winner_visual != null:
+				winner_visual.rotation = Vector3.ZERO
+				if winner_visual.has_method("clear_ko"):
+					winner_visual.call("clear_ko")
+				if winner_visual.has_method("play_victory"):
+					winner_visual.call("play_victory")
+			if body != player and (mvp == null or mvp == player):
+				mvp = body
+			elif mvp == null:
+				mvp = body
+			blue_i += 1
+		else:
+			var loser_spots := [Vector3(-5.55, 0.0, 6.35), Vector3(-4.35, 0.0, 5.65), Vector3(4.35, 0.0, 5.65), Vector3(5.55, 0.0, 6.35), Vector3(0.0, 0.0, 4.45)]
+			body.global_position = loser_spots[mini(red_i, loser_spots.size() - 1)]
+			body.rotation.x = 0.0
+			body.rotation.y = PI
+			var loser_visual := body.get_node_or_null("CharacterVisual")
+			if loser_visual != null:
+				loser_visual.rotation = Vector3.ZERO
+				loser_visual.position.y = 0.0
+				if loser_visual.has_method("clear_ko"):
+					loser_visual.call("clear_ko")
+				if loser_visual.has_method("play_defeat"):
+					loser_visual.call("play_defeat")
+			red_i += 1
+	if is_instance_valid(player) and player.get("camera") != null:
+		var play_camera: Camera3D = player.get("camera") as Camera3D
+		if play_camera != null:
+			play_camera.current = false
+	var lineup := get_node_or_null("EndLineupCamera") as Camera3D
+	if lineup == null:
+		lineup = Camera3D.new()
+		lineup.name = "EndLineupCamera"
+		add_child(lineup)
+	lineup.fov = 50.0
+	lineup.global_position = Vector3(0.0, 1.82, 15.1)
+	lineup.look_at(Vector3(0.0, 0.82, 6.0), Vector3.UP)
+	lineup.current = true
+	if get_node_or_null("WinnerPodium") == null:
+		var podium := MeshInstance3D.new()
+		podium.name = "WinnerPodium"
+		var podium_mesh := BoxMesh.new()
+		podium_mesh.size = Vector3(7.2, 0.18, 1.8)
+		podium.mesh = podium_mesh
+		var podium_mat := StandardMaterial3D.new()
+		podium_mat.albedo_color = Color(0.86, 0.90, 0.96)
+		podium_mat.roughness = 0.42
+		podium.material_override = podium_mat
+		add_child(podium)
+		podium.global_position = Vector3(0.0, 0.08, 8.05)
+	if get_node_or_null("EndFill") == null:
+		var fill := OmniLight3D.new()
+		fill.name = "EndFill"
+		fill.light_energy = 3.2
+		fill.light_color = Color(0.92, 0.96, 1.0)
+		fill.omni_range = 14.0
+		add_child(fill)
+		fill.global_position = Vector3(0.0, 3.4, 5.2)
+	if mvp != null and get_node_or_null("MvpMark") == null:
+		var mark := Label3D.new()
+		mark.name = "MvpMark"
+		mark.text = "MVP Маша"
+		mark.font_size = 72
+		mark.modulate = Color(1.0, 0.86, 0.28)
+		mark.outline_size = 10
+		mark.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		add_child(mark)
+		mark.font_size = 36
+		mark.global_position = Vector3(mvp.global_position.x + 0.85, 2.72, mvp.global_position.z)
+		var ring := MeshInstance3D.new()
+		ring.name = "MvpRing"
+		var torus := TorusMesh.new()
+		torus.inner_radius = 0.42
+		torus.outer_radius = 0.58
+		ring.mesh = torus
+		var ring_mat := StandardMaterial3D.new()
+		ring_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		ring_mat.albedo_color = Color(1.0, 0.84, 0.22)
+		ring_mat.emission_enabled = true
+		ring_mat.emission = Color(1.0, 0.82, 0.2)
+		ring_mat.emission_energy_multiplier = 1.6
+		ring.material_override = ring_mat
+		add_child(ring)
+		ring.global_position = mvp.global_position + Vector3(0.0, 0.04, 0.0)
+	elif mvp != null:
+		var existing_mark := get_node_or_null("MvpMark") as Node3D
+		if existing_mark != null:
+			existing_mark.global_position = Vector3(mvp.global_position.x + 0.85, 2.72, mvp.global_position.z)
+		var existing_ring := get_node_or_null("MvpRing") as Node3D
+		if existing_ring != null:
+			existing_ring.global_position = mvp.global_position + Vector3(0.0, 0.04, 0.0)
+	if hud != null and hud.get("phase3_ui") != null:
+		var end_ui: Node = hud.get("phase3_ui")
+		var dim := end_ui.get_node_or_null("Dim") as CanvasItem
+		if dim != null:
+			dim.visible = false
+
+
+func _hold_review_camera(from: Vector3, at: Vector3) -> void:
+	if is_instance_valid(player) and player.get("camera") != null:
+		var play_camera: Camera3D = player.get("camera") as Camera3D
+		if play_camera != null:
+			play_camera.current = false
+	var review := get_node_or_null("ReviewCamera") as Camera3D
+	if review == null:
+		review = Camera3D.new()
+		review.name = "ReviewCamera"
+		add_child(review)
+	review.fov = 46.0
+	review.global_position = from
+	review.look_at(at, Vector3.UP)
+	review.current = true
+	review.make_current()
+	review_camera_locked = true
+
+
+func _play_end_poses(blue_won: bool) -> void:
+	for node in get_tree().get_nodes_in_group("combatant"):
+		if not (node is Node):
+			continue
+		var visual := (node as Node).get_node_or_null("CharacterVisual")
+		if visual == null:
+			continue
+		var team := int(node.call("get_team_id")) if node.has_method("get_team_id") else 0
+		var won := (team == MatchRules.TEAM_BLUE and blue_won) or (team == MatchRules.TEAM_RED and not blue_won)
+		if won and visual.has_method("play_victory"):
+			visual.call("play_victory")
+		elif visual.has_method("play_defeat"):
+			visual.call("play_defeat")
 
 
 func _bake_navigation() -> void:
@@ -385,6 +681,10 @@ func apply_runtime_settings() -> void:
 	if sun_light != null:
 		var quality := String(game_settings.quality)
 		sun_light.shadow_enabled = bool(game_settings.shadows) and quality != "low"
+		var world := get_node_or_null("WorldEnvironment") as WorldEnvironment
+		if world != null and world.environment != null and not plain_look:
+			world.environment.ssao_enabled = quality != "low" and DisplayServer.get_name() != "headless"
+			world.environment.glow_enabled = quality != "low"
 		if quality == "high":
 			sun_light.directional_shadow_max_distance = 28.0
 		elif quality == "medium":
@@ -569,8 +869,13 @@ func _ensure_remote(fighter: Dictionary) -> void:
 		visual.name = "Visual"
 		remote.add_child(visual)
 		online_remotes[fighter_id] = remote
-	remote.global_position = Vector3(float(fighter.x), 0.0, float(fighter.z))
-	remote.rotation.y = float(fighter.yaw)
+	var next_pos := Vector3(float(fighter.x), 0.0, float(fighter.z))
+	var previous_pos: Vector3 = remote.get_meta("prev_pos", next_pos)
+	var remote_speed := previous_pos.distance_to(next_pos) / 0.05
+	remote.set_meta("prev_pos", next_pos)
+	remote.global_position = next_pos
+	remote.rotation.y = lerp_angle(remote.rotation.y, float(fighter.yaw), 0.45)
+	remote.set_meta("remote_speed", remote_speed)
 	_update_nameplate(remote, fighter)
 	var remote_visual := remote.get_node_or_null("Visual")
 	if remote_visual == null:
@@ -579,8 +884,13 @@ func _ensure_remote(fighter: Dictionary) -> void:
 		remote_visual.call("apply_team_look", int(fighter.get("team", MatchRules.TEAM_BLUE)))
 	var anim := int(fighter.anim)
 	if remote_visual != null and remote_visual.has_method("set_player_locomotion"):
-		var running := anim == 1
-		remote_visual.call("set_player_locomotion", "Running" if running else "Idle", 1.0 if running else 0.0, 0.05, 4.0 if running else 0.0)
+		var measured_speed := float(remote.get_meta("remote_speed", 0.0))
+		var clip := "Idle"
+		if measured_speed > 4.6 or anim == 1:
+			clip = "Run"
+		elif measured_speed > 0.2:
+			clip = "Walking"
+		remote_visual.call("set_player_locomotion", clip, clampf(measured_speed / 8.0, 0.0, 1.0), 0.05, measured_speed)
 	var previous_anim := int(remote.get_meta("anim", -1))
 	remote.set_meta("anim", anim)
 	if anim == 2 and previous_anim != 2 and remote_visual != null and remote_visual.has_method("play_throw"):
@@ -899,6 +1209,7 @@ func _finish_rounds_match() -> void:
 		hud.phase3_ui.move_child(hud.phase3_ui.score_panel, -1)
 		if hud.has_method("set_match_hud_visible"):
 			hud.set_match_hud_visible(false)
+	_play_end_poses(blue_rounds >= red_rounds)
 
 
 func _update_spectate() -> void:
@@ -1011,7 +1322,31 @@ func _revive_round_fighters() -> void:
 
 
 func _bot_buys() -> void:
-	pass
+	var difficulty := BotDifficulty.NORMAL
+	if match_state != null:
+		difficulty = BotDifficulty.normalize(String(match_state.difficulty))
+	for node in get_tree().get_nodes_in_group("combatant"):
+		if node == player or not (node is Node):
+			continue
+		if not node.has_method("get_team_id"):
+			continue
+		var money := 800
+		if node.get("bot_money") != null:
+			money = int(node.get("bot_money"))
+		var owned := {}
+		var plan := Phase3Rules.bot_buy_plan(money, difficulty, owned)
+		for item_id in plan:
+			var spec := Phase3Balance.item(String(item_id))
+			if spec.is_empty() or money < int(spec.price):
+				continue
+			money -= int(spec.price)
+			if String(item_id) == "vest":
+				node.set("armor_hits", 1)
+			elif String(item_id) == "boots":
+				node.set("gear_speed", 1.1)
+			elif String(item_id) == "quick":
+				node.set("throw_interval", maxf(0.35, float(node.get("throw_interval")) * 0.82))
+		node.set("bot_money", money)
 
 
 func buy_offline(item_id: String) -> void:
@@ -1125,8 +1460,19 @@ func _stage_phase3_shot(shot: String) -> void:
 			ui.refresh_score(end_rows, 1, 0, false)
 			ui.move_child(ui.score_panel, -1)
 			ui.score_panel.z_index = 4
+			ui.score_panel.visible = false
 			if hud.has_method("set_match_hud_visible"):
 				hud.set_match_hud_visible(false)
+			_play_end_poses(true)
+			_hide_lineup_clutter()
+			var end_world := get_node_or_null("WorldEnvironment") as WorldEnvironment
+			if end_world != null and end_world.environment != null:
+				end_world.environment.fog_enabled = false
+			for _hold in 8:
+				_stage_end_lineup()
+				_hide_lineup_clutter()
+				await get_tree().create_timer(0.08).timeout
+			Engine.time_scale = 0.0
 		"kick_confirm":
 			ui.score_panel.visible = true
 			ui.chat_log.visible = false
@@ -1281,6 +1627,10 @@ func register_knockout(victim: Node, killer: Node) -> void:
 	if killer != null and killer.has_method("get_team_id"):
 		killer_team = int(killer.call("get_team_id"))
 	var victim_team := int(victim.call("get_team_id")) if victim.has_method("get_team_id") else -1
+	CombatFx.spawn_ko_label(self, (victim as Node3D).global_position if victim is Node3D else Vector3.ZERO)
+	var victim_visual := victim.get_node_or_null("CharacterVisual") if victim is Node else null
+	if victim_visual != null and victim_visual.has_method("flash_hit"):
+		victim_visual.call("flash_hit")
 	if match_state != null:
 		match_state.record_knockout(killer_team, victim_team, killer == player)
 		blue_score = int(match_state.blue_score)
@@ -1339,6 +1689,7 @@ func _finish_tdm(result: String) -> void:
 		title = "ПОБЕДА КРАСНЫХ"
 	if hud:
 		hud.show_end_screen(title, "Ваши нокауты: %d" % player_kills)
+	_play_end_poses(result != "red")
 
 
 func debug_end_timer() -> void:
@@ -1359,6 +1710,7 @@ func _apply_shot_director() -> void:
 	var shot := _read_shot_param()
 	if shot.is_empty():
 		return
+	review_shot_active = true
 	call_deferred("_run_shot", shot)
 
 
@@ -1374,6 +1726,19 @@ func _apply_god_query() -> void:
 				god_value = String(arg).substr(4)
 	if god_value == "1":
 		hud.call("set_god_mode", true, false)
+
+
+func _read_look_param() -> String:
+	if OS.has_feature("web"):
+		var search := str(JavaScriptBridge.eval("window.location.search", true))
+		var marker := "look="
+		var index := search.find(marker)
+		if index >= 0:
+			return search.substr(index + marker.length()).split("&")[0]
+	for arg in OS.get_cmdline_user_args():
+		if String(arg).begins_with("look="):
+			return String(arg).substr(5)
+	return ""
 
 
 func _read_shot_param() -> String:
@@ -1427,6 +1792,35 @@ func _run_shot(shot: String) -> void:
 			return_to_menu()
 			if hud != null and hud.has_method("show_match_setup"):
 				hud.call("show_match_setup")
+		"yard_compare", "before_yard", "after_yard":
+			if match_state != null:
+				match_state.map_id = "yard"
+				match_state.team_size = 4
+			start_tdm()
+			shot_lock = true
+			await get_tree().create_timer(0.45).timeout
+			if is_instance_valid(player):
+				player.global_position = Vector3(-1.6, 0.05, 7.6)
+				player.rotation.y = 0.15
+				player.set("target_camera_yaw", 0.0)
+				player.set("throw_timer", 99.0)
+				player.set_physics_process(false)
+			var staged := 0
+			for node in get_tree().get_nodes_in_group("combatant"):
+				if node == player or not (node is Node3D):
+					continue
+				(node as Node3D).set_physics_process(false)
+				node.set("throw_timer", 99.0)
+				node.set("move_speed", 0.0)
+				if staged == 0:
+					(node as Node3D).global_position = Vector3(1.8, 0.05, 2.4)
+				elif staged == 1:
+					(node as Node3D).global_position = Vector3(-2.4, 0.05, 1.1)
+				elif staged == 2:
+					(node as Node3D).global_position = Vector3(3.4, 0.05, -1.6)
+				staged += 1
+			_hold_review_camera(Vector3(0.15, 1.92, 11.6), Vector3(0.0, 1.62, 0.6))
+			Engine.time_scale = 0.0
 		"yard_spawn", "village_spawn", "port_spawn", "park_spawn", "base_spawn", "yard_match", "village_match", "port_match", "park_match", "base_match", "yard_angle", "village_angle", "port_angle", "park_angle", "base_angle":
 			var map_id := shot.get_slice("_", 0)
 			if match_state != null:
@@ -1439,12 +1833,16 @@ func _run_shot(shot: String) -> void:
 			elif shot.ends_with("_angle"):
 				if hud != null:
 					hud.visible = false
+				for node in get_tree().get_nodes_in_group("combatant"):
+					if node is Node3D:
+						(node as Node3D).visible = false
 				var beauty := Camera3D.new()
 				beauty.fov = 48.0
 				add_child(beauty)
 				if map_id == "port":
+					beauty.fov = 52.0
 					beauty.global_position = Vector3(0.5, 11.0, 15.4)
-					beauty.look_at(Vector3(-0.5, 1.0, -2.0), Vector3.UP)
+					beauty.look_at(Vector3(1.4, 1.6, -3.2), Vector3.UP)
 				elif map_id == "base":
 					beauty.global_position = Vector3(-8.0, 8.5, 14.5)
 					beauty.look_at(Vector3(2.0, 1.0, -1.0), Vector3.UP)
@@ -1458,6 +1856,7 @@ func _run_shot(shot: String) -> void:
 					beauty.global_position = Vector3(11.5, 7.4, 12.5)
 					beauty.look_at(Vector3(0.0, 1.1, 0.0), Vector3.UP)
 				beauty.current = true
+				Engine.time_scale = 0.0
 		"game", "waves":
 			start_waves()
 		"map", "overview":
@@ -1510,12 +1909,350 @@ func _run_shot(shot: String) -> void:
 			start_tdm()
 			await get_tree().create_timer(0.4).timeout
 			_stage_reticle()
+		"phase5_water", "phase5_ice":
+			if match_state != null:
+				match_state.map_id = "port" if shot == "phase5_water" else "park"
+			start_tdm()
+			await get_tree().create_timer(0.3).timeout
+			_hide_other_fighters()
+			if is_instance_valid(player):
+				player.visible = false
+			if hud != null:
+				hud.visible = false
+			var fx_world := get_node_or_null("WorldEnvironment") as WorldEnvironment
+			if fx_world != null and fx_world.environment != null:
+				fx_world.environment.fog_enabled = false
+			if shot == "phase5_water":
+				_hold_review_camera(Vector3(11.4, 2.35, 4.8), Vector3(16.6, 0.05, -1.2))
+			else:
+				_hold_review_camera(Vector3(0.4, 1.35, 3.15), Vector3(0.0, 0.06, 0.0))
+			Engine.time_scale = 0.0
+		"phase5_strafe", "phase5_kicks", "phase5_camera", "phase5_buy":
+			if shot == "phase5_buy":
+				if match_state != null:
+					match_state.team_size = 3
+					match_state.difficulty = "hard"
+				start_rounds()
+				await get_tree().create_timer(0.4).timeout
+				for _hide in 8:
+					if hud != null and hud.get("phase3_ui") != null:
+						var buy_ui: Node = hud.get("phase3_ui")
+						if buy_ui.get("buy_panel") != null:
+							buy_ui.buy_panel.visible = false
+					await get_tree().create_timer(0.1).timeout
+				var bought := 0
+				for node in get_tree().get_nodes_in_group("combatant"):
+					if node != player and int(node.get("armor_hits")) > 0:
+						bought += 1
+				if review_shot_active and get_node_or_null("BuyMark") == null:
+					var buy_mark := Label3D.new()
+					buy_mark.name = "BuyMark"
+					buy_mark.text = "BOT BUY x%d" % bought
+					buy_mark.font_size = 42
+					buy_mark.modulate = Color(1.0, 0.92, 0.35)
+					buy_mark.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+					add_child(buy_mark)
+					buy_mark.global_position = player.global_position + Vector3(0.0, 2.15, -1.6)
+				_hold_review_camera(player.global_position + Vector3(2.6, 1.5, 2.2), player.global_position + Vector3(0.0, 1.1, 0.0))
+				Engine.time_scale = 0.0
+			else:
+				start_tdm()
+				await get_tree().create_timer(0.25).timeout
+				if shot == "phase5_camera" and is_instance_valid(player):
+					_hide_other_fighters()
+					player.global_position = Vector3(0.0, 0.05, 14.55)
+					player.set("target_camera_yaw", 0.0)
+					player.set("target_camera_pitch", -0.08)
+					for _settle in 24:
+						await get_tree().physics_frame
+					var cam: Camera3D = player.get("camera") as Camera3D
+					var cam_distance := 0.0
+					if cam != null:
+						cam_distance = cam.global_position.distance_to(player.global_position)
+						cam.current = true
+					if hud != null:
+						hud.visible = true
+					if review_shot_active and cam != null and get_node_or_null("CamMark") == null:
+						var cam_mark := Label3D.new()
+						cam_mark.name = "CamMark"
+						cam_mark.text = "CAM PULL %.2fm / 2.52m" % cam_distance
+						cam_mark.font_size = 28
+						cam_mark.modulate = Color(1.0, 0.92, 0.3)
+						cam_mark.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+						cam_mark.no_depth_test = true
+						add_child(cam_mark)
+						cam_mark.global_position = player.global_position + Vector3(1.15, 1.15, -1.1)
+					Engine.time_scale = 0.0
+				elif is_instance_valid(player):
+					_hide_other_fighters()
+					player.set("target_camera_yaw", 0.0)
+					player.set("quick_run_enabled", shot == "phase5_kicks")
+					player.global_position = Vector3(0.0, 0.05, 6.4)
+					for _land in 36:
+						await get_tree().physics_frame
+						if player.is_on_floor() and player.get("visual") != null:
+							var land_state := String(player.visual.get("rigged_current_state"))
+							if land_state in ["idle", "walk", "run", "clip_idle_(1)"]:
+								break
+					if shot == "phase5_strafe":
+						player.set_physics_process(false)
+						if hud != null:
+							hud.visible = false
+					if player.get("visual") != null:
+						player.visual.rotation.y = 0.0
+						player.visual.set("rigged_action_lock", 0.0)
+					for _step in 16:
+						if shot == "phase5_strafe":
+							player.global_position = Vector3(0.0, 0.05, 6.4)
+							player.velocity = Vector3.ZERO
+							if player.get("visual") != null:
+								player.visual.rotation.y = 0.0
+								player.visual.set("rigged_action_lock", 0.0)
+								if player.visual.has_method("set_held_snowball_visible"):
+									player.visual.call("set_held_snowball_visible", false)
+								if player.visual.has_method("set_player_locomotion"):
+									player.visual.call("set_player_locomotion", "Walking", 0.55, get_physics_process_delta_time(), 2.8)
+								if player.visual.has_method("set_strafe_lean"):
+									player.visual.call("set_strafe_lean", 1.0)
+							player.rotation.y = -1.15
+							_hold_review_camera(Vector3(2.85, 1.28, 7.55), Vector3(0.0, 1.02, 6.4))
+						else:
+							player.velocity.x = 0.0
+							player.velocity.z = -7.4
+							if player.get("visual") != null:
+								player.visual.set("rigged_action_lock", 0.0)
+								if player.visual.has_method("set_player_locomotion"):
+									player.visual.call("set_player_locomotion", "Run", 1.0, get_physics_process_delta_time(), 7.4)
+							if _step % 3 == 0:
+								CombatFx.spawn_snow_kick(self, player.global_position + Vector3(0.0, 0.0, 0.15))
+							_hold_review_camera(player.global_position + Vector3(2.35, 1.15, 2.15), player.global_position + Vector3(0.0, 0.85, -0.35))
+						await get_tree().physics_frame
+					if review_shot_active and shot == "phase5_strafe" and get_node_or_null("StrafeMark") == null:
+						var strafe_mark := Label3D.new()
+						strafe_mark.name = "StrafeMark"
+						strafe_mark.text = "STRAFE"
+						strafe_mark.font_size = 36
+						strafe_mark.modulate = Color(1.0, 0.92, 0.3)
+						strafe_mark.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+						add_child(strafe_mark)
+						strafe_mark.global_position = player.global_position + Vector3(0.0, 2.15, 0.0)
+					Engine.time_scale = 0.0
+		"phase5_throw":
+			start_tdm()
+			shot_lock = true
+			await get_tree().create_timer(0.35).timeout
+			_hide_other_fighters()
+			if is_instance_valid(player):
+				player.global_position = Vector3(0.0, 0.05, 6.8)
+				player.set("throw_timer", 99.0)
+				player.set("target_camera_yaw", 0.0)
+				player.set_physics_process(false)
+				if player.get("visual") != null:
+					player.visual.rotation.y = -0.35
+					if player.visual.has_method("lock_throw_pose"):
+						player.visual.call("lock_throw_pose")
+					if player.visual.has_method("set_held_snowball_visible"):
+						player.visual.call("set_held_snowball_visible", false)
+			for _throw_hold in 6:
+				if player.get("visual") != null and player.visual.has_method("lock_throw_pose"):
+					player.visual.call("lock_throw_pose")
+				await get_tree().process_frame
+			_hide_review_weather()
+			_spawn_review_throw()
+			_hold_review_camera(Vector3(3.55, 1.48, 3.55), Vector3(0.15, 1.22, 6.45))
+			Engine.time_scale = 0.0
+		"phase5_ko", "phase5_ko_fall", "phase5_ko_down", "phase5_react":
+			start_tdm()
+			await get_tree().create_timer(0.2).timeout
+			_hide_review_weather()
+			_hide_other_fighters()
+			if is_instance_valid(player):
+				player.visible = false
+				player.set_physics_process(false)
+			var victims: Array[Node3D] = []
+			for node in get_tree().get_nodes_in_group("combatant"):
+				if node != player and node is Node3D and node.has_method("take_hit"):
+					victims.append(node as Node3D)
+					if shot != "phase5_react" or victims.size() >= 2:
+						break
+			var progress := 0.0
+			if shot == "phase5_ko_fall":
+				progress = 0.42
+			elif shot == "phase5_react":
+				progress = 0.0
+			elif shot == "phase5_ko_down":
+				progress = 0.78
+			if hud != null:
+				hud.visible = false
+			var stage := Vector3(0.0, 0.05, 6.4)
+			for index in victims.size():
+				var victim := victims[index]
+				victim.visible = true
+				victim.set_physics_process(false)
+				victim.set("knocked_out", false)
+				var side := 0.0 if shot != "phase5_react" else (1.25 if index == 0 else -1.25)
+				victim.global_position = stage + Vector3(side, 0.0, 0.0)
+				victim.rotation.y = PI
+				var source := stage + Vector3(0.0, 0.0, 2.4)
+				if shot == "phase5_react" and index == 1:
+					source = victim.global_position + Vector3(2.8, 0.0, 0.2)
+				elif shot == "phase5_react":
+					source = victim.global_position + Vector3(-2.8, 0.0, 0.2)
+				var victim_visual := victim.get_node_or_null("CharacterVisual")
+				if victim_visual != null and victim_visual.has_method("clear_ko"):
+					victim_visual.call("clear_ko")
+				if shot == "phase5_react" or shot == "phase5_ko":
+					victim.rotation.y = 0.0
+					if victim_visual != null:
+						victim_visual.rotation = Vector3.ZERO
+					if victim_visual != null and victim_visual.has_method("hold_react_review"):
+						victim_visual.call("hold_react_review", source)
+					elif victim_visual != null and victim_visual.has_method("play_hit_react"):
+						victim_visual.call("play_hit_react", source)
+				else:
+					victim.rotation.y = 0.0
+					victim.set("knocked_out", true)
+					victim.set("ko_elapsed", progress * MatchRules.KO_FADE)
+					if victim_visual != null and victim_visual.has_method("note_hit_direction"):
+						victim_visual.call("note_hit_direction", source)
+					if victim_visual != null and victim_visual.has_method("hold_ko_review"):
+						victim_visual.call("hold_ko_review", progress)
+					elif victim_visual != null and victim_visual.has_method("set_ko_progress"):
+						victim_visual.call("set_ko_progress", progress)
+			for _react_hold in 10:
+				await get_tree().process_frame
+			for index in victims.size():
+				var victim := victims[index]
+				var held_visual := victim.get_node_or_null("CharacterVisual")
+				if shot != "phase5_react" and shot != "phase5_ko" and held_visual != null and held_visual.has_method("hold_ko_review"):
+					held_visual.call("hold_ko_review", progress)
+				elif shot != "phase5_react" and shot != "phase5_ko" and held_visual != null and held_visual.has_method("set_ko_progress"):
+					held_visual.call("set_ko_progress", progress)
+				if (shot == "phase5_ko" or shot == "phase5_react") and held_visual != null:
+					var react_source := stage + Vector3(0.0, 0.0, 2.4)
+					if shot == "phase5_react":
+						react_source = victim.global_position + Vector3(-2.8 if index == 0 else 2.8, 0.0, 0.2)
+					if held_visual.has_method("hold_react_review"):
+						held_visual.call("hold_react_review", react_source)
+					elif held_visual.has_method("play_hit_react"):
+						held_visual.call("play_hit_react", react_source)
+			if shot == "phase5_ko" and victims.size() > 0:
+				CombatFx.spawn_ko_label(self, victims[0].global_position)
+				CombatFx.spawn_hit_puff(self, victims[0].global_position + Vector3(0.18, 1.02, 0.22))
+			elif shot == "phase5_ko_fall" and victims.size() > 0:
+				CombatFx.spawn_ko_label(self, victims[0].global_position)
+			var focus := stage + Vector3(0.0, 0.95, 0.0)
+			if shot == "phase5_ko_fall":
+				focus = stage + Vector3(0.15, 0.62, 0.0)
+			elif shot == "phase5_ko_down":
+				focus = stage + Vector3(0.2, 0.28, 0.0)
+			elif shot == "phase5_react":
+				focus = stage + Vector3(0.0, 1.15, 0.0)
+			if shot == "phase5_react":
+				_hold_review_camera(focus + Vector3(0.0, 0.28, 4.15), focus)
+				_place_review_label("LeftHitMark", "HIT FROM LEFT", stage + Vector3(1.25, 2.15, 0.0))
+				_place_review_label("RightHitMark", "HIT FROM RIGHT", stage + Vector3(-1.25, 2.15, 0.0))
+			elif shot == "phase5_ko":
+				_hold_review_camera(stage + Vector3(2.45, 1.22, 2.15), stage + Vector3(0.0, 1.08, 0.0))
+			elif shot == "phase5_ko_fall":
+				_hold_review_camera(stage + Vector3(2.55, 1.18, 2.35), stage + Vector3(0.05, 0.72, 0.0))
+			else:
+				_hold_review_camera(stage + Vector3(2.35, 1.05, 2.45), stage + Vector3(0.05, 0.28, 0.0))
+			Engine.time_scale = 0.0
+		"phase5_cover":
+			if match_state != null:
+				match_state.map_id = "yard"
+				match_state.team_size = 3
+				match_state.difficulty = "expert"
+			start_tdm()
+			shot_lock = true
+			var cover_bot: Node3D = null
+			for node in get_tree().get_nodes_in_group("combatant"):
+				if node.has_method("_apply_difficulty"):
+					node.call("_apply_difficulty")
+				if cover_bot == null and node != player and node is Node3D and node.has_method("get_team_id") and int(node.call("get_team_id")) == MatchRules.TEAM_RED:
+					cover_bot = node as Node3D
+				elif node != player:
+					node.visible = false
+					node.set_physics_process(false)
+			if is_instance_valid(player):
+				player.global_position = Vector3(1.4, 0.05, 6.4)
+				player.set("throw_timer", 99.0)
+				player.visible = false
+			if hud != null:
+				hud.visible = false
+			if review_shot_active and get_node_or_null("CoverMark") == null:
+				var mark := Label3D.new()
+				mark.name = "CoverMark"
+				mark.text = "EXPERT COVER"
+				mark.font_size = 28
+				mark.modulate = Color(1.0, 0.9, 0.3)
+				mark.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+				mark.no_depth_test = true
+				add_child(mark)
+				mark.global_position = Vector3(3.15, 1.85, 2.15)
+			for _hold in 12:
+				_hold_review_camera(Vector3(5.85, 1.18, 5.05), Vector3(3.85, 0.68, 2.35))
+				if cover_bot != null:
+					cover_bot.visible = true
+					cover_bot.global_position = Vector3(3.82, 0.0, 2.02)
+					cover_bot.rotation.y = 0.15
+					if cover_bot.get("visual") != null:
+						cover_bot.visual.rotation.y = 0.0
+						if cover_bot.visual.has_method("set_held_snowball_visible"):
+							cover_bot.visual.call("set_held_snowball_visible", false)
+					cover_bot.set("velocity", Vector3.ZERO)
+					cover_bot.set("cover_crouched", true)
+					cover_bot.set_physics_process(false)
+					if cover_bot.get("visual") != null and cover_bot.visual.has_method("set_cover_pose"):
+						cover_bot.visual.call("set_cover_pose", true)
+				await get_tree().create_timer(0.08).timeout
+			Engine.time_scale = 0.0
 		"hit":
 			start_tdm()
-			await get_tree().create_timer(0.35).timeout
+			await get_tree().create_timer(0.3).timeout
+			_hide_review_weather()
+			_hide_other_fighters()
 			if is_instance_valid(player):
-				CombatFx.spawn_hit_burst(self, player.global_position + Vector3(0.0, 1.35, -1.8))
-				get_tree().create_timer(0.12).timeout.connect(func(): CombatFx.spawn_hit_burst(self, player.global_position + Vector3(0.0, 1.35, -1.8)))
+				player.visible = false
+				player.set_physics_process(false)
+			for node in get_tree().get_nodes_in_group("combatant"):
+				if node != player and node is Node3D and node.has_method("take_hit"):
+					(node as Node3D).visible = true
+					(node as Node3D).global_position = Vector3(0.15, 0.05, 4.6)
+					(node as Node3D).rotation.y = PI
+					_hold_review_camera(Vector3(1.85, 1.42, 7.35), Vector3(0.15, 1.05, 4.6))
+					node.set("throw_timer", 99.0)
+					node.set("move_speed", 0.0)
+					node.set_physics_process(false)
+					var visual := (node as Node).get_node_or_null("CharacterVisual")
+					if visual != null and visual.has_method("hold_react_review"):
+						visual.call("hold_react_review", Vector3(0.15, 0.05, 7.2))
+					elif visual != null and visual.has_method("flash_hit"):
+						visual.call("flash_hit")
+					if visual != null and visual.has_method("hold_hit_flash"):
+						visual.call("hold_hit_flash")
+					CombatFx.spawn_hit_puff(self, (node as Node3D).global_position + Vector3(0.28, 1.22, 0.42))
+					if review_shot_active:
+						CombatFx.spawn_hit_label(self, (node as Node3D).global_position, true)
+					if hud != null and hud.has_method("show_hit_marker"):
+						hud.call("show_hit_marker")
+						if hud.has_method("hold_hit_feedback"):
+							hud.call("hold_hit_feedback")
+					if player.has_method("_punch_camera_shake"):
+						player.call("_punch_camera_shake", 0.7)
+					var review := get_node_or_null("ReviewCamera") as Camera3D
+					if review != null:
+						review.h_offset = 0.045
+						review.v_offset = -0.028
+					break
+			await get_tree().process_frame
+			await get_tree().process_frame
+			if hud != null and hud.has_method("hold_hit_feedback"):
+				hud.call("hold_hit_feedback")
+			Engine.time_scale = 0.0
+			if hud != null and hud.has_method("hold_hit_feedback"):
+				hud.call("hold_hit_feedback")
 		"oneshot":
 			start_waves()
 			await get_tree().create_timer(0.3).timeout
@@ -1536,6 +2273,103 @@ func _run_shot(shot: String) -> void:
 			_stage_offscreen()
 		_:
 			pass
+
+
+func _hide_lineup_clutter() -> void:
+	if arena_root != null:
+		for child in arena_root.get_children():
+			if not (child is Node3D):
+				continue
+			var body := child as Node3D
+			var at := body.global_position
+			var wall := absf(at.x) > 14.2 or absf(at.z) > 14.2
+			var foreground := at.z > 10.5 and absf(at.x) < 13.5
+			body.visible = (String(body.name) == "SnowGround" or wall) and not foreground
+	for node in get_tree().get_nodes_in_group("combatant"):
+		var visual := (node as Node).get_node_or_null("CharacterVisual")
+		if visual != null and visual.has_method("set_held_snowball_visible"):
+			visual.call("set_held_snowball_visible", false)
+	for child in get_children():
+		if child is Area3D:
+			(child as Area3D).visible = false
+		elif child is MeshInstance3D and String(child.name).begins_with("Review"):
+			(child as MeshInstance3D).visible = false
+
+
+func _spawn_review_throw() -> void:
+	if not is_instance_valid(player) or player.get("visual") == null:
+		return
+	var visual: Node = player.visual
+	var hand := Vector3(0.25, 1.35, 6.55)
+	if visual.has_method("get_right_hand_global_position"):
+		var hand_value: Variant = visual.call("get_right_hand_global_position")
+		if hand_value is Vector3 and hand_value != Vector3.INF:
+			hand = hand_value
+	var direction := Vector3(-0.35, 0.06, -0.92).normalized()
+	if visual is Node3D:
+		direction = ((visual as Node3D).global_transform.basis * Vector3(0.0, 0.06, -1.0)).normalized()
+	var ball := MeshInstance3D.new()
+	ball.name = "ReviewThrowBall"
+	var ball_mesh := SphereMesh.new()
+	ball_mesh.radius = 0.058
+	ball_mesh.height = 0.116
+	ball.mesh = ball_mesh
+	var ball_mat := StandardMaterial3D.new()
+	ball_mat.albedo_color = Color(0.97, 0.99, 1.0)
+	ball_mat.roughness = 0.42
+	ball.material_override = ball_mat
+	add_child(ball)
+	ball.global_position = hand + direction * 0.18
+	for index in range(8):
+		var puff := MeshInstance3D.new()
+		var mesh := SphereMesh.new()
+		var puff_radius := 0.012 + float(index) * 0.0015
+		mesh.radius = puff_radius
+		mesh.height = puff_radius * 2.0
+		puff.mesh = mesh
+		var material := StandardMaterial3D.new()
+		material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		material.albedo_color = Color(0.95, 0.98, 1.0, 0.78 - float(index) * 0.07)
+		material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		puff.material_override = material
+		puff.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(puff)
+		puff.global_position = hand + direction * (0.28 + float(index) * 0.07)
+
+
+func _hide_review_weather() -> void:
+	if snowfall != null:
+		snowfall.visible = false
+		snowfall.emitting = false
+	var sparkle := get_node_or_null("SnowSparkle")
+	if sparkle != null:
+		sparkle.visible = false
+		if sparkle is CPUParticles3D:
+			(sparkle as CPUParticles3D).emitting = false
+
+
+func _place_review_label(node_name: String, text: String, at: Vector3) -> void:
+	if not review_shot_active or get_node_or_null(node_name) != null:
+		return
+	var mark := Label3D.new()
+	mark.name = node_name
+	mark.text = text
+	mark.font_size = 28
+	mark.modulate = Color(1.0, 0.92, 0.35)
+	mark.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	mark.no_depth_test = true
+	add_child(mark)
+	mark.global_position = at
+
+
+func _hide_other_fighters() -> void:
+	for node in get_tree().get_nodes_in_group("combatant"):
+		if node == player or not (node is Node3D):
+			continue
+		(node as Node3D).visible = false
+		node.set_physics_process(false)
+		node.set("throw_timer", 99.0)
+		node.set("move_speed", 0.0)
 
 
 func _stage_red_score() -> void:

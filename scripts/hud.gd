@@ -238,6 +238,9 @@ func _process(delta: float) -> void:
 		if hit_marker != null:
 			hit_marker.visible = hit_marker_timer > 0.0 and match_hud_visible
 			hit_marker.modulate.a = clampf(hit_marker_timer / 0.18, 0.0, 1.0)
+	if hit_feedback_held and hit_marker != null:
+		hit_marker.visible = true
+		hit_marker.modulate.a = 1.0
 	if throw_cooldown_overlay != null:
 		var mat := throw_cooldown_overlay.material as ShaderMaterial
 		if mat != null:
@@ -681,8 +684,10 @@ func _create_crosshair(root: Control) -> void:
 	hit_marker.visible = false
 	hit_marker.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	crosshair_root.add_child(hit_marker)
-	_add_hit_x(hit_marker, 28.0)
-	_add_hit_x(hit_marker, -28.0)
+	_add_hit_x(hit_marker, 28.0, Color(0.08, 0.04, 0.04, 0.95), Vector2(52, 10))
+	_add_hit_x(hit_marker, -28.0, Color(0.08, 0.04, 0.04, 0.95), Vector2(52, 10))
+	_add_hit_x(hit_marker, 28.0, Color(1.0, 0.18, 0.16, 1.0), Vector2(46, 7))
+	_add_hit_x(hit_marker, -28.0, Color(1.0, 0.18, 0.16, 1.0), Vector2(46, 7))
 
 	var offsets := [Vector2(6, 6), Vector2(70, 6), Vector2(6, 70), Vector2(70, 70)]
 	for offset in offsets:
@@ -704,12 +709,12 @@ func _create_crosshair(root: Control) -> void:
 		bracket_nodes.append(vertical)
 
 
-func _add_hit_x(parent: Control, angle: float) -> void:
+func _add_hit_x(parent: Control, angle: float, color: Color = Color(1.0, 1.0, 1.0, 1.0), size_value: Vector2 = Vector2(36, 6)) -> void:
 	var arm := ColorRect.new()
-	arm.color = Color(1.0, 0.95, 0.55, 0.98)
-	arm.size = Vector2(28, 4)
-	arm.position = Vector2(34, 46)
-	arm.pivot_offset = Vector2(14, 2)
+	arm.color = color
+	arm.size = size_value
+	arm.position = Vector2(48.0 - size_value.x * 0.5, 48.0 - size_value.y * 0.5)
+	arm.pivot_offset = size_value * 0.5
 	arm.rotation_degrees = angle
 	arm.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	parent.add_child(arm)
@@ -729,11 +734,90 @@ func set_throw_cooldown(remaining: float, duration: float) -> void:
 	throw_cooldown_ratio = 0.0 if duration <= 0.0 else clampf(remaining / duration, 0.0, 1.0)
 
 
+var hit_flash: ColorRect
+var hit_flash_tween: Tween
+var hit_feedback_held := false
+var hurt_vignette: ColorRect
+var hurt_vignette_tween: Tween
+
+
 func show_hit_marker() -> void:
-	hit_marker_timer = 0.22
+	hit_marker_timer = 1.4
 	if hit_marker != null:
 		hit_marker.visible = match_hud_visible
 		hit_marker.modulate.a = 1.0
+	hit_feedback_held = false
+	if hit_flash != null:
+		hit_flash.visible = false
+
+
+func hold_hit_feedback() -> void:
+	hit_feedback_held = true
+	hit_marker_timer = 8.0
+	if hit_marker != null:
+		hit_marker.visible = true
+		hit_marker.modulate.a = 1.0
+	if hit_flash != null:
+		hit_flash.visible = false
+
+
+func show_hurt_vignette() -> void:
+	_ensure_hurt_vignette()
+	if hurt_vignette == null:
+		return
+	if hurt_vignette_tween != null and hurt_vignette_tween.is_running():
+		hurt_vignette_tween.kill()
+	hurt_vignette.visible = true
+	var material := hurt_vignette.material as ShaderMaterial
+	if material != null:
+		material.set_shader_parameter("strength", 1.0)
+		hurt_vignette_tween = create_tween()
+		hurt_vignette_tween.tween_method(func(value: float) -> void:
+			if material != null:
+				material.set_shader_parameter("strength", value)
+		, 1.0, 0.0, 0.38)
+		hurt_vignette_tween.tween_callback(func() -> void:
+			if hurt_vignette != null:
+				hurt_vignette.visible = false
+		)
+
+
+func _ensure_hurt_vignette() -> void:
+	if hurt_vignette != null:
+		return
+	hurt_vignette = ColorRect.new()
+	hurt_vignette.name = "HurtVignette"
+	hurt_vignette.color = Color(1, 1, 1, 1)
+	hurt_vignette.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	hurt_vignette.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hurt_vignette.visible = false
+	var material := ShaderMaterial.new()
+	material.shader = load("res://assets/ui/hurt_vignette.gdshader") as Shader
+	material.set_shader_parameter("strength", 0.0)
+	hurt_vignette.material = material
+	if root_control != null:
+		root_control.add_child(hurt_vignette)
+	else:
+		add_child(hurt_vignette)
+
+
+func _ensure_hit_flash() -> void:
+	if flash_rect != null:
+		hit_flash = flash_rect
+		hit_flash.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		return
+	if hit_flash != null:
+		return
+	hit_flash = ColorRect.new()
+	hit_flash.name = "HitFlash"
+	hit_flash.color = Color(1, 1, 1, 0)
+	hit_flash.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	hit_flash.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hit_flash.visible = false
+	if root_control != null:
+		root_control.add_child(hit_flash)
+	else:
+		add_child(hit_flash)
 
 
 func _create_joystick(root: Control) -> void:

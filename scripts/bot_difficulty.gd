@@ -35,6 +35,9 @@ static func profile(value: String) -> Dictionary:
 				"throw_scale": 1.60,
 				"strafe": 0.22,
 				"cover": 0.0,
+				"wander": 1.0,
+				"dodge": 0.0,
+				"flank": 0.0,
 				"target": "nearest",
 			}
 		HARD:
@@ -45,6 +48,9 @@ static func profile(value: String) -> Dictionary:
 				"throw_scale": 0.76,
 				"strafe": 0.95,
 				"cover": 0.58,
+				"wander": 0.0,
+				"dodge": 0.35,
+				"flank": 0.25,
 				"target": "nearest",
 			}
 		EXPERT:
@@ -55,6 +61,9 @@ static func profile(value: String) -> Dictionary:
 				"throw_scale": 0.60,
 				"strafe": 1.20,
 				"cover": 0.88,
+				"wander": 0.0,
+				"dodge": 0.92,
+				"flank": 0.8,
 				"target": "priority",
 			}
 		_:
@@ -65,6 +74,9 @@ static func profile(value: String) -> Dictionary:
 				"throw_scale": 1.0,
 				"strafe": 0.65,
 				"cover": 0.12,
+				"wander": 0.15,
+				"dodge": 0.08,
+				"flank": 0.0,
 				"target": "nearest",
 			}
 

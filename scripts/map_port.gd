@@ -28,8 +28,8 @@ static func build(host: Node3D) -> void:
 	]
 	for row in stacks:
 		MapKit.container(host, row[0], float(row[1]), row[2], bool(row[3]))
-	MapKit.gantry(host, Vector3(9.6, 0.0, -11.4))
-	MapKit.gantry(host, Vector3(9.6, 0.0, 11.2))
+	MapKit.gantry(host, Vector3(9.3, 0.0, -13.5))
+	MapKit.gantry(host, Vector3(9.3, 0.0, 13.4))
 	MapKit.boat(host, Vector3(16.6, -0.15, -7.2), 6.0, Color(0.78, 0.80, 0.84))
 	MapKit.boat(host, Vector3(16.8, -0.15, 1.2), -4.0, Color(0.55, 0.22, 0.18))
 	MapKit.boat(host, Vector3(16.4, -0.15, 8.4), 10.0, Color(0.28, 0.40, 0.55))
@@ -58,15 +58,42 @@ static func build(host: Node3D) -> void:
 static func _water(host: Node3D) -> void:
 	var water := MeshInstance3D.new()
 	water.name = "Water"
-	var mesh := BoxMesh.new()
-	mesh.size = Vector3(8.0, 0.2, 36.0)
-	water.mesh = mesh
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color(0.12, 0.36, 0.55)
-	mat.roughness = 0.12
-	mat.metallic = 0.15
+	water.mesh = _wave_mesh()
+	var shader := load("res://assets/fx/water.gdshader") as Shader
+	var mat := ShaderMaterial.new()
+	mat.shader = shader
 	water.material_override = mat
-	water.position = Vector3(16.4, -0.18, 0.0)
+	water.position = Vector3(16.4, 0.02, 0.0)
 	host.add_child(water)
 	ArenaBuilder._invisible_wall(host, Vector3(13.2, 2.0, 0.0), Vector3(0.6, 4.0, 34.0))
 	ArenaBuilder._solid_box(host, Vector3(12.7, 0.28, 0.0), Vector3(0.55, 0.56, 32.0), "concrete", Color(0.50, 0.52, 0.54), 0.12, 1.0)
+
+
+static func _wave_mesh() -> ArrayMesh:
+	var surface := SurfaceTool.new()
+	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var cols := 20
+	var rows := 56
+	var width := 8.0
+	var depth := 36.0
+	for z_i in rows:
+		for x_i in cols:
+			_add_wave_quad(surface, x_i, z_i, cols, rows, width, depth)
+	surface.generate_normals()
+	return surface.commit()
+
+
+static func _add_wave_quad(surface: SurfaceTool, x_i: int, z_i: int, cols: int, rows: int, width: float, depth: float) -> void:
+	var corners := [
+		Vector2(float(x_i) / float(cols), float(z_i) / float(rows)),
+		Vector2(float(x_i + 1) / float(cols), float(z_i) / float(rows)),
+		Vector2(float(x_i + 1) / float(cols), float(z_i + 1) / float(rows)),
+		Vector2(float(x_i) / float(cols), float(z_i + 1) / float(rows)),
+	]
+	var order := [0, 1, 2, 0, 2, 3]
+	for index in order:
+		var uv: Vector2 = corners[index]
+		var x := (uv.x - 0.5) * width
+		var z := (uv.y - 0.5) * depth
+		surface.set_uv(uv)
+		surface.add_vertex(Vector3(x, 0.0, z))
