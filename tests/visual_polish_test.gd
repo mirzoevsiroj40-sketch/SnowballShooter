@@ -38,14 +38,18 @@ func _run_test() -> void:
 	var found_waves := false
 	var found_tdm := false
 	for button in menu_buttons:
-		if button.text == "Волны" or button.text == "Команда на команду":
-			if button.size.y < 64.0 or button.custom_minimum_size.y < 64.0:
-				_fail("Mode button is shorter than 64 px: " + button.text)
-				return
-			if button.text == "Волны":
-				found_waves = true
-			else:
-				found_tdm = true
+		if button.text != "Волны" and button.text != "Команда на команду":
+			continue
+		# The create-room dialog reuses the mode name on a compact choice button.
+		if button.size.y < 64.0 and button.custom_minimum_size.y < 64.0:
+			continue
+		if button.size.y < 64.0 or button.custom_minimum_size.y < 64.0:
+			_fail("Mode button is shorter than 64 px: " + button.text)
+			return
+		if button.text == "Волны":
+			found_waves = true
+		else:
+			found_tdm = true
 	if not found_waves or not found_tdm:
 		_fail("Menu mode buttons are missing.")
 		return

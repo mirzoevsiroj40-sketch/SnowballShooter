@@ -563,7 +563,7 @@ func _on_god_toggled(enabled: bool) -> void:
 func _refresh_god_ui() -> void:
 	if god_button != null:
 		god_button.set_pressed_no_signal(god_mode)
-		god_button.text = "Бессмертие ✓" if god_mode else "Бессмертие"
+		god_button.text = "Бессмертие: вкл" if god_mode else "Бессмертие"
 	if god_badge_panel != null:
 		var editor_open := editor_screen != null and editor_screen.visible
 		god_badge_panel.visible = god_mode and match_hud_visible and not editor_open
@@ -822,7 +822,7 @@ func _touch_hits_action_ui(position: Vector2) -> bool:
 
 
 func _on_quick_run_toggled(enabled: bool) -> void:
-	quick_run_button.text = "БЕГ ✓" if enabled else "БЕГ"
+	quick_run_button.text = "БЕГ вкл" if enabled else "БЕГ"
 	quick_run_toggled.emit(enabled)
 
 
@@ -830,7 +830,7 @@ func set_quick_run_active(enabled: bool) -> void:
 	if not is_instance_valid(quick_run_button):
 		return
 	quick_run_button.set_pressed_no_signal(enabled)
-	quick_run_button.text = "БЕГ ✓" if enabled else "БЕГ"
+	quick_run_button.text = "БЕГ вкл" if enabled else "БЕГ"
 
 
 func _update_joystick(pos: Vector2) -> void:

@@ -482,6 +482,7 @@ func _sync_online_fighters() -> void:
 			if is_instance_valid(stale):
 				stale.queue_free()
 			online_remotes.erase(fighter_id)
+	_separate_nameplates()
 
 
 func _sync_online_balls(rows: Array) -> void:
@@ -520,23 +521,17 @@ func _ensure_remote(fighter: Dictionary) -> void:
 		var visual: Node = visual_script.new()
 		var blue := int(fighter.team) == MatchRules.TEAM_BLUE
 		visual.call("configure", Color(0.06, 0.34, 0.78) if blue else Color(0.78, 0.12, 0.16), Color(0.055, 0.09, 0.17), "bot")
+		visual.name = "Visual"
 		remote.add_child(visual)
 		online_remotes[fighter_id] = remote
 	remote.global_position = Vector3(float(fighter.x), 0.0, float(fighter.z))
 	remote.rotation.y = float(fighter.yaw)
-	var tag: Label3D = remote.get_node_or_null("Nick")
-	if tag == null:
-		tag = Label3D.new()
-		tag.name = "Nick"
-		tag.position = Vector3(0, 2.35, 0)
-		tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-		tag.font_size = 42
-		tag.outline_size = 8
-		tag.pixel_size = 0.012
-		remote.add_child(tag)
-	tag.text = String(fighter.get("nick", ""))
-	tag.modulate = Color(0.55, 0.78, 1.0) if int(fighter.team) == MatchRules.TEAM_BLUE else Color(1.0, 0.55, 0.52)
-	var remote_visual := remote.get_child(0)
+	_update_nameplate(remote, fighter)
+	var remote_visual := remote.get_node_or_null("Visual")
+	if remote_visual == null:
+		remote_visual = remote.get_child(0)
+	if remote_visual != null and remote_visual.has_method("apply_team_look"):
+		remote_visual.call("apply_team_look", int(fighter.get("team", MatchRules.TEAM_BLUE)))
 	var anim := int(fighter.anim)
 	if remote_visual != null and remote_visual.has_method("set_player_locomotion"):
 		var running := anim == 1
@@ -549,6 +544,108 @@ func _ensure_remote(fighter: Dictionary) -> void:
 		remote_visual.call("play_ko")
 
 
+func _update_nameplate(remote: Node3D, fighter: Dictionary) -> void:
+	for child in remote.get_children():
+		if child is Label3D and child.name != "Nick":
+			child.queue_free()
+	var tag: Label3D = remote.get_node_or_null("Nick")
+	if tag == null:
+		tag = Label3D.new()
+		tag.name = "Nick"
+		tag.top_level = true
+		tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		tag.double_sided = false
+		tag.font_size = 42
+		tag.outline_size = 12
+		tag.outline_modulate = Color(0.04, 0.07, 0.12, 0.96)
+		tag.no_depth_test = true
+		tag.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		tag.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		var face := load("res://assets/fonts/Nunito-ExtraBold.ttf") as Font
+		if face != null:
+			tag.font = face
+		remote.add_child(tag)
+	tag.text = String(fighter.get("nick", ""))
+	var blue := int(fighter.get("team", MatchRules.TEAM_BLUE)) == MatchRules.TEAM_BLUE
+	tag.modulate = Color(0.62, 0.86, 1.0) if blue else Color(1.0, 0.62, 0.56)
+	var camera := get_viewport().get_camera_3d()
+	var anchor := remote.global_position + Vector3(0.0, 3.05, 0.0)
+	tag.global_position = anchor
+	if camera == null:
+		tag.visible = true
+		return
+	var dist := camera.global_position.distance_to(anchor)
+	var view_for_size := get_viewport().get_visible_rect().size
+	var target_px := clampf(28.0 - dist * 0.28, 18.0, 26.0)
+	var half_fov := tan(deg_to_rad(camera.fov) * 0.5)
+	tag.pixel_size = target_px * dist * half_fov / (float(tag.font_size) * maxf(view_for_size.y, 1.0) * 0.5)
+	var hidden := dist > 26.0 or not bool(fighter.get("alive", true)) or camera.is_position_behind(anchor)
+	var view := get_viewport().get_visible_rect().size
+	var screen := camera.unproject_position(anchor)
+	if screen.x < -24.0 or screen.x > view.x + 24.0 or screen.y < -12.0 or screen.y > view.y + 12.0:
+		hidden = true
+	if not hidden:
+		var space := get_world_3d().direct_space_state
+		var chest := remote.global_position + Vector3(0.0, 1.45, 0.0)
+		var query := PhysicsRayQueryParameters3D.create(camera.global_position, chest)
+		if is_instance_valid(player):
+			query.exclude = [player.get_rid()]
+		var hit := space.intersect_ray(query)
+		if not hit.is_empty():
+			var hit_dist := camera.global_position.distance_to(hit.position)
+			var chest_dist := camera.global_position.distance_to(chest)
+			hidden = hit_dist + 0.35 < chest_dist
+	if not hidden:
+		_keep_nameplate_on_screen(tag, camera, screen, view, dist)
+	tag.visible = not hidden
+
+
+func _keep_nameplate_on_screen(tag: Label3D, camera: Camera3D, screen: Vector2, view: Vector2, dist: float) -> void:
+	var margin_x := 150.0
+	var margin_top := 118.0
+	var clamped := Vector2(
+		clampf(screen.x, margin_x, view.x - margin_x),
+		clampf(screen.y, margin_top, view.y - 36.0)
+	)
+	var delta := clamped - screen
+	if delta.length() < 0.5:
+		return
+	var world_per_px := (2.0 * dist * tan(deg_to_rad(camera.fov) * 0.5)) / maxf(view.y, 1.0)
+	tag.global_position += camera.global_transform.basis.x * delta.x * world_per_px
+	tag.global_position -= camera.global_transform.basis.y * delta.y * world_per_px
+
+
+func _separate_nameplates() -> void:
+	var camera := get_viewport().get_camera_3d()
+	if camera == null:
+		return
+	var tags: Array[Label3D] = []
+	for fighter_id in online_remotes.keys():
+		var remote: Node = online_remotes[fighter_id]
+		if not is_instance_valid(remote):
+			continue
+		var tag := remote.get_node_or_null("Nick") as Label3D
+		if tag != null and tag.visible:
+			tags.append(tag)
+	tags.sort_custom(func(a: Label3D, b: Label3D) -> bool:
+		return camera.global_position.distance_to(a.global_position) < camera.global_position.distance_to(b.global_position)
+	)
+	var view := get_viewport().get_visible_rect().size
+	for _pass in 3:
+		for i in tags.size():
+			var nearer := camera.unproject_position(tags[i].global_position)
+			for j in range(i + 1, tags.size()):
+				var farther := camera.unproject_position(tags[j].global_position)
+				if absf(nearer.x - farther.x) < 150.0 and absf(nearer.y - farther.y) < 40.0:
+					var dist := camera.global_position.distance_to(tags[j].global_position)
+					var world_per_px := (2.0 * dist * tan(deg_to_rad(camera.fov) * 0.5)) / maxf(view.y, 1.0)
+					tags[j].global_position += camera.global_transform.basis.y * (42.0 * world_per_px)
+					var placed := camera.unproject_position(tags[j].global_position)
+					if placed.y > view.y - 48.0:
+						tags[j].global_position -= camera.global_transform.basis.y * (42.0 * world_per_px)
+						tags[i].global_position -= camera.global_transform.basis.y * (42.0 * world_per_px)
+
+
 func _note_online_kills(events: Array) -> void:
 	if hud == null or not hud.has_method("show_kill_feed"):
 		return
@@ -558,7 +655,7 @@ func _note_online_kills(events: Array) -> void:
 			continue
 		var killer := _online_nick(session, int(event.get("killer", 0)))
 		var victim := _online_nick(session, int(event.get("victim", 0)))
-		hud.call("show_kill_feed", "%s → %s" % [killer, victim])
+		hud.call("show_kill_feed", "%s > %s" % [killer, victim])
 
 
 func _online_nick(session: Node, fighter_id: int) -> String:

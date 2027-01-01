@@ -46,6 +46,13 @@ var team_size := 4
 var bots_fill := true
 var private_room := false
 var difficulty := "normal"
+var mode_id := "tdm"
+var size_buttons: Array[Button] = []
+var diff_buttons: Array[Button] = []
+var privacy_buttons: Array[Button] = []
+var mode_button: Button
+var map_button: Button
+var bots_button: Button
 var local_peer := 0
 var is_host := false
 var menu_root: Control
@@ -62,7 +69,7 @@ func build() -> void:
 	title.size = Vector2(180, 36)
 	menu_root.add_child(title)
 	status_label = _label("Подключение…", 16)
-	status_label.position = Vector2(200, 16)
+	status_label.position = Vector2(214, 16)
 	status_label.size = Vector2(360, 24)
 	menu_root.add_child(status_label)
 	retry_button = _button("Повторить", Vector2(560, 10), Vector2(130, 36), Color(0.18, 0.40, 0.66))
@@ -90,6 +97,7 @@ func build() -> void:
 	room_list.position = Vector2(24, 112)
 	room_list.size = Vector2(796, 220)
 	room_list.add_theme_constant_override("separation", 8)
+	room_list.visible = false
 	menu_root.add_child(room_list)
 	empty_box = Control.new()
 	empty_box.position = Vector2(24, 150)
@@ -153,16 +161,9 @@ func show_lobby(state: Dictionary, peer_id: int) -> void:
 	local_peer = peer_id
 	is_host = int(state.get("host", 0)) == peer_id
 	menu_root.visible = false
+	_hide_dialogs()
 	lobby_screen.visible = true
 	code_label.text = String(state.get("code", ""))
-	var title := lobby_screen.get_node_or_null("LobbyCount") as Label
-	if title == null:
-		title = _label("", 16)
-		title.name = "LobbyCount"
-		title.position = Vector2(24, 36)
-		title.size = Vector2(200, 20)
-		lobby_screen.add_child(title)
-	title.text = "Игроки: %d" % state.get("players", []).size()
 	_fill_slots(blue_slots, state, 0)
 	_fill_slots(red_slots, state, 1)
 	var all_ready := true
@@ -184,11 +185,16 @@ func show_menu() -> void:
 
 func show_create() -> void:
 	_hide_dialogs()
+	if menu_root:
+		menu_root.visible = false
 	create_dialog.visible = true
+	_refresh_create_choices()
 
 
 func show_code() -> void:
 	_hide_dialogs()
+	if menu_root:
+		menu_root.visible = false
 	code_dialog.visible = true
 	if not code_boxes.is_empty():
 		code_boxes[0].grab_focus()
@@ -257,83 +263,178 @@ func _room_card(room: Dictionary) -> Control:
 
 
 func _build_create() -> void:
-	create_dialog = _dialog()
+	create_dialog = _dialog(Vector2(800, 378))
 	var card := create_dialog.get_child(1) as Panel
-	var title := _label("Создать комнату", 22)
-	title.position = Vector2(20, 10)
-	title.size = Vector2(300, 30)
-	card.add_child(title)
-	name_edit = _edit("Название", Vector2(20, 48), Vector2(250, 36))
+	var pad := MarginContainer.new()
+	pad.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	pad.add_theme_constant_override("margin_left", 16)
+	pad.add_theme_constant_override("margin_right", 16)
+	pad.add_theme_constant_override("margin_top", 8)
+	pad.add_theme_constant_override("margin_bottom", 14)
+	card.add_child(pad)
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 4)
+	pad.add_child(col)
+	col.add_child(_label("Создать комнату", 22))
+	var name_row := HBoxContainer.new()
+	name_row.add_theme_constant_override("separation", 8)
+	col.add_child(name_row)
+	name_edit = _edit("Название", Vector2.ZERO, Vector2(280, 32))
 	name_edit.text = "Двор"
-	card.add_child(name_edit)
-	password_edit = _edit("Пароль", Vector2(284, 48), Vector2(180, 36))
-	card.add_child(password_edit)
-	var mode := _label("Команда на команду", 16)
-	mode.position = Vector2(20, 92)
-	mode.size = Vector2(240, 24)
-	card.add_child(mode)
-	var map := _button("Промышленный двор", Vector2(270, 88), Vector2(220, 36), Color(0.18, 0.40, 0.62))
-	card.add_child(map)
+	name_edit.custom_minimum_size = Vector2(180, 32)
+	name_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	name_row.add_child(name_edit)
+	password_edit = _edit("Пароль", Vector2.ZERO, Vector2(280, 32))
+	password_edit.custom_minimum_size = Vector2(180, 32)
+	password_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	name_row.add_child(password_edit)
+	col.add_child(_label("Режим", 14))
+	var mode_row := HBoxContainer.new()
+	mode_row.add_theme_constant_override("separation", 8)
+	col.add_child(mode_row)
+	mode_button = _choice("Команда на команду", Vector2.ZERO, Vector2(220, 34), Color(0.72, 0.22, 0.28))
+	mode_button.custom_minimum_size = Vector2(160, 34)
+	mode_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	mode_button.pressed.connect(func():
+		mode_id = "tdm"
+		_refresh_create_choices()
+	)
+	mode_row.add_child(mode_button)
+	map_button = _choice("Промышленный двор", Vector2.ZERO, Vector2(220, 34), Color(0.18, 0.40, 0.62))
+	map_button.custom_minimum_size = Vector2(160, 34)
+	map_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	map_button.pressed.connect(func():
+		_refresh_create_choices()
+	)
+	mode_row.add_child(map_button)
+	col.add_child(_label("Состав", 14))
+	var size_row := HBoxContainer.new()
+	size_row.add_theme_constant_override("separation", 8)
+	col.add_child(size_row)
 	for i in 5:
-		var size_button := _button("%dv%d" % [i + 1, i + 1], Vector2(20 + i * 92, 136), Vector2(84, 36), Color(0.18, 0.38, 0.60))
+		var size_button := _choice("%dv%d" % [i + 1, i + 1], Vector2.ZERO, Vector2(80, 34), Color(0.18, 0.38, 0.60))
+		size_button.custom_minimum_size = Vector2(64, 34)
+		size_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		var chosen := i + 1
-		size_button.pressed.connect(func(): team_size = chosen)
-		card.add_child(size_button)
-	var bots := _button("Боты: вкл", Vector2(20, 184), Vector2(140, 36), Color(0.16, 0.40, 0.62))
-	bots.pressed.connect(func():
+		size_button.pressed.connect(func():
+			team_size = chosen
+			_refresh_create_choices()
+		)
+		size_row.add_child(size_button)
+		size_buttons.append(size_button)
+	col.add_child(_label("Сложность ботов", 14))
+	var diff_row := HBoxContainer.new()
+	diff_row.add_theme_constant_override("separation", 8)
+	col.add_child(diff_row)
+	bots_button = _choice("Боты: вкл", Vector2.ZERO, Vector2(110, 34), Color(0.16, 0.40, 0.62))
+	bots_button.custom_minimum_size = Vector2(88, 34)
+	bots_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	bots_button.pressed.connect(func():
 		bots_fill = not bots_fill
-		bots.text = "Боты: вкл" if bots_fill else "Боты: выкл"
+		bots_button.text = "Боты: вкл" if bots_fill else "Боты: выкл"
+		_refresh_create_choices()
 	)
-	card.add_child(bots)
+	diff_row.add_child(bots_button)
 	var diffs := ["easy", "normal", "hard", "expert"]
-	for i in diffs.size():
-		var diff := _button(BotDifficulty.label(diffs[i]), Vector2(168 + i * 90, 184), Vector2(84, 36), Color(0.20, 0.36, 0.58))
-		var key := String(diffs[i])
-		diff.pressed.connect(func(): difficulty = key)
-		card.add_child(diff)
-	var private_button := _button("Закрытая", Vector2(20, 232), Vector2(140, 36), Color(0.28, 0.32, 0.48))
-	private_button.pressed.connect(func():
-		private_room = not private_room
-		private_button.text = "Закрытая ✓" if private_room else "Закрытая"
+	for key_name in diffs:
+		var diff := _choice(BotDifficulty.label(key_name), Vector2.ZERO, Vector2(110, 34), Color(0.20, 0.36, 0.58))
+		diff.custom_minimum_size = Vector2(88, 34)
+		diff.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var key := String(key_name)
+		diff.pressed.connect(func():
+			difficulty = key
+			_refresh_create_choices()
+		)
+		diff_row.add_child(diff)
+		diff_buttons.append(diff)
+	col.add_child(_label("Доступ", 14))
+	var access_row := HBoxContainer.new()
+	access_row.add_theme_constant_override("separation", 8)
+	col.add_child(access_row)
+	var open_button := _choice("Открытая", Vector2.ZERO, Vector2(140, 34), Color(0.18, 0.38, 0.60))
+	open_button.custom_minimum_size = Vector2(120, 34)
+	open_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	open_button.pressed.connect(func():
+		private_room = false
+		_refresh_create_choices()
 	)
-	card.add_child(private_button)
-	var confirm := _button("Создать", Vector2(180, 232), Vector2(150, 40), Color(0.16, 0.46, 0.82))
+	var private_button := _choice("Закрытая", Vector2.ZERO, Vector2(140, 34), Color(0.28, 0.32, 0.48))
+	private_button.custom_minimum_size = Vector2(120, 34)
+	private_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	private_button.pressed.connect(func():
+		private_room = true
+		_refresh_create_choices()
+	)
+	access_row.add_child(open_button)
+	access_row.add_child(private_button)
+	privacy_buttons = [open_button, private_button]
+	var spacer := Control.new()
+	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	access_row.add_child(spacer)
+	var confirm := _button("Создать", Vector2.ZERO, Vector2(140, 34), Color(0.16, 0.46, 0.82))
+	confirm.custom_minimum_size = Vector2(130, 34)
 	confirm.pressed.connect(_emit_create)
-	card.add_child(confirm)
-	var close := _button("Закрыть", Vector2(344, 232), Vector2(140, 40), Color(0.18, 0.34, 0.56))
-	close.pressed.connect(func(): create_dialog.visible = false)
-	card.add_child(close)
+	access_row.add_child(confirm)
+	var close := _button("Закрыть", Vector2.ZERO, Vector2(140, 34), Color(0.18, 0.34, 0.56))
+	close.custom_minimum_size = Vector2(130, 34)
+	close.pressed.connect(_close_create)
+	access_row.add_child(close)
+	_refresh_create_choices()
 
 
 func _build_code() -> void:
-	code_dialog = _dialog()
+	code_dialog = _dialog(Vector2(680, 248))
 	var card := code_dialog.get_child(1) as Panel
-	var title := _label("Вход по коду", 22)
-	title.position = Vector2(20, 12)
-	title.size = Vector2(280, 30)
-	card.add_child(title)
+	var pad := MarginContainer.new()
+	pad.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	pad.add_theme_constant_override("margin_left", 20)
+	pad.add_theme_constant_override("margin_right", 20)
+	pad.add_theme_constant_override("margin_top", 14)
+	pad.add_theme_constant_override("margin_bottom", 16)
+	card.add_child(pad)
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 16)
+	pad.add_child(col)
+	col.add_child(_label("Вход по коду", 22))
+	var box_row := HBoxContainer.new()
+	box_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	box_row.add_theme_constant_override("separation", 12)
+	col.add_child(box_row)
 	for i in 6:
-		var box := _edit("", Vector2(28 + i * 72, 64), Vector2(60, 64))
+		var box := _edit("", Vector2.ZERO, Vector2(52, 56))
+		box.custom_minimum_size = Vector2(52, 56)
+		box.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 		box.max_length = 1
 		box.alignment = HORIZONTAL_ALIGNMENT_CENTER
 		box.add_theme_font_size_override("font_size", 28)
+		box.add_theme_constant_override("minimum_character_width", 1)
+		var face := UiKit.font()
+		if face != null:
+			box.add_theme_font_override("font", face)
 		var index := i
 		box.text_changed.connect(func(value: String): _on_code_box(index, value))
-		card.add_child(box)
+		box_row.add_child(box)
 		code_boxes.append(box)
-	var join := _button("Войти", Vector2(28, 150), Vector2(160, 44), Color(0.16, 0.46, 0.82))
+	var actions := HBoxContainer.new()
+	actions.alignment = BoxContainer.ALIGNMENT_CENTER
+	actions.add_theme_constant_override("separation", 16)
+	col.add_child(actions)
+	var join := _button("Войти", Vector2.ZERO, Vector2(150, 42), Color(0.16, 0.46, 0.82))
+	join.custom_minimum_size = Vector2(150, 42)
 	join.pressed.connect(func(): code_join_pressed.emit(current_code()))
-	card.add_child(join)
-	var host := _button("Создать игру", Vector2(204, 150), Vector2(180, 44), Color(0.18, 0.40, 0.66))
+	actions.add_child(join)
+	var host := _button("Создать игру", Vector2.ZERO, Vector2(170, 42), Color(0.18, 0.40, 0.66))
+	host.custom_minimum_size = Vector2(170, 42)
 	host.pressed.connect(func(): code_create_pressed.emit())
-	card.add_child(host)
-	var close := _button("Закрыть", Vector2(400, 150), Vector2(140, 44), Color(0.18, 0.34, 0.56))
-	close.pressed.connect(func(): code_dialog.visible = false)
-	card.add_child(close)
+	actions.add_child(host)
+	var close := _button("Закрыть", Vector2.ZERO, Vector2(140, 42), Color(0.18, 0.34, 0.56))
+	close.custom_minimum_size = Vector2(140, 42)
+	close.pressed.connect(_close_code)
+	actions.add_child(close)
 
 
 func _build_nick() -> void:
-	nick_dialog = _dialog()
+	nick_dialog = _dialog(Vector2(544, 290))
 	var card := nick_dialog.get_child(1) as Panel
 	var title := _label("Как вас зовут?", 22)
 	title.position = Vector2(20, 24)
@@ -350,7 +451,7 @@ func _build_nick() -> void:
 
 
 func _build_lan() -> void:
-	lan_dialog = _dialog()
+	lan_dialog = _dialog(Vector2(544, 290))
 	var card := lan_dialog.get_child(1) as Panel
 	var host := _button("Создать LAN", Vector2(20, 40), Vector2(170, 44), Color(0.16, 0.46, 0.82))
 	host.pressed.connect(func(): lan_host_pressed.emit())
@@ -398,11 +499,13 @@ func _build_lobby() -> void:
 	lobby_screen.add_child(red_title)
 	blue_slots = VBoxContainer.new()
 	blue_slots.position = Vector2(24, 84)
-	blue_slots.size = Vector2(380, 200)
+	blue_slots.size = Vector2(388, 206)
+	blue_slots.add_theme_constant_override("separation", 4)
 	lobby_screen.add_child(blue_slots)
 	red_slots = VBoxContainer.new()
-	red_slots.position = Vector2(430, 84)
-	red_slots.size = Vector2(390, 200)
+	red_slots.position = Vector2(432, 84)
+	red_slots.size = Vector2(388, 206)
+	red_slots.add_theme_constant_override("separation", 4)
 	lobby_screen.add_child(red_slots)
 	var team := _button("Сменить команду", Vector2(24, 300), Vector2(180, 40), Color(0.42, 0.24, 0.28))
 	team.pressed.connect(func(): team_pressed.emit())
@@ -428,25 +531,40 @@ func _fill_slots(column: VBoxContainer, state: Dictionary, team: int) -> void:
 	var slots := int(state.get("team_size", 5))
 	for i in slots:
 		var row := Panel.new()
-		row.custom_minimum_size = Vector2(370, 34)
+		row.custom_minimum_size = Vector2(388, 38)
+		row.clip_contents = true
 		row.add_theme_stylebox_override("panel", UiKit.pill_style(Color(0.10, 0.24, 0.42, 0.92) if team == 0 else Color(0.36, 0.14, 0.16, 0.92)))
-		var text := "Свободно"
+		var line := HBoxContainer.new()
+		line.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		line.offset_left = 10
+		line.offset_right = -6
+		line.offset_top = 3
+		line.offset_bottom = -3
+		line.add_theme_constant_override("separation", 6)
+		row.add_child(line)
 		if i < members.size():
 			var player: Dictionary = members[i]
-			var crown := "Хост · " if bool(player.get("host", false)) else ""
-			var ready := "  готов" if bool(player.get("ready", false)) else ""
-			text = "%s%s%s   %d мс" % [crown, player.get("nick", ""), ready, int(player.get("ping", 0))]
+			if bool(player.get("host", false)):
+				line.add_child(_icon_rect("crown"))
+			var label := _label(String(player.get("nick", "")), 15)
+			label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+			line.add_child(label)
+			if bool(player.get("ready", false)):
+				line.add_child(_icon_rect("check"))
+			var ping := _label("%d мс" % int(player.get("ping", 0)), 13)
+			ping.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+			line.add_child(ping)
 			if is_host and int(player.get("id", 0)) != local_peer:
-				var kick := _button("Кик", Vector2(292, 2), Vector2(70, 30), Color(0.46, 0.22, 0.24))
+				var kick := _compact_button("Кик", Vector2(58, 32), Color(0.46, 0.22, 0.24))
+				kick.size_flags_vertical = Control.SIZE_EXPAND_FILL
 				var target := int(player.get("id", 0))
 				kick.pressed.connect(func(): kick_pressed.emit(target))
-				row.add_child(kick)
-		elif bool(state.get("bots", true)):
-			text = "Бот"
-		var label := _label(text, 15)
-		label.position = Vector2(12, 4)
-		label.size = Vector2(270, 26)
-		row.add_child(label)
+				line.add_child(kick)
+		else:
+			var empty := _label("Бот" if bool(state.get("bots", true)) else "Свободно", 15)
+			empty.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+			line.add_child(empty)
 		column.add_child(row)
 
 
@@ -462,7 +580,7 @@ func _emit_create() -> void:
 		"map": "yard",
 		"relay": false,
 	})
-	create_dialog.visible = false
+	_close_create()
 
 
 func _on_code_box(index: int, value: String) -> void:
@@ -518,21 +636,115 @@ func _hide_dialogs() -> void:
 			dialog.visible = false
 
 
-func _dialog() -> Control:
+func _dialog(card_size: Vector2 = Vector2(544, 290)) -> Control:
 	var overlay := Control.new()
 	overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	overlay.visible = false
 	add_child(overlay)
 	var shade := ColorRect.new()
-	shade.color = Color(0.02, 0.06, 0.12, 0.55)
+	shade.color = Color(0.02, 0.05, 0.10, 1.0)
 	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	overlay.add_child(shade)
 	var card := Panel.new()
-	card.position = Vector2(150, 48)
-	card.size = Vector2(544, 290)
-	card.add_theme_stylebox_override("panel", UiKit.icy_button_style(Color(0.10, 0.22, 0.40, 0.96)))
+	card.set_anchors_preset(Control.PRESET_CENTER)
+	card.offset_left = -card_size.x * 0.5
+	card.offset_top = -card_size.y * 0.5
+	card.offset_right = card_size.x * 0.5
+	card.offset_bottom = card_size.y * 0.5
+	card.clip_contents = true
+	card.add_theme_stylebox_override("panel", UiKit.icy_button_style(Color(0.10, 0.22, 0.40, 1.0)))
 	overlay.add_child(card)
 	return overlay
+
+
+func _close_create() -> void:
+	create_dialog.visible = false
+	if lobby_screen == null or not lobby_screen.visible:
+		menu_root.visible = true
+
+
+func _close_code() -> void:
+	code_dialog.visible = false
+	if lobby_screen == null or not lobby_screen.visible:
+		menu_root.visible = true
+
+
+func _compact_button(text: String, size: Vector2, fill: Color) -> Button:
+	var button := Button.new()
+	button.text = text
+	button.custom_minimum_size = size
+	button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var style := UiKit.icy_button_style(fill, false)
+	style.content_margin_left = 8
+	style.content_margin_right = 8
+	style.content_margin_top = 2
+	style.content_margin_bottom = 2
+	style.set_corner_radius_all(12)
+	style.shadow_size = 0
+	button.add_theme_stylebox_override("normal", style)
+	button.add_theme_stylebox_override("hover", style)
+	button.add_theme_stylebox_override("pressed", style)
+	button.add_theme_stylebox_override("focus", style)
+	button.add_theme_font_size_override("font_size", 14)
+	var face := UiKit.font()
+	if face != null:
+		button.add_theme_font_override("font", face)
+	button.add_theme_color_override("font_color", Color(0.98, 0.995, 1.0))
+	return button
+
+
+func _choice(text: String, pos: Vector2, size: Vector2, fill: Color) -> Button:
+	var button := _button(text, pos, size, fill)
+	button.set_meta("choice_fill", fill)
+	return button
+
+
+func _refresh_create_choices() -> void:
+	if mode_button:
+		UiKit.style_choice(mode_button, Color(0.72, 0.22, 0.28), mode_id == "tdm", 16)
+	if map_button:
+		UiKit.style_choice(map_button, Color(0.18, 0.40, 0.62), true, 16)
+	for i in size_buttons.size():
+		UiKit.style_choice(size_buttons[i], Color(0.18, 0.38, 0.60), team_size == i + 1, 16)
+	if bots_button:
+		UiKit.style_choice(bots_button, Color(0.16, 0.40, 0.62), bots_fill, 15)
+	var diffs := ["easy", "normal", "hard", "expert"]
+	for i in diff_buttons.size():
+		UiKit.style_choice(diff_buttons[i], Color(0.20, 0.36, 0.58), difficulty == diffs[i], 15)
+	if privacy_buttons.size() == 2:
+		UiKit.style_choice(privacy_buttons[0], Color(0.18, 0.38, 0.60), not private_room, 16)
+		UiKit.style_choice(privacy_buttons[1], Color(0.28, 0.32, 0.48), private_room, 16)
+
+
+func _icon_rect(kind: String) -> TextureRect:
+	var icon := TextureRect.new()
+	icon.custom_minimum_size = Vector2(22, 22)
+	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	icon.texture = _icon_texture(kind)
+	return icon
+
+
+func _icon_texture(kind: String) -> Texture2D:
+	var image := Image.create(32, 32, false, Image.FORMAT_RGBA8)
+	image.fill(Color(0, 0, 0, 0))
+	if kind == "crown":
+		for x in range(4, 28):
+			for y in range(18, 26):
+				image.set_pixel(x, y, Color(1.0, 0.84, 0.28))
+		for point in [Vector2i(6, 16), Vector2i(16, 8), Vector2i(26, 16)]:
+			for dx in range(-3, 4):
+				for dy in range(-3, 4):
+					if dx * dx + dy * dy <= 9:
+						image.set_pixel(clampi(point.x + dx, 0, 31), clampi(point.y + dy, 0, 31), Color(1.0, 0.84, 0.28))
+	else:
+		for i in range(8):
+			image.set_pixel(6 + i, 16 + i, Color(0.35, 0.90, 0.42))
+			image.set_pixel(6 + i, 17 + i, Color(0.35, 0.90, 0.42))
+		for i in range(14):
+			image.set_pixel(14 + i, 24 - i, Color(0.35, 0.90, 0.42))
+			image.set_pixel(14 + i, 25 - i, Color(0.35, 0.90, 0.42))
+	return ImageTexture.create_from_image(image)
 
 
 func _label(text: String, size: int) -> Label:
