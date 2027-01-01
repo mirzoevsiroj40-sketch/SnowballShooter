@@ -8,6 +8,9 @@ const CombatFx = preload("res://scripts/combat_fx.gd")
 const ArenaBuilder = preload("res://scripts/arena_builder.gd")
 const GameAudioScript = preload("res://scripts/game_audio.gd")
 const RenderPrewarmScript = preload("res://scripts/render_prewarm.gd")
+const MatchStateScript = preload("res://scripts/match_state.gd")
+const GameSettingsScript = preload("res://scripts/game_settings.gd")
+const BotDifficulty = preload("res://scripts/bot_difficulty.gd")
 const SnowballScript = preload("res://scripts/snowball.gd")
 const CharacterScene = preload("res://assets/characters/mixamo_character_work.glb")
 const BreathingIdleScene = preload("res://assets/characters/animations/Breathing Idle.fbx")
@@ -32,13 +35,15 @@ const BLUE_SPAWNS := [
 	Vector3(0, 1.2, 8.0),
 	Vector3(-3.2, 1.0, 6.2),
 	Vector3(3.2, 1.0, 6.2),
-	Vector3(0, 1.0, 4.8)
+	Vector3(-1.6, 1.0, 4.6),
+	Vector3(1.6, 1.0, 4.6)
 ]
 const RED_SPAWNS := [
 	Vector3(-4.5, 1.0, -10),
 	Vector3(-1.5, 1.0, -11),
 	Vector3(1.5, 1.0, -11),
-	Vector3(4.5, 1.0, -10)
+	Vector3(4.5, 1.0, -10),
+	Vector3(0.0, 1.0, -9.0)
 ]
 const WAVE_BREAK := 2.5
 const KILL_SCORE := 100
@@ -61,15 +66,23 @@ var menu_camera: Camera3D
 var camera_follow_snow := true
 var menu_orbit_angle := 0.55
 var game_audio: Node
+var match_state: Node
+var game_settings: RefCounted
+var sun_light: DirectionalLight3D
 
 
 func _ready() -> void:
 	_create_environment()
 	_create_arena()
 	_bake_navigation()
+	game_settings = GameSettingsScript.new()
+	match_state = MatchStateScript.new()
+	match_state.name = "MatchState"
+	add_child(match_state)
 	game_audio = GameAudioScript.new()
 	game_audio.name = "GameAudio"
 	add_child(game_audio)
+	apply_runtime_settings()
 	hud = HudScript.new()
 	hud.name = "HUD"
 	add_child(hud)
@@ -96,7 +109,13 @@ func _process(delta: float) -> void:
 		return
 	tdm_time_left = maxf(0.0, tdm_time_left - delta)
 	_refresh_tdm_hud()
-	var result := MatchRules.tdm_result(blue_score, red_score, tdm_time_left)
+	var limit := MatchRules.TDM_KILL_LIMIT
+	if match_state != null:
+		limit = int(match_state.kill_limit)
+		match_state.time_left = tdm_time_left
+		match_state.blue_score = blue_score
+		match_state.red_score = red_score
+	var result := MatchRules.tdm_result(blue_score, red_score, tdm_time_left, limit)
 	if not result.is_empty():
 		_finish_tdm(result)
 
@@ -133,6 +152,7 @@ func _create_environment() -> void:
 	sun.shadow_bias = 0.03
 	sun.shadow_normal_bias = 0.8
 	add_child(sun)
+	sun_light = sun
 
 	_create_sky_dome()
 	if not OS.has_feature("web"):
@@ -324,9 +344,49 @@ func return_to_menu() -> void:
 		menu_camera.current = true
 
 
+func apply_runtime_settings() -> void:
+	if game_settings == null:
+		return
+	Engine.max_fps = int(game_settings.fps_limit)
+	if sun_light != null:
+		var quality := String(game_settings.quality)
+		sun_light.shadow_enabled = bool(game_settings.shadows) and quality != "low"
+		if quality == "high":
+			sun_light.directional_shadow_max_distance = 28.0
+		elif quality == "medium":
+			sun_light.directional_shadow_max_distance = 20.0
+		else:
+			sun_light.directional_shadow_max_distance = 12.0
+	if game_audio != null and game_audio.has_method("apply_volumes"):
+		game_audio.call(
+			"apply_volumes",
+			float(game_settings.master_volume),
+			float(game_settings.sfx_volume),
+			float(game_settings.music_volume)
+		)
+
+
+func start_configured_match(config: Dictionary) -> void:
+	if match_state == null:
+		return
+	match_state.mode_name = String(config.get("mode", "tdm"))
+	match_state.map_id = "yard"
+	match_state.team_size = clampi(int(config.get("team_size", 4)), 1, 5)
+	match_state.difficulty = BotDifficulty.normalize(String(config.get("difficulty", BotDifficulty.NORMAL)))
+	match_state.kill_limit = clampi(int(config.get("kill_limit", MatchRules.TDM_KILL_LIMIT)), 5, 50)
+	match_state.duration = clampf(float(config.get("duration", MatchRules.TDM_DURATION)), 60.0, 600.0)
+	match_state.wave_goal = int(config.get("wave_goal", 0))
+	if match_state.mode_name == "waves":
+		start_waves()
+	else:
+		start_tdm()
+
+
 func start_waves() -> void:
 	_clear_match()
 	mode_name = "waves"
+	if match_state != null:
+		match_state.reset_for("waves")
 	match_over = false
 	score = 0
 	current_wave = 1
@@ -345,12 +405,26 @@ func start_tdm() -> void:
 	blue_score = 0
 	red_score = 0
 	player_kills = 0
-	tdm_time_left = MatchRules.TDM_DURATION
+	if match_state != null:
+		if match_state.mode_name != "tdm":
+			match_state.team_size = 4
+			match_state.difficulty = BotDifficulty.NORMAL
+			match_state.kill_limit = MatchRules.TDM_KILL_LIMIT
+			match_state.duration = MatchRules.TDM_DURATION
+		match_state.reset_for("tdm")
+		tdm_time_left = float(match_state.duration)
+	else:
+		tdm_time_left = MatchRules.TDM_DURATION
 	kill_streak = 0
 	_spawn_player(BLUE_SPAWNS[0], MatchRules.TEAM_BLUE)
-	for i in range(3):
+	var allies := 3
+	var enemies := 4
+	if match_state != null and match_state.mode_name == "tdm" and int(match_state.team_size) != 4:
+		allies = maxi(0, int(match_state.team_size) - 1)
+		enemies = int(match_state.team_size)
+	for i in range(allies):
 		_spawn_tdm_bot(MatchRules.TEAM_BLUE, i, BLUE_SPAWNS[i + 1], BOT_TYPES[i % BOT_TYPES.size()])
-	for i in range(4):
+	for i in range(enemies):
 		_spawn_tdm_bot(MatchRules.TEAM_RED, i, RED_SPAWNS[i], BOT_TYPES[i % BOT_TYPES.size()])
 	hud.visible = true
 	hud.hide_menu()
@@ -397,11 +471,14 @@ func _clear_match() -> void:
 
 
 func _start_wave() -> void:
-	bots_remaining = BOT_SPAWN_POSITIONS.size()
+	var wave_count := BOT_SPAWN_POSITIONS.size()
+	if match_state != null and match_state.mode_name == "waves" and int(match_state.team_size) != 4:
+		wave_count = clampi(int(match_state.team_size), 1, 5)
+	bots_remaining = wave_count
 	wave_transitioning = false
 	get_tree().call_group("hud", "set_wave", current_wave)
 	get_tree().call_group("hud", "set_status", "Волна %d: уничтожь всех ботов" % current_wave)
-	for i in range(BOT_SPAWN_POSITIONS.size()):
+	for i in range(wave_count):
 		_spawn_wave_bot(i)
 
 
@@ -415,8 +492,11 @@ func _spawn_wave_bot(slot_index: int) -> void:
 	bot.move_speed = minf(3.4 + (current_wave - 1) * 0.08, 4.4)
 	bot.throw_interval = maxf(1.05 - (current_wave - 1) * 0.04, 0.7)
 	add_child(bot)
-	bot.global_position = BOT_SPAWN_POSITIONS[slot_index]
-	bot.set_spawn_position(BOT_SPAWN_POSITIONS[slot_index])
+	var spawn_at: Vector3 = BOT_SPAWN_POSITIONS[slot_index % BOT_SPAWN_POSITIONS.size()]
+	if slot_index >= BOT_SPAWN_POSITIONS.size():
+		spawn_at += Vector3(float(slot_index - 2) * 1.6, 0.0, -1.4)
+	bot.global_position = spawn_at
+	bot.set_spawn_position(spawn_at)
 	bot.target = player
 	bot.defeated.connect(_on_bot_defeated)
 
@@ -453,16 +533,19 @@ func register_knockout(victim: Node, killer: Node) -> void:
 	if killer != null and killer.has_method("get_team_id"):
 		killer_team = int(killer.call("get_team_id"))
 	var victim_team := int(victim.call("get_team_id")) if victim.has_method("get_team_id") else -1
+	if match_state != null:
+		match_state.record_knockout(killer_team, victim_team, killer == player)
+		blue_score = int(match_state.blue_score)
+		red_score = int(match_state.red_score)
+		player_kills = int(match_state.player_kills)
 	if mode_name == "tdm":
-		if killer_team == MatchRules.TEAM_BLUE and victim_team == MatchRules.TEAM_RED:
-			blue_score += 1
-		elif killer_team == MatchRules.TEAM_RED and victim_team == MatchRules.TEAM_BLUE:
-			red_score += 1
 		if killer == player and victim_team == MatchRules.TEAM_RED:
-			player_kills += 1
 			_note_player_kill()
 		_refresh_tdm_hud()
-		var result := MatchRules.tdm_result(blue_score, red_score, tdm_time_left)
+		var limit := MatchRules.TDM_KILL_LIMIT
+		if match_state != null:
+			limit = int(match_state.kill_limit)
+		var result := MatchRules.tdm_result(blue_score, red_score, tdm_time_left, limit)
 		if not result.is_empty():
 			_finish_tdm(result)
 	elif mode_name == "waves" and killer == player and victim != player:
@@ -552,7 +635,19 @@ func _run_shot(shot: String) -> void:
 	match shot:
 		"menu":
 			return_to_menu()
-		"waves":
+		"settings":
+			return_to_menu()
+			if hud != null and hud.has_method("show_settings_screen"):
+				hud.call("show_settings_screen")
+		"hud_editor":
+			return_to_menu()
+			if hud != null and hud.has_method("show_hud_editor"):
+				hud.call("show_hud_editor")
+		"match_setup":
+			return_to_menu()
+			if hud != null and hud.has_method("show_match_setup"):
+				hud.call("show_match_setup")
+		"game", "waves":
 			start_waves()
 		"map", "overview":
 			start_tdm()

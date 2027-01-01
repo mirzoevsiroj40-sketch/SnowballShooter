@@ -62,6 +62,25 @@ static func apply_label(label: Label, font_size: int, color: Color = Color(0.97,
 	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 
+static func selected_button_style(fill: Color) -> StyleBoxFlat:
+	var style := icy_button_style(fill.lightened(0.10), false)
+	style.border_color = Color(1.0, 0.86, 0.32, 1.0)
+	style.set_border_width_all(4)
+	style.shadow_color = Color(1.0, 0.82, 0.28, 0.35)
+	return style
+
+
+static func style_choice(button: Button, fill: Color, selected: bool, font_size: int = 18) -> void:
+	style_button(button, fill, font_size)
+	if selected:
+		button.add_theme_stylebox_override("normal", selected_button_style(fill))
+		button.add_theme_stylebox_override("hover", selected_button_style(fill.lightened(0.04)))
+		button.add_theme_stylebox_override("pressed", selected_button_style(fill))
+		button.add_theme_stylebox_override("focus", selected_button_style(fill))
+	button.set_meta("choice_selected", selected)
+	button.set_meta("choice_fill", fill)
+
+
 static func style_button(button: Button, fill: Color, font_size: int = 22) -> void:
 	button.add_theme_stylebox_override("normal", icy_button_style(fill, false))
 	button.add_theme_stylebox_override("hover", icy_button_style(fill.lightened(0.06), false))

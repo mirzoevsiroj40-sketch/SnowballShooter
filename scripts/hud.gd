@@ -7,6 +7,8 @@ signal restart_requested
 signal menu_requested
 
 const UiKit = preload("res://scripts/ui_kit.gd")
+const GameSettingsScript = preload("res://scripts/game_settings.gd")
+const BotDifficulty = preload("res://scripts/bot_difficulty.gd")
 const FONT_PATH := "res://assets/fonts/Nunito-ExtraBold.ttf"
 const SKULL_PATH := "res://assets/ui/skull.svg"
 const SNOWBALL_ICON := "res://assets/ui/icon_snowball.svg"
@@ -73,6 +75,32 @@ var mode_name := "menu"
 var hit_marker_timer := 0.0
 var hint_label: Label
 var menu_button: Button
+var game_settings: RefCounted
+var settings_screen: Control
+var setup_screen: Control
+var online_screen: Control
+var custom_screen: Control
+var editor_screen: Control
+var graphics_tab: Control
+var setup_mode := "tdm"
+var setup_team_size := 4
+var setup_difficulty := "normal"
+var setup_kill_limit := 25
+var setup_duration := 300.0
+var editor_target := "throw"
+var editor_dragging := ""
+var editor_panel: Panel
+var editor_size_label: Label
+var editor_opacity_label: Label
+var editor_size_slider: HSlider
+var editor_opacity_slider: HSlider
+var editor_hint: Label
+var editor_outline: Panel
+var editor_chrome: Array[Control] = []
+var settings_tab_buttons: Array[Button] = []
+var settings_tab_ids: Array[String] = []
+var active_settings_tab := "graphics"
+var god_badge_panel: Panel
 
 
 func _ready() -> void:
@@ -111,10 +139,12 @@ func _ready() -> void:
 	_create_kill_row(root_control)
 	_create_joystick(root_control)
 	_create_crosshair(root_control)
+	game_settings = GameSettingsScript.new()
 	_load_settings()
 	_create_settings_ui(root_control)
 	_create_banner(root_control)
 	_create_menu(root_control)
+	_create_phase_screens(root_control)
 	_create_end_screen(root_control)
 	_create_flash(root_control)
 
@@ -142,6 +172,7 @@ func _ready() -> void:
 func _process(delta: float) -> void:
 	_update_offscreen_indicators()
 	_place_idle_joystick()
+	_update_editor_outline()
 	if hit_marker_timer > 0.0:
 		hit_marker_timer = maxf(0.0, hit_marker_timer - delta)
 		if hit_marker != null:
@@ -169,22 +200,21 @@ func _make_label(text_value: String, font_size: int) -> Label:
 
 
 func _load_settings() -> void:
-	var config := ConfigFile.new()
-	if config.load(SETTINGS_PATH) == OK:
-		camera_sensitivity_multiplier = clampf(
-			float(config.get_value("controls", "camera_sensitivity", 1.5)),
-			0.5,
-			3.0
-		)
-		god_mode = bool(config.get_value("controls", "god_mode", false))
+	if game_settings == null:
+		game_settings = GameSettingsScript.new()
+	camera_sensitivity_multiplier = float(game_settings.camera_sensitivity)
+	god_mode = bool(game_settings.god_mode)
 
 
 func _save_settings() -> void:
-	var config := ConfigFile.new()
-	config.load(SETTINGS_PATH)
-	config.set_value("controls", "camera_sensitivity", camera_sensitivity_multiplier)
-	config.set_value("controls", "god_mode", god_mode)
-	config.save(SETTINGS_PATH)
+	if game_settings == null:
+		return
+	game_settings.camera_sensitivity = camera_sensitivity_multiplier
+	game_settings.god_mode = god_mode
+	game_settings.save_to_disk()
+	var scene := get_tree().current_scene
+	if scene != null and scene.has_method("apply_runtime_settings"):
+		scene.call("apply_runtime_settings")
 
 
 func _create_tdm_scoreboard(root: Control) -> void:
@@ -265,7 +295,7 @@ func _create_kill_row(root: Control) -> void:
 
 func _create_settings_ui(root: Control) -> void:
 	menu_button = _make_icon_button("", MENU_ICON, Vector2(-86, 12), Vector2(70, 64), Color(0.16, 0.34, 0.58), Control.PRESET_TOP_RIGHT)
-	menu_button.pressed.connect(_toggle_settings)
+	menu_button.pressed.connect(show_settings_screen)
 	root.add_child(menu_button)
 	ui_action_buttons.append(menu_button)
 
@@ -331,11 +361,17 @@ func _create_settings_ui(root: Control) -> void:
 	back.pressed.connect(func(): menu_requested.emit())
 	settings_panel.add_child(back)
 
-	god_badge = _make_label("БЕССМЕРТИЕ", 14)
+	god_badge_panel = Panel.new()
+	god_badge_panel.name = "GodBadge"
+	god_badge_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	god_badge_panel.add_theme_stylebox_override("panel", UiKit.pill_style(Color(0.16, 0.42, 0.28, 0.94)))
+	god_badge_panel.visible = false
+	root.add_child(god_badge_panel)
+	god_badge = _make_label("БЕССМЕРТИЕ", 13)
 	god_badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_place_anchored(god_badge, Control.PRESET_CENTER_TOP, Vector2(-70, 132), Vector2(140, 22))
-	god_badge.visible = false
-	root.add_child(god_badge)
+	god_badge.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	god_badge.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	god_badge_panel.add_child(god_badge)
 	_refresh_god_ui()
 
 
@@ -350,39 +386,30 @@ func _create_menu(root: Control) -> void:
 	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	menu_panel.add_child(dim)
 
-	var logo := _make_label("SNOWBALL\nSHOOTER", 40)
-	logo.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	logo.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	var logo := _make_label("SNOWBALL SHOOTER", 36)
+	logo.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	logo.add_theme_color_override("font_color", Color(0.86, 0.95, 1.0))
-	logo.add_theme_color_override("font_outline_color", Color(0.05, 0.16, 0.36, 1.0))
-	logo.add_theme_constant_override("outline_size", 14)
-	_place_anchored(logo, Control.PRESET_CENTER_TOP, Vector2(-170, 64), Vector2(340, 108))
+	logo.add_theme_constant_override("outline_size", 10)
+	_place_anchored(logo, Control.PRESET_CENTER_LEFT, Vector2(36, -70), Vector2(420, 52))
 	menu_panel.add_child(logo)
 
-	var subtitle := _make_label("Зимняя аркада", 18)
-	subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_place_anchored(subtitle, Control.PRESET_CENTER_TOP, Vector2(-140, 176), Vector2(280, 28))
+	var subtitle := _make_label("Снежки 5 на 5", 18)
+	_place_anchored(subtitle, Control.PRESET_CENTER_LEFT, Vector2(38, -16), Vector2(280, 28))
 	menu_panel.add_child(subtitle)
 
-	var waves := _make_button("Волны", Vector2(-150, -20), Vector2(300, 78), Color(0.16, 0.46, 0.82), Control.PRESET_CENTER)
-	waves.pressed.connect(func(): mode_selected.emit("waves"))
-	menu_panel.add_child(waves)
-	ui_action_buttons.append(waves)
-
-	var waves_desc := _make_label("Переживи волны ботов", 16)
-	waves_desc.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_place_anchored(waves_desc, Control.PRESET_CENTER, Vector2(-150, 62), Vector2(300, 24))
-	menu_panel.add_child(waves_desc)
-
-	var tdm := _make_button("Команда на команду", Vector2(-150, 100), Vector2(300, 78), Color(0.72, 0.22, 0.28), Control.PRESET_CENTER)
-	tdm.pressed.connect(func(): mode_selected.emit("tdm"))
-	menu_panel.add_child(tdm)
-	ui_action_buttons.append(tdm)
-
-	var tdm_desc := _make_label("Синие против красных, 25 KO", 16)
-	tdm_desc.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_place_anchored(tdm_desc, Control.PRESET_CENTER, Vector2(-150, 182), Vector2(300, 24))
-	menu_panel.add_child(tdm_desc)
+	var items := [
+		["Играть", Color(0.16, 0.46, 0.82), "play"],
+		["Онлайн", Color(0.18, 0.38, 0.62), "online"],
+		["Настройки", Color(0.18, 0.34, 0.56), "settings"],
+		["Кастомизация", Color(0.28, 0.32, 0.48), "custom"],
+		["Выход", Color(0.42, 0.22, 0.26), "exit"],
+	]
+	for i in items.size():
+		var button := _make_button(String(items[i][0]), Vector2(-280, -150 + i * 62), Vector2(240, 54), items[i][1], Control.PRESET_CENTER_RIGHT)
+		var action := String(items[i][2])
+		button.pressed.connect(_on_menu_action.bind(action))
+		menu_panel.add_child(button)
+		ui_action_buttons.append(button)
 
 
 func _create_end_screen(root: Control) -> void:
@@ -398,28 +425,28 @@ func _create_end_screen(root: Control) -> void:
 	end_panel.add_child(dim)
 
 	end_card = Panel.new()
-	_place_anchored(end_card, Control.PRESET_CENTER, Vector2(-160, -190), Vector2(320, 380))
+	_place_anchored(end_card, Control.PRESET_CENTER, Vector2(-200, -150), Vector2(400, 300))
 	end_card.add_theme_stylebox_override("panel", UiKit.icy_button_style(Color(0.10, 0.22, 0.40, 0.94)))
 	end_panel.add_child(end_card)
 
 	end_title = _make_hit_label("ПОБЕДА", 32)
 	end_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	end_title.position = Vector2(16, 28)
-	end_title.size = Vector2(288, 70)
+	end_title.position = Vector2(16, 12)
+	end_title.size = Vector2(368, 56)
 	end_card.add_child(end_title)
 
 	end_detail = _make_label("", 20)
 	end_detail.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	end_detail.position = Vector2(16, 112)
-	end_detail.size = Vector2(288, 56)
+	end_detail.position = Vector2(16, 72)
+	end_detail.size = Vector2(368, 40)
 	end_card.add_child(end_detail)
 
-	var again := _make_button("Играть снова", Vector2(24, 190), Vector2(272, 68), Color(0.16, 0.46, 0.82), Control.PRESET_TOP_LEFT)
+	var again := _make_button("Играть снова", Vector2(24, 124), Vector2(352, 64), Color(0.16, 0.46, 0.82), Control.PRESET_TOP_LEFT)
 	again.pressed.connect(func(): restart_requested.emit())
 	end_card.add_child(again)
 	ui_action_buttons.append(again)
 
-	var menu := _make_button("Меню", Vector2(24, 274), Vector2(272, 68), Color(0.18, 0.34, 0.56), Control.PRESET_TOP_LEFT)
+	var menu := _make_button("Меню", Vector2(24, 200), Vector2(352, 64), Color(0.18, 0.34, 0.56), Control.PRESET_TOP_LEFT)
 	menu.pressed.connect(func(): menu_requested.emit())
 	end_card.add_child(menu)
 	ui_action_buttons.append(menu)
@@ -511,8 +538,9 @@ func _refresh_god_ui() -> void:
 	if god_button != null:
 		god_button.set_pressed_no_signal(god_mode)
 		god_button.text = "Бессмертие ✓" if god_mode else "Бессмертие"
-	if god_badge != null:
-		god_badge.visible = god_mode and match_hud_visible
+	if god_badge_panel != null:
+		var editor_open := editor_screen != null and editor_screen.visible
+		god_badge_panel.visible = god_mode and match_hud_visible and not editor_open
 
 
 func _on_sensitivity_changed(value: float) -> void:
@@ -732,15 +760,20 @@ func _make_button(
 
 
 func _input(event: InputEvent) -> void:
+	if editor_screen != null and editor_screen.visible:
+		_handle_editor_input(event)
+		return
 	if not match_hud_visible:
 		return
 	var viewport_size := get_viewport().get_visible_rect().size
 	if event is InputEventScreenTouch:
 		if event.pressed and _touch_hits_action_ui(event.position):
 			return
-		if event.pressed and event.position.x < viewport_size.x * 0.48 and active_touch == -1:
+		var floating := game_settings == null or bool(game_settings.joystick_floating)
+		var near_stick: bool = event.position.distance_to(joystick_home) <= joystick_radius * 1.6
+		if event.pressed and event.position.x < viewport_size.x * 0.48 and active_touch == -1 and (floating or near_stick):
 			active_touch = event.index
-			joystick_center = event.position
+			joystick_center = event.position if floating else joystick_home
 			joystick_base.position = joystick_center - Vector2(joystick_radius, joystick_radius)
 			joystick_base.visible = true
 			_update_joystick(event.position)
@@ -795,7 +828,8 @@ func _place_idle_joystick() -> void:
 	if active_touch != -1:
 		return
 	var viewport_size := get_viewport().get_visible_rect().size
-	joystick_home = Vector2(86.0, viewport_size.y - 118.0)
+	var entry := _hud_entry("joystick")
+	joystick_home = Vector2(float(entry.x) * viewport_size.x, float(entry.y) * viewport_size.y)
 	joystick_center = joystick_home
 	joystick_base.position = joystick_home - Vector2(joystick_radius, joystick_radius)
 	joystick_base.visible = true
@@ -805,6 +839,7 @@ func _place_idle_joystick() -> void:
 func _on_viewport_resized() -> void:
 	_apply_safe_area()
 	_place_idle_joystick()
+	_fit_settings_tabs()
 	if banner_label != null:
 		var width := get_viewport().get_visible_rect().size.x
 		var font_size := int(clampf(width * 0.18, 64.0, 92.0))
@@ -845,19 +880,26 @@ func _apply_safe_area() -> void:
 	if score_label:
 		score_label.position = Vector2(left + 6, top + 56)
 		score_label.size = Vector2(minf(200.0, text_width), 24)
+	if god_badge_panel:
+		var badge_y := float(top + 84)
+		if mode_name == "tdm":
+			badge_y = float(top + 168)
+		god_badge_panel.position = Vector2(left + 6, badge_y)
+		god_badge_panel.size = Vector2(118, 24)
 	if tdm_panel:
-		_place_anchored(tdm_panel, Control.PRESET_CENTER_TOP, Vector2(-108, top + 74), Vector2(216, 44))
+		_place_hud_item(tdm_panel, "scoreboard", Vector2(216, 44))
 		_fit_scoreboard_fonts()
 	if menu_button:
-		_place_anchored(menu_button, Control.PRESET_TOP_RIGHT, Vector2(-86 - right, top + 8), Vector2(70, 64))
+		_place_hud_item(menu_button, "menu", Vector2(70, 64))
 	if settings_panel:
-		_place_anchored(settings_panel, Control.PRESET_TOP_RIGHT, Vector2(-292 - right, top + 80), Vector2(276, 312))
+		settings_panel.visible = false
 	if throw_button:
-		_place_anchored(throw_button, Control.PRESET_BOTTOM_RIGHT, Vector2(-128 - right, -136 - bottom), Vector2(112, 112))
+		_place_hud_item(throw_button, "throw", Vector2(112, 112))
 	if quick_run_button:
-		_place_anchored(quick_run_button, Control.PRESET_BOTTOM_LEFT, Vector2(18 + left, -248 - bottom), Vector2(92, 78))
+		_place_hud_item(quick_run_button, "run", Vector2(92, 78))
 	if kill_row:
-		_place_anchored(kill_row, Control.PRESET_CENTER_BOTTOM, Vector2(-54, -86 - bottom), Vector2(108, 40))
+		_place_anchored(kill_row, Control.PRESET_TOP_LEFT, Vector2(16 + left, top + 84), Vector2(108, 40))
+	_apply_hud_opacity()
 
 
 func show_menu() -> void:
@@ -868,12 +910,15 @@ func show_menu() -> void:
 		end_panel.visible = false
 	if settings_panel:
 		settings_panel.visible = false
+	_hide_phase_screens()
 	set_match_hud_visible(false)
 
 
 func hide_menu() -> void:
 	if menu_panel:
 		menu_panel.visible = false
+	_hide_phase_screens()
+	_refresh_god_ui()
 
 
 func show_end_screen(title: String, detail: String) -> void:
@@ -914,6 +959,7 @@ func set_match_hud_visible(visible_now: bool) -> void:
 		joystick_base.visible = visible_now
 	if menu_button:
 		menu_button.visible = visible_now
+	_apply_safe_area()
 	_refresh_god_ui()
 	if not visible_now:
 		set_aim_locked(false)
@@ -1108,6 +1154,814 @@ func _update_offscreen_indicators() -> void:
 		dot.position = edge - dot.size * 0.5
 	for index in range(needed, offscreen_dots.size()):
 		offscreen_dots[index].visible = false
+
+
+func is_aim_assist_enabled() -> bool:
+	return game_settings == null or bool(game_settings.aim_assist)
+
+
+func _hud_entry(id: String) -> Dictionary:
+	if game_settings == null:
+		return {"x": 0.5, "y": 0.5, "scale": 1.0}
+	return game_settings.hud_entry(id)
+
+
+func _place_hud_item(control: Control, id: String, base_size: Vector2) -> void:
+	if control == null:
+		return
+	var entry := _hud_entry(id)
+	var scale_value := clampf(float(entry.get("scale", 1.0)), 0.5, 2.0)
+	var size_value := base_size * scale_value
+	var viewport_size := get_viewport().get_visible_rect().size
+	var center := Vector2(float(entry.get("x", 0.5)) * viewport_size.x, float(entry.get("y", 0.5)) * viewport_size.y)
+	control.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	control.position = center - size_value * 0.5
+	control.size = size_value
+	control.custom_minimum_size = size_value
+
+
+func _apply_hud_opacity() -> void:
+	var opacity := 1.0 if game_settings == null else float(game_settings.hud_opacity)
+	for control in [joystick_base, throw_button, quick_run_button, menu_button, tdm_panel]:
+		if control != null:
+			control.modulate.a = opacity
+
+
+func _hide_phase_screens() -> void:
+	for screen in [settings_screen, setup_screen, online_screen, custom_screen, editor_screen]:
+		if screen != null:
+			screen.visible = false
+	if editor_outline:
+		editor_outline.visible = false
+	if throw_button:
+		throw_button.mouse_filter = Control.MOUSE_FILTER_STOP
+	if quick_run_button:
+		quick_run_button.mouse_filter = Control.MOUSE_FILTER_STOP
+	if menu_button:
+		menu_button.mouse_filter = Control.MOUSE_FILTER_STOP
+
+
+func _on_menu_action(action: String) -> void:
+	match action:
+		"play":
+			show_match_setup()
+		"online":
+			_hide_phase_screens()
+			if menu_panel:
+				menu_panel.visible = false
+			if online_screen:
+				online_screen.visible = true
+		"settings":
+			show_settings_screen()
+		"custom":
+			_hide_phase_screens()
+			if menu_panel:
+				menu_panel.visible = false
+			if custom_screen:
+				custom_screen.visible = true
+		"exit":
+			get_tree().quit()
+
+
+func show_settings_screen() -> void:
+	_hide_phase_screens()
+	if menu_panel:
+		menu_panel.visible = false
+	if settings_screen:
+		settings_screen.visible = true
+		_show_settings_tab("graphics")
+
+
+func show_match_setup() -> void:
+	_hide_phase_screens()
+	if menu_panel:
+		menu_panel.visible = false
+	if setup_screen:
+		setup_screen.visible = true
+
+
+func show_hud_editor() -> void:
+	_hide_phase_screens()
+	if menu_panel:
+		menu_panel.visible = false
+	set_match_hud_visible(true)
+	if editor_screen:
+		editor_screen.visible = true
+	if tdm_panel:
+		tdm_panel.visible = true
+	if menu_button:
+		menu_button.visible = true
+		menu_button.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	if status_label:
+		status_label.visible = false
+	if objective_label:
+		objective_label.visible = false
+	if score_label:
+		score_label.visible = false
+	if kill_row:
+		kill_row.visible = false
+	if throw_button:
+		throw_button.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	if quick_run_button:
+		quick_run_button.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_select_editor_target("throw")
+	_apply_safe_area()
+	_refresh_settings_labels()
+	_refresh_god_ui()
+
+
+func _create_phase_screens(root: Control) -> void:
+	settings_screen = _make_screen(root, "SettingsScreen")
+	setup_screen = _make_screen(root, "MatchSetup")
+	online_screen = _make_screen(root, "OnlineScreen")
+	custom_screen = _make_screen(root, "CustomScreen")
+	editor_screen = _make_screen(root, "HudEditor")
+	_build_settings_screen()
+	_build_setup_screen()
+	_build_placeholder(online_screen, "Онлайн", "Скоро: комнаты и игра по коду.")
+	_build_placeholder(custom_screen, "Кастомизация", "Скоро: внешний вид бойца.")
+	_build_editor_screen()
+
+
+func _make_screen(root: Control, screen_name: String) -> Control:
+	var screen := Control.new()
+	screen.name = screen_name
+	screen.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	screen.mouse_filter = Control.MOUSE_FILTER_STOP
+	screen.visible = false
+	root.add_child(screen)
+	var dim := ColorRect.new()
+	dim.color = Color(0.04, 0.10, 0.18, 0.72)
+	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	screen.add_child(dim)
+	return screen
+
+
+func _build_placeholder(screen: Control, title: String, detail: String) -> void:
+	var title_label := _make_label(title, 28)
+	title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_place_anchored(title_label, Control.PRESET_CENTER, Vector2(-220, -70), Vector2(440, 40))
+	screen.add_child(title_label)
+	var soon := _make_label("скоро", 22)
+	soon.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	soon.add_theme_color_override("font_color", Color(1.0, 0.86, 0.42))
+	_place_anchored(soon, Control.PRESET_CENTER, Vector2(-120, -24), Vector2(240, 32))
+	screen.add_child(soon)
+	var detail_label := _make_label(detail, 18)
+	detail_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_place_anchored(detail_label, Control.PRESET_CENTER, Vector2(-240, 12), Vector2(480, 28))
+	screen.add_child(detail_label)
+	var back := _make_button("Назад", Vector2(-110, 56), Vector2(220, 56), Color(0.18, 0.38, 0.62), Control.PRESET_CENTER)
+	back.pressed.connect(show_menu)
+	screen.add_child(back)
+
+
+func _build_settings_screen() -> void:
+	var title := _make_label("Настройки", 26)
+	_place_anchored(title, Control.PRESET_TOP_LEFT, Vector2(24, 12), Vector2(220, 36))
+	settings_screen.add_child(title)
+	var tabs := [
+		["Графика", "graphics", "SettingsTabGraphics"],
+		["Звук", "sound", "SettingsTabSound"],
+		["Управление", "controls", "SettingsTabControls"],
+		["Интерфейс", "hud", "SettingsTabHud"],
+		["Игра", "game", "SettingsTabGame"],
+	]
+	settings_tab_buttons.clear()
+	settings_tab_ids.clear()
+	for i in tabs.size():
+		var tab := _make_button(String(tabs[i][0]), Vector2(24 + i * 128, 52), Vector2(140, 44), Color(0.16, 0.36, 0.60), Control.PRESET_TOP_LEFT)
+		tab.name = String(tabs[i][2])
+		tab.clip_text = false
+		tab.pressed.connect(_show_settings_tab.bind(String(tabs[i][1])))
+		settings_screen.add_child(tab)
+		settings_tab_buttons.append(tab)
+		settings_tab_ids.append(String(tabs[i][1]))
+	graphics_tab = Control.new()
+	graphics_tab.name = "GraphicsTab"
+	graphics_tab.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	graphics_tab.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	settings_screen.add_child(graphics_tab)
+	_add_tab_label(graphics_tab, "Качество", Vector2(36, 112))
+	var qualities := [["Низкие", "low", "QualityLow"], ["Средние", "medium", "QualityMedium"], ["Высокие", "high", "QualityHigh"]]
+	for i in qualities.size():
+		var button := _make_button(String(qualities[i][0]), Vector2(36 + i * 150, 144), Vector2(140, 48), Color(0.18, 0.42, 0.70), Control.PRESET_TOP_LEFT)
+		button.name = String(qualities[i][2])
+		button.pressed.connect(_set_quality.bind(String(qualities[i][1])))
+		graphics_tab.add_child(button)
+	var shadows_button := _make_button("Тени", Vector2(36, 208), Vector2(160, 48), Color(0.20, 0.38, 0.58), Control.PRESET_TOP_LEFT)
+	shadows_button.name = "ShadowsButton"
+	shadows_button.pressed.connect(_toggle_shadows)
+	graphics_tab.add_child(shadows_button)
+	_add_tab_label(graphics_tab, "Кадры", Vector2(220, 216))
+	for i in [30, 60]:
+		var fps_button := _make_button(str(i), Vector2(300 + (0 if i == 30 else 90), 208), Vector2(80, 48), Color(0.16, 0.40, 0.66), Control.PRESET_TOP_LEFT)
+		fps_button.name = "Fps%d" % i
+		fps_button.pressed.connect(_set_fps.bind(i))
+		graphics_tab.add_child(fps_button)
+
+	var sound_tab := Control.new()
+	sound_tab.name = "SoundTab"
+	sound_tab.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	settings_screen.add_child(sound_tab)
+	_add_volume_slider(sound_tab, "Общая", 112, "master")
+	_add_volume_slider(sound_tab, "Эффекты", 168, "sfx")
+	_add_volume_slider(sound_tab, "Музыка", 224, "music")
+
+	var controls_tab := Control.new()
+	controls_tab.name = "ControlsTab"
+	controls_tab.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	settings_screen.add_child(controls_tab)
+	_add_tab_label(controls_tab, "Чувствительность камеры", Vector2(36, 112))
+	var sens := HSlider.new()
+	sens.position = Vector2(36, 148)
+	sens.size = Vector2(360, 28)
+	sens.min_value = 0.5
+	sens.max_value = 3.0
+	sens.step = 0.1
+	sens.value = camera_sensitivity_multiplier
+	sens.value_changed.connect(_on_sensitivity_changed)
+	controls_tab.add_child(sens)
+	var assist := _make_button("Помощь прицела", Vector2(36, 196), Vector2(220, 48), Color(0.18, 0.40, 0.64), Control.PRESET_TOP_LEFT)
+	assist.name = "AimAssistButton"
+	assist.pressed.connect(_toggle_aim_assist)
+	controls_tab.add_child(assist)
+	var stick := _make_button("Джойстик", Vector2(272, 196), Vector2(220, 48), Color(0.18, 0.40, 0.64), Control.PRESET_TOP_LEFT)
+	stick.name = "JoystickButton"
+	stick.pressed.connect(_toggle_joystick_mode)
+	controls_tab.add_child(stick)
+
+	var hud_tab := Control.new()
+	hud_tab.name = "HudTab"
+	hud_tab.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	settings_screen.add_child(hud_tab)
+	var editor_button := _make_button("Редактор интерфейса", Vector2(36, 120), Vector2(280, 56), Color(0.16, 0.46, 0.78), Control.PRESET_TOP_LEFT)
+	editor_button.pressed.connect(show_hud_editor)
+	hud_tab.add_child(editor_button)
+
+	var game_tab := Control.new()
+	game_tab.name = "GameTab"
+	game_tab.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	settings_screen.add_child(game_tab)
+	_add_tab_label(game_tab, "Сложность ботов", Vector2(36, 112))
+	var diffs := ["easy", "normal", "hard", "expert"]
+	for i in diffs.size():
+		var diff_button := _make_button(BotDifficulty.label(diffs[i]), Vector2(36 + i * 130, 144), Vector2(122, 48), Color(0.20, 0.36, 0.58), Control.PRESET_TOP_LEFT)
+		diff_button.pressed.connect(_set_difficulty.bind(diffs[i]))
+		game_tab.add_child(diff_button)
+	god_button = _make_button("Бессмертие", Vector2(36, 212), Vector2(220, 52), Color(0.22, 0.40, 0.62), Control.PRESET_TOP_LEFT)
+	god_button.toggle_mode = true
+	god_button.toggled.connect(_on_god_toggled)
+	game_tab.add_child(god_button)
+	ui_action_buttons.append(god_button)
+	_refresh_god_ui()
+
+	var close := _make_button("Назад", Vector2(-150, 12), Vector2(126, 44), Color(0.18, 0.34, 0.56), Control.PRESET_TOP_RIGHT)
+	close.pressed.connect(_close_settings)
+	settings_screen.add_child(close)
+	_fit_settings_tabs()
+	_show_settings_tab("graphics")
+	_refresh_settings_labels()
+
+
+func _add_tab_label(parent: Control, text_value: String, pos: Vector2) -> void:
+	var label := _make_label(text_value, 18)
+	label.position = pos
+	label.size = Vector2(280, 28)
+	parent.add_child(label)
+
+
+func _add_volume_slider(parent: Control, title: String, y: float, kind: String) -> void:
+	_add_tab_label(parent, title, Vector2(36, y))
+	var slider := HSlider.new()
+	slider.position = Vector2(180, y)
+	slider.size = Vector2(320, 28)
+	slider.min_value = 0.0
+	slider.max_value = 1.0
+	slider.step = 0.05
+	if game_settings != null:
+		if kind == "master":
+			slider.value = float(game_settings.master_volume)
+		elif kind == "music":
+			slider.value = float(game_settings.music_volume)
+		else:
+			slider.value = float(game_settings.sfx_volume)
+	slider.value_changed.connect(_on_volume_changed.bind(kind))
+	parent.add_child(slider)
+
+
+func _show_settings_tab(tab_name: String) -> void:
+	if settings_screen == null:
+		return
+	active_settings_tab = tab_name
+	for child in settings_screen.get_children():
+		if child is Control and String(child.name).ends_with("Tab") and not String(child.name).begins_with("SettingsTab"):
+			child.visible = String(child.name) == _tab_node_name(tab_name)
+	_refresh_settings_labels()
+
+
+func _fit_settings_tabs() -> void:
+	if settings_tab_buttons.is_empty():
+		return
+	var view_width := get_viewport().get_visible_rect().size.x
+	var left := 16.0
+	var right := view_width - 16.0
+	var gap := 8.0
+	var count := settings_tab_buttons.size()
+	var width := maxf(132.0, (right - left - gap * float(count - 1)) / float(count))
+	for i in count:
+		var tab := settings_tab_buttons[i]
+		tab.set_anchors_preset(Control.PRESET_TOP_LEFT)
+		tab.position = Vector2(left + float(i) * (width + gap), 52)
+		tab.size = Vector2(width, 46)
+		tab.custom_minimum_size = Vector2(width, 46)
+		tab.add_theme_constant_override("h_separation", 8)
+		var font_size := 18
+		var face := tab.get_theme_font("font")
+		if face != null:
+			while font_size > 14 and face.get_string_size(tab.text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x > width - 36.0:
+				font_size -= 1
+		tab.add_theme_font_size_override("font_size", font_size)
+
+
+func _tab_node_name(tab_name: String) -> String:
+	match tab_name:
+		"sound":
+			return "SoundTab"
+		"controls":
+			return "ControlsTab"
+		"hud":
+			return "HudTab"
+		"game":
+			return "GameTab"
+		_:
+			return "GraphicsTab"
+
+
+func _close_settings() -> void:
+	if match_hud_visible:
+		_hide_phase_screens()
+		set_match_hud_visible(true)
+	else:
+		show_menu()
+
+
+func _set_quality(value: String) -> void:
+	if game_settings == null:
+		return
+	game_settings.quality = value
+	_save_settings()
+	_refresh_settings_labels()
+
+
+func _toggle_shadows() -> void:
+	if game_settings == null:
+		return
+	game_settings.shadows = not bool(game_settings.shadows)
+	_save_settings()
+	_refresh_settings_labels()
+
+
+func _set_fps(value: int) -> void:
+	if game_settings == null:
+		return
+	game_settings.fps_limit = value
+	_save_settings()
+	_refresh_settings_labels()
+
+
+func _toggle_aim_assist() -> void:
+	if game_settings == null:
+		return
+	game_settings.aim_assist = not bool(game_settings.aim_assist)
+	_save_settings()
+	_refresh_settings_labels()
+
+
+func _toggle_joystick_mode() -> void:
+	if game_settings == null:
+		return
+	game_settings.joystick_floating = not bool(game_settings.joystick_floating)
+	_save_settings()
+	_refresh_settings_labels()
+
+
+func _set_difficulty(value: String) -> void:
+	if game_settings == null:
+		return
+	game_settings.bot_difficulty = BotDifficulty.normalize(value)
+	setup_difficulty = String(game_settings.bot_difficulty)
+	_save_settings()
+
+
+func _on_volume_changed(value: float, kind: String) -> void:
+	if game_settings == null:
+		return
+	if kind == "master":
+		game_settings.master_volume = value
+	elif kind == "music":
+		game_settings.music_volume = value
+	else:
+		game_settings.sfx_volume = value
+	_save_settings()
+
+
+func _refresh_settings_labels() -> void:
+	if settings_screen == null or game_settings == null:
+		return
+	var shadows_button := settings_screen.find_child("ShadowsButton", true, false) as Button
+	if shadows_button:
+		shadows_button.text = "Тени: вкл" if bool(game_settings.shadows) else "Тени: выкл"
+	var assist := settings_screen.find_child("AimAssistButton", true, false) as Button
+	if assist:
+		assist.text = "Прицел: вкл" if bool(game_settings.aim_assist) else "Прицел: выкл"
+	var stick := settings_screen.find_child("JoystickButton", true, false) as Button
+	if stick:
+		stick.text = "Джойстик: плавающий" if bool(game_settings.joystick_floating) else "Джойстик: фикс."
+	for i in settings_tab_buttons.size():
+		var selected := settings_tab_ids[i] == active_settings_tab
+		UiKit.style_choice(settings_tab_buttons[i], Color(0.16, 0.36, 0.60), selected, settings_tab_buttons[i].get_theme_font_size("font_size"))
+	_mark_choice(settings_screen.find_child("QualityLow", true, false) as Button, String(game_settings.quality) == "low", Color(0.18, 0.42, 0.70))
+	_mark_choice(settings_screen.find_child("QualityMedium", true, false) as Button, String(game_settings.quality) == "medium", Color(0.18, 0.42, 0.70))
+	_mark_choice(settings_screen.find_child("QualityHigh", true, false) as Button, String(game_settings.quality) == "high", Color(0.18, 0.42, 0.70))
+	_mark_choice(settings_screen.find_child("Fps30", true, false) as Button, int(game_settings.fps_limit) == 30, Color(0.16, 0.40, 0.66))
+	_mark_choice(settings_screen.find_child("Fps60", true, false) as Button, int(game_settings.fps_limit) == 60, Color(0.16, 0.40, 0.66))
+	_mark_choice(shadows_button, bool(game_settings.shadows), Color(0.20, 0.38, 0.58))
+
+
+func _mark_choice(button: Button, selected: bool, fill: Color) -> void:
+	if button == null:
+		return
+	UiKit.style_choice(button, fill, selected, button.get_theme_font_size("font_size"))
+
+
+func choice_is_highlighted(node_name: String) -> bool:
+	var button := find_child(node_name, true, false) as Button
+	if button == null or not button.has_meta("choice_selected"):
+		return false
+	return bool(button.get_meta("choice_selected"))
+
+
+func _build_setup_screen() -> void:
+	var title := _make_label("Матч с ботами", 26)
+	_place_anchored(title, Control.PRESET_TOP_LEFT, Vector2(24, 8), Vector2(320, 34))
+	setup_screen.add_child(title)
+	var waves := _make_button("Волны", Vector2(24, 42), Vector2(156, 64), Color(0.16, 0.46, 0.82), Control.PRESET_TOP_LEFT)
+	waves.name = "SetupModeWaves"
+	waves.pressed.connect(_set_setup_mode.bind("waves"))
+	setup_screen.add_child(waves)
+	ui_action_buttons.append(waves)
+	var tdm := _make_button("Команда на команду", Vector2(188, 42), Vector2(250, 64), Color(0.72, 0.22, 0.28), Control.PRESET_TOP_LEFT)
+	tdm.name = "SetupModeTdm"
+	tdm.pressed.connect(_set_setup_mode.bind("tdm"))
+	setup_screen.add_child(tdm)
+	ui_action_buttons.append(tdm)
+	var map_card := _make_button("Промышленный двор", Vector2(456, 42), Vector2(364, 64), Color(0.18, 0.40, 0.62), Control.PRESET_TOP_LEFT)
+	map_card.name = "SetupMap"
+	map_card.pressed.connect(_refresh_setup_labels)
+	setup_screen.add_child(map_card)
+	var size_label := _make_label("Состав", 18)
+	size_label.name = "TeamSizeLabel"
+	size_label.position = Vector2(24, 114)
+	size_label.size = Vector2(220, 22)
+	setup_screen.add_child(size_label)
+	for i in range(1, 6):
+		var size_button := _make_button("%dv%d" % [i, i], Vector2(24 + (i - 1) * 78, 136), Vector2(72, 40), Color(0.18, 0.38, 0.62), Control.PRESET_TOP_LEFT)
+		size_button.name = "SetupSize%d" % i
+		size_button.pressed.connect(_set_team_size.bind(i))
+		setup_screen.add_child(size_button)
+	var diff_label := _make_label("Сложность", 18)
+	diff_label.position = Vector2(430, 114)
+	diff_label.size = Vector2(180, 22)
+	setup_screen.add_child(diff_label)
+	var diffs := ["easy", "normal", "hard", "expert"]
+	var diff_names := ["SetupDiffEasy", "SetupDiffNormal", "SetupDiffHard", "SetupDiffExpert"]
+	for i in diffs.size():
+		var diff_button := _make_button(BotDifficulty.label(diffs[i]), Vector2(430 + (i % 2) * 196, 136 + int(i / 2) * 44), Vector2(188, 40), Color(0.20, 0.36, 0.58), Control.PRESET_TOP_LEFT)
+		diff_button.name = diff_names[i]
+		diff_button.pressed.connect(_set_setup_difficulty.bind(diffs[i]))
+		setup_screen.add_child(diff_button)
+	var limit_label := _make_label("Лимит убийств", 18)
+	limit_label.position = Vector2(24, 228)
+	limit_label.size = Vector2(220, 22)
+	setup_screen.add_child(limit_label)
+	var limits := [10, 25, 50]
+	for i in limits.size():
+		var limit_button := _make_button(str(limits[i]), Vector2(24 + i * 78, 250), Vector2(72, 40), Color(0.18, 0.34, 0.56), Control.PRESET_TOP_LEFT)
+		limit_button.name = "SetupLimit%d" % limits[i]
+		limit_button.pressed.connect(_set_setup_limit.bind(limits[i]))
+		setup_screen.add_child(limit_button)
+	var time_label := _make_label("Время", 18)
+	time_label.position = Vector2(430, 228)
+	time_label.size = Vector2(160, 22)
+	setup_screen.add_child(time_label)
+	var times := [3, 5, 10]
+	for i in times.size():
+		var time_button := _make_button("%d мин" % times[i], Vector2(430 + i * 130, 250), Vector2(122, 40), Color(0.18, 0.34, 0.56), Control.PRESET_TOP_LEFT)
+		time_button.name = "SetupTime%d" % times[i]
+		time_button.pressed.connect(_set_setup_time.bind(float(times[i]) * 60.0))
+		setup_screen.add_child(time_button)
+	var start := _make_button("Начать", Vector2(-180, -62), Vector2(156, 52), Color(0.16, 0.50, 0.78), Control.PRESET_BOTTOM_RIGHT)
+	start.pressed.connect(_start_setup_match)
+	setup_screen.add_child(start)
+	var back := _make_button("Назад", Vector2(24, -62), Vector2(140, 52), Color(0.18, 0.34, 0.56), Control.PRESET_BOTTOM_LEFT)
+	back.pressed.connect(show_menu)
+	setup_screen.add_child(back)
+	_refresh_setup_labels()
+
+
+func _set_setup_mode(mode: String) -> void:
+	setup_mode = mode
+	_refresh_setup_labels()
+
+
+func _set_team_size(value: int) -> void:
+	setup_team_size = value
+	_refresh_setup_labels()
+
+
+func _set_setup_difficulty(value: String) -> void:
+	setup_difficulty = BotDifficulty.normalize(value)
+	_refresh_setup_labels()
+
+
+func _set_setup_limit(value: int) -> void:
+	setup_kill_limit = value
+	_refresh_setup_labels()
+
+
+func _set_setup_time(value: float) -> void:
+	setup_duration = value
+	_refresh_setup_labels()
+
+
+func _refresh_setup_labels() -> void:
+	if setup_screen == null:
+		return
+	_mark_choice(setup_screen.find_child("SetupModeWaves", true, false) as Button, setup_mode == "waves", Color(0.16, 0.46, 0.82))
+	_mark_choice(setup_screen.find_child("SetupModeTdm", true, false) as Button, setup_mode == "tdm", Color(0.72, 0.22, 0.28))
+	_mark_choice(setup_screen.find_child("SetupMap", true, false) as Button, true, Color(0.18, 0.40, 0.62))
+	for i in range(1, 6):
+		_mark_choice(setup_screen.find_child("SetupSize%d" % i, true, false) as Button, setup_team_size == i, Color(0.18, 0.38, 0.62))
+	_mark_choice(setup_screen.find_child("SetupDiffEasy", true, false) as Button, setup_difficulty == "easy", Color(0.20, 0.36, 0.58))
+	_mark_choice(setup_screen.find_child("SetupDiffNormal", true, false) as Button, setup_difficulty == "normal", Color(0.20, 0.36, 0.58))
+	_mark_choice(setup_screen.find_child("SetupDiffHard", true, false) as Button, setup_difficulty == "hard", Color(0.20, 0.36, 0.58))
+	_mark_choice(setup_screen.find_child("SetupDiffExpert", true, false) as Button, setup_difficulty == "expert", Color(0.20, 0.36, 0.58))
+	for limit_value in [10, 25, 50]:
+		_mark_choice(setup_screen.find_child("SetupLimit%d" % limit_value, true, false) as Button, setup_kill_limit == limit_value, Color(0.18, 0.34, 0.56))
+	_mark_choice(setup_screen.find_child("SetupTime3", true, false) as Button, setup_duration < 200.0, Color(0.18, 0.34, 0.56))
+	_mark_choice(setup_screen.find_child("SetupTime5", true, false) as Button, setup_duration >= 200.0 and setup_duration < 400.0, Color(0.18, 0.34, 0.56))
+	_mark_choice(setup_screen.find_child("SetupTime10", true, false) as Button, setup_duration >= 400.0, Color(0.18, 0.34, 0.56))
+
+
+func _start_setup_match() -> void:
+	var scene := get_tree().current_scene
+	if scene == null or not scene.has_method("start_configured_match"):
+		return
+	scene.call("start_configured_match", {
+		"mode": setup_mode,
+		"team_size": setup_team_size,
+		"difficulty": setup_difficulty,
+		"kill_limit": setup_kill_limit,
+		"duration": setup_duration,
+		"wave_goal": 5,
+	})
+
+
+func _build_editor_screen() -> void:
+	var title := _make_label("Редактор", 20)
+	_place_anchored(title, Control.PRESET_TOP_LEFT, Vector2(16, 8), Vector2(140, 28))
+	editor_screen.add_child(title)
+	editor_hint = _make_label("Перетащи кнопку, чтобы переместить", 16)
+	editor_hint.name = "EditorHint"
+	editor_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_place_anchored(editor_hint, Control.PRESET_CENTER_BOTTOM, Vector2(-220, -36), Vector2(440, 24))
+	editor_screen.add_child(editor_hint)
+	var reset := _make_button("Сброс", Vector2(16, 88), Vector2(92, 42), Color(0.28, 0.32, 0.46), Control.PRESET_TOP_LEFT)
+	reset.pressed.connect(_reset_hud_layout)
+	editor_screen.add_child(reset)
+	var save := _make_button("Сохранить", Vector2(114, 88), Vector2(128, 42), Color(0.16, 0.46, 0.78), Control.PRESET_TOP_LEFT)
+	save.pressed.connect(_save_hud_layout)
+	editor_screen.add_child(save)
+	var back := _make_button("Назад", Vector2(248, 88), Vector2(92, 42), Color(0.18, 0.34, 0.56), Control.PRESET_TOP_LEFT)
+	back.pressed.connect(show_settings_screen)
+	editor_screen.add_child(back)
+	editor_chrome = [reset, save, back]
+
+	editor_panel = Panel.new()
+	editor_panel.name = "EditorSelectionPanel"
+	editor_panel.position = Vector2(356, 88)
+	editor_panel.size = Vector2(228, 118)
+	editor_panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	editor_panel.add_theme_stylebox_override("panel", UiKit.icy_button_style(Color(0.10, 0.22, 0.38, 0.94)))
+	editor_screen.add_child(editor_panel)
+	editor_chrome.append(editor_panel)
+
+	editor_size_label = _make_label("Размер 100%", 16)
+	editor_size_label.name = "EditorSizeLabel"
+	editor_size_label.position = Vector2(12, 8)
+	editor_size_label.size = Vector2(200, 22)
+	editor_panel.add_child(editor_size_label)
+	editor_size_slider = HSlider.new()
+	editor_size_slider.name = "EditorSize"
+	editor_size_slider.position = Vector2(12, 32)
+	editor_size_slider.size = Vector2(204, 22)
+	editor_size_slider.min_value = 0.5
+	editor_size_slider.max_value = 2.0
+	editor_size_slider.step = 0.05
+	editor_size_slider.value = 1.0
+	editor_size_slider.value_changed.connect(_on_editor_size)
+	editor_panel.add_child(editor_size_slider)
+
+	editor_opacity_label = _make_label("Прозрачность 100%", 16)
+	editor_opacity_label.name = "EditorOpacityLabel"
+	editor_opacity_label.position = Vector2(12, 58)
+	editor_opacity_label.size = Vector2(204, 22)
+	editor_panel.add_child(editor_opacity_label)
+	editor_opacity_slider = HSlider.new()
+	editor_opacity_slider.name = "EditorOpacity"
+	editor_opacity_slider.position = Vector2(12, 82)
+	editor_opacity_slider.size = Vector2(204, 22)
+	editor_opacity_slider.min_value = 0.25
+	editor_opacity_slider.max_value = 1.0
+	editor_opacity_slider.step = 0.05
+	editor_opacity_slider.value = 1.0 if game_settings == null else float(game_settings.hud_opacity)
+	editor_opacity_slider.value_changed.connect(_on_editor_opacity)
+	editor_panel.add_child(editor_opacity_slider)
+
+	editor_outline = Panel.new()
+	editor_outline.name = "EditorOutline"
+	editor_outline.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var outline_style := StyleBoxFlat.new()
+	outline_style.bg_color = Color(1, 1, 1, 0.0)
+	outline_style.border_color = Color(1.0, 0.86, 0.28, 1.0)
+	outline_style.set_border_width_all(4)
+	outline_style.set_corner_radius_all(18)
+	editor_outline.add_theme_stylebox_override("panel", outline_style)
+	editor_outline.visible = false
+	root_control.add_child(editor_outline)
+
+	# The dim layer must not block dragging the HUD buttons underneath.
+	var dim := editor_screen.get_child(0) as ColorRect
+	if dim:
+		dim.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		dim.color = Color(0.04, 0.10, 0.18, 0.18)
+	_refresh_editor_panel()
+
+
+func _handle_editor_input(event: InputEvent) -> void:
+	var point := Vector2.ZERO
+	var pressed := false
+	var released := false
+	var dragging := false
+	if event is InputEventScreenTouch:
+		point = event.position
+		pressed = event.pressed
+		released = not event.pressed
+	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+		point = event.position
+		pressed = event.pressed
+		released = not event.pressed
+	elif event is InputEventScreenDrag:
+		point = event.position
+		dragging = true
+	elif event is InputEventMouseMotion and editor_dragging != "":
+		point = event.position
+		dragging = true
+	else:
+		return
+	if pressed:
+		if _editor_chrome_hit(point):
+			editor_dragging = ""
+			return
+		editor_dragging = _editor_hit(point)
+		if editor_dragging != "":
+			_select_editor_target(editor_dragging)
+	elif dragging and editor_dragging != "":
+		_move_hud_item(editor_dragging, point)
+	elif released:
+		editor_dragging = ""
+
+
+func _editor_chrome_hit(point: Vector2) -> bool:
+	for control in editor_chrome:
+		if control != null and control.visible and control.get_global_rect().has_point(point):
+			return true
+	return false
+
+
+func _editor_hit(point: Vector2) -> String:
+	var pairs := {
+		"joystick": joystick_base,
+		"throw": throw_button,
+		"run": quick_run_button,
+		"menu": menu_button,
+		"scoreboard": tdm_panel,
+	}
+	for id in pairs:
+		var control: Control = pairs[id]
+		if control != null and control.visible and control.get_global_rect().grow(12.0).has_point(point):
+			return String(id)
+	return ""
+
+
+func _editor_control(id: String) -> Control:
+	match id:
+		"joystick":
+			return joystick_base
+		"throw":
+			return throw_button
+		"run":
+			return quick_run_button
+		"menu":
+			return menu_button
+		"scoreboard":
+			return tdm_panel
+		_:
+			return null
+
+
+func _select_editor_target(id: String) -> void:
+	editor_target = id
+	_refresh_editor_panel()
+	_update_editor_outline()
+
+
+func _refresh_editor_panel() -> void:
+	if editor_panel == null:
+		return
+	var selected := editor_target != "" and _editor_control(editor_target) != null
+	editor_panel.visible = selected and editor_screen != null and editor_screen.visible
+	if not selected or game_settings == null:
+		return
+	var entry: Dictionary = game_settings.hud_entry(editor_target)
+	var scale_value := clampf(float(entry.get("scale", 1.0)), 0.5, 2.0)
+	if editor_size_slider:
+		editor_size_slider.set_value_no_signal(scale_value)
+	if editor_size_label:
+		editor_size_label.text = "Размер %d%%" % int(round(scale_value * 100.0))
+	var opacity := clampf(float(game_settings.hud_opacity), 0.25, 1.0)
+	if editor_opacity_slider:
+		editor_opacity_slider.set_value_no_signal(opacity)
+	if editor_opacity_label:
+		editor_opacity_label.text = "Прозрачность %d%%" % int(round(opacity * 100.0))
+
+
+func _update_editor_outline() -> void:
+	if editor_outline == null:
+		return
+	var editor_open := editor_screen != null and editor_screen.visible
+	var control := _editor_control(editor_target) if editor_open else null
+	if control == null or not control.visible:
+		editor_outline.visible = false
+		return
+	var rect := control.get_global_rect().grow(6.0)
+	editor_outline.visible = true
+	editor_outline.position = rect.position
+	editor_outline.size = rect.size
+
+
+func _move_hud_item(id: String, point: Vector2) -> void:
+	if game_settings == null:
+		return
+	var viewport_size := get_viewport().get_visible_rect().size
+	var entry: Dictionary = game_settings.hud_entry(id)
+	entry["x"] = clampf(point.x / maxf(viewport_size.x, 1.0), 0.04, 0.96)
+	entry["y"] = clampf(point.y / maxf(viewport_size.y, 1.0), 0.06, 0.94)
+	game_settings.hud_layout[id] = entry
+	_apply_safe_area()
+	_place_idle_joystick()
+
+
+func _on_editor_size(value: float) -> void:
+	if game_settings == null:
+		return
+	var entry: Dictionary = game_settings.hud_entry(editor_target)
+	entry["scale"] = value
+	game_settings.hud_layout[editor_target] = entry
+	_apply_safe_area()
+	_refresh_editor_panel()
+
+
+func _on_editor_opacity(value: float) -> void:
+	if game_settings == null:
+		return
+	game_settings.hud_opacity = value
+	_apply_hud_opacity()
+	_refresh_editor_panel()
+
+
+func _reset_hud_layout() -> void:
+	if game_settings == null:
+		return
+	game_settings.reset_hud_layout()
+	_apply_safe_area()
+	_place_idle_joystick()
+	_refresh_editor_panel()
+
+
+func _save_hud_layout() -> void:
+	_save_settings()
 
 
 func _get_offscreen_dot(index: int) -> ColorRect:
