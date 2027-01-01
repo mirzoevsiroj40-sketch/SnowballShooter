@@ -39,6 +39,8 @@ var camera: Camera3D
 var camera_touch_id := -1
 var visual
 var throw_timer := 0.0
+var online_visual_throw := false
+var pending_online_throw := false
 var health := 1
 var knocked_out := false
 var invulnerable := false
@@ -694,6 +696,12 @@ func _get_throw_spawn_position(aim_point: Vector3) -> Vector3:
 
 
 func _release_snowball() -> void:
+	pending_online_throw = true
+	if online_visual_throw:
+		if visual != null and visual.has_method("set_held_snowball_visible"):
+			visual.call("set_held_snowball_visible", false)
+		get_tree().create_timer(0.16).timeout.connect(_restore_held_snowball)
+		return
 	var ball = SnowballScript.new()
 	ball.owner_player = self
 	get_tree().current_scene.add_child(ball)

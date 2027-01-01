@@ -105,6 +105,9 @@ func _prewarm_runtime() -> void:
 func _process(delta: float) -> void:
 	_follow_atmosphere()
 	_orbit_menu_camera(delta)
+	if online_active:
+		_drive_online_match()
+		return
 	if mode_name != "tdm" or match_over:
 		return
 	tdm_time_left = maxf(0.0, tdm_time_left - delta)
@@ -334,6 +337,8 @@ func _on_restart_requested() -> void:
 
 
 func return_to_menu() -> void:
+	online_active = false
+	_clear_online_remotes()
 	_clear_match()
 	mode_name = "menu"
 	match_over = false
@@ -380,6 +385,168 @@ func start_configured_match(config: Dictionary) -> void:
 		start_waves()
 	else:
 		start_tdm()
+
+
+var online_remotes: Dictionary = {}
+var online_balls: Dictionary = {}
+var online_active := false
+
+
+func start_online_match() -> void:
+	online_active = true
+	_clear_match()
+	mode_name = "tdm"
+	match_over = false
+	blue_score = 0
+	red_score = 0
+	player_kills = 0
+	tdm_time_left = 300.0
+	_spawn_player(BLUE_SPAWNS[0], MatchRules.TEAM_BLUE)
+	if is_instance_valid(player):
+		player.set("online_visual_throw", true)
+	hud.visible = true
+	hud.hide_menu()
+	hud.set_mode("tdm")
+	hud.set_player_kills(0)
+	_refresh_tdm_hud()
+	if hud != null and hud.has_method("set_god_mode"):
+		hud.call("set_god_mode", false, false)
+
+
+func apply_online_snapshot(snapshot: Dictionary) -> void:
+	if not online_active:
+		return
+	blue_score = int(snapshot.get("b", blue_score))
+	red_score = int(snapshot.get("r", red_score))
+	tdm_time_left = float(snapshot.get("tm", tdm_time_left))
+	_refresh_tdm_hud()
+	_sync_online_fighters()
+	_sync_online_balls(snapshot.get("s", []))
+	if bool(snapshot.get("over", false)):
+		match_over = true
+	if match_state != null:
+		match_state.blue_score = blue_score
+		match_state.red_score = red_score
+
+
+func _drive_online_match() -> void:
+	if hud == null or not hud.has_method("active_net_session"):
+		return
+	var session: Node = hud.call("active_net_session")
+	if session == null or not is_instance_valid(player):
+		return
+	var command = player.call("read_local_command")
+	var move := Vector2.ZERO
+	var running := false
+	if command != null:
+		move = command.move
+		running = bool(command.run)
+	var throw_pressed := bool(player.get("pending_online_throw"))
+	if throw_pressed:
+		player.set("pending_online_throw", false)
+	var aim := player.global_position + Vector3(0, 1.2, -8)
+	if player.get("camera") != null:
+		var camera: Camera3D = player.get("camera") as Camera3D
+		if camera != null:
+			aim = camera.global_position + (-camera.global_transform.basis.z) * 12.0
+	var yaw := player.rotation.y
+	session.call("send_input", move, running, yaw, throw_pressed, aim)
+	session.predicted = Vector3(player.global_position.x, 0.0, player.global_position.z)
+	_sync_online_fighters()
+
+
+func _sync_online_fighters() -> void:
+	if hud == null or not hud.has_method("active_net_session"):
+		return
+	var session: Node = hud.call("active_net_session")
+	if session == null:
+		return
+	var local_id := int(session.peer_id)
+	var seen: Dictionary = {}
+	var rows: Array = session.call("interpolated_fighters")
+	for fighter in rows:
+		var fighter_id := int(fighter.id)
+		seen[fighter_id] = true
+		if fighter_id == local_id:
+			if is_instance_valid(player):
+				var predicted: Vector3 = session.predicted
+				var server_pos := Vector3(float(fighter.x), player.global_position.y, float(fighter.z))
+				if player.global_position.distance_to(server_pos) > 0.45:
+					player.global_position = Vector3(predicted.x, player.global_position.y, predicted.z)
+			continue
+		_ensure_remote(fighter)
+	for fighter_id in online_remotes.keys():
+		if not seen.has(fighter_id):
+			var stale: Node = online_remotes[fighter_id]
+			if is_instance_valid(stale):
+				stale.queue_free()
+			online_remotes.erase(fighter_id)
+
+
+func _sync_online_balls(rows: Array) -> void:
+	var keep: Dictionary = {}
+	for row in rows:
+		if not (row is Array) or row.size() < 4:
+			continue
+		var ball_id := int(row[0])
+		keep[ball_id] = true
+		var ball: MeshInstance3D = online_balls.get(ball_id)
+		if ball == null or not is_instance_valid(ball):
+			ball = MeshInstance3D.new()
+			var mesh := SphereMesh.new()
+			mesh.radius = 0.16
+			mesh.height = 0.32
+			ball.mesh = mesh
+			add_child(ball)
+			online_balls[ball_id] = ball
+		ball.global_position = Vector3(float(row[1]) / 100.0, float(row[2]) / 100.0, float(row[3]) / 100.0)
+	for ball_id in online_balls.keys():
+		if not keep.has(ball_id):
+			var stale: Node = online_balls[ball_id]
+			if is_instance_valid(stale):
+				stale.queue_free()
+			online_balls.erase(ball_id)
+
+
+func _ensure_remote(fighter: Dictionary) -> void:
+	var fighter_id := int(fighter.id)
+	var remote: Node3D = online_remotes.get(fighter_id)
+	if remote == null or not is_instance_valid(remote):
+		remote = Node3D.new()
+		remote.name = "Remote_%d" % fighter_id
+		add_child(remote)
+		var visual_script := load("res://scripts/character_visual.gd") as Script
+		var visual: Node = visual_script.new()
+		var blue := int(fighter.team) == MatchRules.TEAM_BLUE
+		visual.call("configure", Color(0.06, 0.34, 0.78) if blue else Color(0.78, 0.12, 0.16), Color(0.055, 0.09, 0.17), "bot")
+		remote.add_child(visual)
+		online_remotes[fighter_id] = remote
+	remote.global_position = Vector3(float(fighter.x), 0.0, float(fighter.z))
+	remote.rotation.y = float(fighter.yaw)
+	var remote_visual := remote.get_child(0)
+	var anim := int(fighter.anim)
+	if remote_visual != null and remote_visual.has_method("set_player_locomotion"):
+		var running := anim == 1
+		remote_visual.call("set_player_locomotion", "Running" if running else "Idle", 1.0 if running else 0.0, 0.05, 4.0 if running else 0.0)
+	var previous_anim := int(remote.get_meta("anim", -1))
+	remote.set_meta("anim", anim)
+	if anim == 2 and previous_anim != 2 and remote_visual != null and remote_visual.has_method("play_throw"):
+		remote_visual.call("play_throw")
+	elif (anim == 3 or anim == 4 or not bool(fighter.alive)) and previous_anim != anim and remote_visual != null and remote_visual.has_method("play_ko"):
+		remote_visual.call("play_ko")
+
+
+func _clear_online_remotes() -> void:
+	for fighter_id in online_remotes.keys():
+		var remote: Node = online_remotes[fighter_id]
+		if is_instance_valid(remote):
+			remote.queue_free()
+	online_remotes.clear()
+	for ball_id in online_balls.keys():
+		var ball: Node = online_balls[ball_id]
+		if is_instance_valid(ball):
+			ball.queue_free()
+	online_balls.clear()
 
 
 func start_waves() -> void:
@@ -643,6 +810,25 @@ func _run_shot(shot: String) -> void:
 			return_to_menu()
 			if hud != null and hud.has_method("show_hud_editor"):
 				hud.call("show_hud_editor")
+		"online_menu", "room_list", "lobby", "join_code", "match_online":
+			return_to_menu()
+			if hud != null and hud.has_method("show_online_screen"):
+				hud.call("show_online_screen")
+			await get_tree().create_timer(1.0).timeout
+			var session: Node = hud.get("net_session") if hud != null else null
+			if session == null:
+				return
+			if shot == "room_list":
+				session.send({"t": "list"})
+			elif shot == "lobby":
+				session.send({"t": "create", "name": "Код", "nick": "Хост", "team_size": 2, "private": true, "relay": true})
+			elif shot == "join_code":
+				if hud.has_method("show_code_panel"):
+					hud.call("show_code_panel")
+			elif shot == "match_online":
+				session.send({"t": "create", "name": "Матч", "nick": "Хост", "team_size": 2})
+				await get_tree().create_timer(2.5).timeout
+				session.send({"t": "start"})
 		"match_setup":
 			return_to_menu()
 			if hud != null and hud.has_method("show_match_setup"):

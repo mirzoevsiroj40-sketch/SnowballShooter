@@ -1,0 +1,132 @@
+extends Node
+
+const WsHub = preload("res://scripts/ws_hub.gd")
+const RoomHost = preload("res://scripts/room_host.gd")
+const NetProtocol = preload("res://scripts/net_protocol.gd")
+const NetConfig = preload("res://scripts/net_config.gd")
+
+var hub = WsHub.new()
+var rooms = RoomHost.new()
+var known_peers: Dictionary = {}
+var port := NetConfig.DEFAULT_PORT
+
+
+func _ready() -> void:
+	port = _read_port()
+	var err := hub.listen(port)
+	if err != OK:
+		push_error("Dedicated server could not listen on %d" % port)
+		get_tree().quit(1)
+		return
+	print("SNOWBALL_SERVER_READY port=%d" % port)
+	print("SNOWBALL_HEALTH http://127.0.0.1:%d/health" % port)
+
+
+func _process(delta: float) -> void:
+	hub.poll()
+	var live := hub.peer_ids()
+	for peer_id in live:
+		if not known_peers.has(peer_id):
+			known_peers[peer_id] = true
+			hub.send_text(peer_id, NetProtocol.encode({"t": "hello", "id": peer_id, "protocol": NetConfig.PROTOCOL}))
+		for text in hub.take_messages(peer_id):
+			_handle(peer_id, NetProtocol.decode(String(text)))
+	var gone: Array = []
+	for peer_id in known_peers.keys():
+		if not live.has(peer_id):
+			gone.append(peer_id)
+	for peer_id in gone:
+		known_peers.erase(peer_id)
+		rooms.drop_peer(int(peer_id))
+	for item in rooms.tick(delta):
+		_broadcast_room(int(item.room), item.message)
+
+
+func _handle(peer_id: int, message: Dictionary) -> void:
+	var kind := String(message.get("t", ""))
+	match kind:
+		"ping":
+			hub.send_text(peer_id, NetProtocol.encode({"t": "pong", "c": message.get("c", 0)}))
+		"list":
+			hub.send_text(peer_id, NetProtocol.encode({"t": "rooms", "rooms": rooms.list_public()}))
+		"create":
+			var room: Dictionary = rooms.create_room(peer_id, message)
+			_send_lobby(room)
+		"join":
+			var err := rooms.join_room(peer_id, int(message.get("room", 0)), String(message.get("password", "")), String(message.get("nick", "Игрок")))
+			if not err.is_empty():
+				hub.send_text(peer_id, NetProtocol.encode({"t": "error", "error": err}))
+			else:
+				_send_lobby(rooms.room_of(peer_id))
+		"code":
+			var result: Dictionary = rooms.join_code(peer_id, String(message.get("code", "")), String(message.get("nick", "Игрок")))
+			if not String(result.error).is_empty():
+				hub.send_text(peer_id, NetProtocol.encode({"t": "error", "error": result.error}))
+			else:
+				_send_lobby(result.room)
+		"quick":
+			var quick: Dictionary = rooms.quick_match(peer_id, String(message.get("nick", "Игрок")))
+			if not String(quick.error).is_empty():
+				hub.send_text(peer_id, NetProtocol.encode({"t": "error", "error": quick.error}))
+			else:
+				_send_lobby(quick.room)
+		"ready":
+			rooms.set_ready(peer_id, bool(message.get("ready", true)))
+			_send_lobby(rooms.room_of(peer_id))
+		"team":
+			rooms.switch_team(peer_id)
+			_send_lobby(rooms.room_of(peer_id))
+		"start":
+			var start_err := rooms.start_match(peer_id)
+			if not start_err.is_empty():
+				hub.send_text(peer_id, NetProtocol.encode({"t": "error", "error": start_err}))
+			else:
+				var room: Dictionary = rooms.room_of(peer_id)
+				_broadcast_room(int(room.id), {"t": "start", "room": int(room.id)})
+				_send_lobby(room)
+		"input":
+			var room: Dictionary = rooms.room_of(peer_id)
+			if bool(room.get("relay", false)) and int(room.get("host", 0)) != peer_id:
+				message["from"] = peer_id
+				hub.send_text(int(room.host), NetProtocol.encode(message))
+			else:
+				rooms.apply_input(peer_id, message)
+		"relay_snap":
+			var relay_room: Dictionary = rooms.room_of(peer_id)
+			if bool(relay_room.get("relay", false)) and int(relay_room.get("host", 0)) == peer_id:
+				_broadcast_room(int(relay_room.id), message, peer_id)
+		"reconnect":
+			var ok := rooms.reconnect(peer_id, int(message.get("old", 0)), int(message.get("room", 0)))
+			hub.send_text(peer_id, NetProtocol.encode({"t": "reconnected", "ok": ok, "id": peer_id}))
+			if ok:
+				_send_lobby(rooms.room_of(peer_id))
+		_:
+			pass
+
+
+func _send_lobby(room: Dictionary) -> void:
+	if room.is_empty():
+		return
+	_broadcast_room(int(room.id), rooms.lobby_state(room))
+
+
+func _broadcast_room(room_id: int, message: Dictionary, except_id: int = 0) -> void:
+	if not rooms.rooms.has(room_id):
+		return
+	var room: Dictionary = rooms.rooms[room_id]
+	var payload := NetProtocol.encode(message)
+	for peer_id in room.players.keys():
+		if int(peer_id) == except_id:
+			continue
+		if bool(room.players[peer_id].connected):
+			hub.send_text(int(peer_id), payload)
+
+
+func _read_port() -> int:
+	var env_port := OS.get_environment("PORT")
+	if not env_port.is_empty():
+		return int(env_port)
+	for arg in OS.get_cmdline_user_args():
+		if String(arg).begins_with("port="):
+			return int(String(arg).substr(5))
+	return NetConfig.DEFAULT_PORT

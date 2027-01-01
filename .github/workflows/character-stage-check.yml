@@ -12,7 +12,7 @@ permissions:
 jobs:
   godot-check:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -183,6 +183,21 @@ jobs:
           grep -q 'PHASE1_REVIEW_OK' phase1-landscape.log
           if grep -E 'SCRIPT ERROR:|Parse Error:|ERROR:' phase1-landscape.log; then
             echo "Phase 1 landscape validation reported an error."
+            exit 1
+          fi
+
+      - name: Verify dedicated server, rooms, relay code, lag, and LAN discovery
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash tests/phase2_multiplayer_test.sh | tee phase2-multiplayer.log
+          grep -q 'PHASE2_MATCH_OK' phase2-multiplayer.log
+          grep -q 'PHASE2_CODE_OK' phase2-multiplayer.log
+          grep -q 'PHASE2_LAG_OK' phase2-multiplayer.log
+          grep -q 'PHASE2_LAN_MATCH_OK' phase2-multiplayer.log
+          grep -q 'PHASE2_MULTIPLAYER_OK' phase2-multiplayer.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:' phase2-multiplayer.log; then
+            echo "Phase 2 multiplayer validation reported an error."
             exit 1
           fi
 
