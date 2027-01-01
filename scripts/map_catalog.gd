@@ -28,9 +28,9 @@ static func has_map(map_id: String) -> bool:
 static func vote_cards(current_map: String) -> Array:
 	var cards: Array = []
 	for row in MAPS:
-		cards.append({"id": String(row.id), "label": String(row.label), "repeat": false})
+		cards.append({"id": String(row.id), "key": String(row.id), "label": String(row.label), "repeat": false})
 		if cards.size() >= 3:
 			break
 	if cards.size() == 1:
-		cards.append({"id": current_map if has_map(current_map) else "yard", "label": "Повторить", "repeat": true})
+		cards.append({"id": current_map if has_map(current_map) else "yard", "key": "repeat", "label": "Повторить", "repeat": true})
 	return cards

@@ -11,6 +11,7 @@ const RenderPrewarmScript = preload("res://scripts/render_prewarm.gd")
 const MatchStateScript = preload("res://scripts/match_state.gd")
 const GameSettingsScript = preload("res://scripts/game_settings.gd")
 const BotDifficulty = preload("res://scripts/bot_difficulty.gd")
+const MapCatalog = preload("res://scripts/map_catalog.gd")
 const SnowballScript = preload("res://scripts/snowball.gd")
 const CharacterScene = preload("res://assets/characters/mixamo_character_work.glb")
 const BreathingIdleScene = preload("res://assets/characters/animations/Breathing Idle.fbx")
@@ -427,7 +428,8 @@ func apply_online_snapshot(snapshot: Dictionary) -> void:
 	blue_score = int(snapshot.get("b", blue_score))
 	red_score = int(snapshot.get("r", red_score))
 	tdm_time_left = float(snapshot.get("tm", tdm_time_left))
-	_refresh_tdm_hud()
+	if String(snapshot.get("mode", "")) != "rounds":
+		_refresh_tdm_hud()
 	_sync_online_fighters()
 	_sync_online_balls(snapshot.get("s", []))
 	_note_online_kills(snapshot.get("ev", []))
@@ -714,6 +716,7 @@ var spectate_index := 0
 var loss_blue := 0
 var loss_red := 0
 var shot_lock := false
+var last_round_banner := ""
 
 
 func start_rounds() -> void:
@@ -743,7 +746,7 @@ func start_rounds() -> void:
 		_spawn_tdm_bot(MatchRules.TEAM_RED, i, RED_SPAWNS[mini(i, RED_SPAWNS.size() - 1)], BOT_TYPES[i % BOT_TYPES.size()])
 	hud.visible = true
 	hud.hide_menu()
-	hud.set_mode("tdm")
+	hud.set_mode("rounds")
 	_begin_offline_round()
 	if hud.phase3_ui != null:
 		hud.phase3_ui.show_match(true)
@@ -813,6 +816,7 @@ func _alive_team(team: int) -> int:
 
 
 func _finish_offline_round(result: String) -> void:
+	var timed_out := round_time <= 0.0
 	round_phase = "end"
 	round_time = 5.0
 	_set_round_freeze(true)
@@ -830,11 +834,15 @@ func _finish_offline_round(result: String) -> void:
 		offline_money = mini(16000, offline_money + 1400)
 	blue_score = blue_rounds
 	red_score = red_rounds
+	var reason := "время вышло" if timed_out else "все противники выбиты"
+	var earned := 3250
 	var banner := "Ничья"
 	if result == "blue":
-		banner = "Синие выиграли раунд"
+		banner = "Синие выиграли раунд: %s. +%d" % [reason, earned]
 	elif result == "red":
-		banner = "Красные выиграли раунд"
+		earned = 1400 + mini(maxi(loss_blue - 1, 0), 4) * 500
+		banner = "Красные выиграли раунд: %s. +%d" % [reason, earned]
+	last_round_banner = banner
 	_refresh_round_hud(banner)
 
 
@@ -846,11 +854,14 @@ func _finish_rounds_match() -> void:
 	elif red_rounds > blue_rounds:
 		title = "ПОБЕДА КРАСНЫХ"
 	if hud.phase3_ui != null:
-		hud.phase3_ui.show_end(title, "Счёт %d:%d\nMVP раунда смотрите на табло" % [blue_rounds, red_rounds])
-		hud.phase3_ui.show_vote([
-			{"id": "yard", "label": "Промышленный двор"},
-			{"id": "yard", "label": "Повторить"},
-		], 15)
+		hud.phase3_ui.show_end(title, "Счёт %d:%d\nMVP: %s" % [blue_rounds, red_rounds, _offline_mvp_nick()])
+		hud.phase3_ui.score_panel.visible = true
+		hud.phase3_ui.score_panel.position = Vector2(16, 84)
+		hud.phase3_ui.score_panel.size = Vector2(812, 246)
+		hud.phase3_ui.refresh_score(_offline_score_rows(), 1, 0, false)
+		hud.phase3_ui.move_child(hud.phase3_ui.score_panel, -1)
+		if hud.has_method("set_match_hud_visible"):
+			hud.set_match_hud_visible(false)
 
 
 func _update_spectate() -> void:
@@ -877,23 +888,54 @@ func _update_spectate() -> void:
 
 func _round_banner_text() -> String:
 	if round_phase == "end":
-		if blue_rounds > red_rounds and round_time > 0.0:
-			return "Синие выиграли раунд" if blue_rounds >= red_rounds else ""
+		return last_round_banner
 	return ""
+
+
+func _offline_mvp_nick() -> String:
+	var best_nick := "Вы"
+	var best_kills := player_kills
+	for node in get_tree().get_nodes_in_group("tdm_bots"):
+		var kills := int(node.get("kills")) if node.get("kills") != null else 0
+		if kills > best_kills:
+			best_kills = kills
+			best_nick = String(node.name)
+	return best_nick
+
+
+func _offline_score_rows() -> Array:
+	var rows: Array = [{
+		"id": 1, "team": int(player.team_id) if is_instance_valid(player) else 0, "nick": "Вы",
+		"kills": player_kills, "deaths": 0, "assists": 0, "money": offline_money, "ping": 0,
+		"mvp": 0, "alive": is_instance_valid(player) and not player.knocked_out, "round_wins": blue_rounds,
+	}]
+	var next_id := 2
+	for node in get_tree().get_nodes_in_group("tdm_bots"):
+		var team := int(node.team_id)
+		rows.append({
+			"id": next_id, "team": team, "nick": String(node.name),
+			"kills": int(node.get("kills")) if node.get("kills") != null else 0,
+			"deaths": 0, "assists": 0, "money": 0, "ping": 0, "mvp": 0,
+			"alive": not bool(node.knocked_out), "bot": true,
+			"round_wins": blue_rounds if team == 0 else red_rounds,
+		})
+		next_id += 1
+	return rows
 
 
 func _refresh_round_hud(banner: String) -> void:
 	if hud == null:
 		return
-	hud.set_tdm_scoreboard("%d | %s | %d" % [blue_rounds, MatchRules.format_timer(round_time), red_rounds])
+	var phase_text := "ЗАКУПКА"
+	if round_phase == "live":
+		phase_text = "РАУНД %d" % (blue_rounds + red_rounds + 1)
+	elif round_phase == "end":
+		phase_text = "КОНЕЦ РАУНДА"
+	if hud.has_method("set_round_hud"):
+		hud.set_round_hud(blue_rounds, red_rounds, MatchRules.format_timer(round_time), phase_text, _alive_team(MatchRules.TEAM_BLUE), _alive_team(MatchRules.TEAM_RED), round_phase == "buy")
 	if hud.phase3_ui != null:
-		var phase_text := "Покупка"
-		if round_phase == "live":
-			phase_text = "Раунд"
-		elif round_phase == "end":
-			phase_text = "Конец раунда"
-		hud.phase3_ui.set_phase("%s  %d:%d" % [phase_text, blue_rounds, red_rounds], offline_money, banner)
-		hud.phase3_ui.refresh_buy(offline_money, round_phase, offline_owned)
+		hud.phase3_ui.set_phase("", offline_money, banner)
+		hud.phase3_ui.refresh_buy(offline_money, round_phase, offline_owned, round_time)
 
 
 func _set_round_freeze(frozen: bool) -> void:
@@ -914,12 +956,21 @@ func _revive_round_fighters() -> void:
 		player.armor_hits = 0
 		player.gear_speed = 1.0
 		player.gear_cooldown = 1.0
+		player.invulnerable = false
+		player.invuln_timer = 0.0
+		if player.visual != null and player.visual.has_method("set_invulnerable_blink"):
+			player.visual.call("set_invulnerable_blink", false)
 	for node in get_tree().get_nodes_in_group("tdm_bots"):
 		if node.has_method("_respawn"):
 			node.knocked_out = false
 			node.call("_respawn")
 		node.rounds_mode = true
 		node.armor_hits = 0
+		node.invulnerable = false
+		node.invuln_timer = 0.0
+		var bot_visual = node.get("visual")
+		if bot_visual != null and bot_visual.has_method("set_invulnerable_blink"):
+			bot_visual.call("set_invulnerable_blink", false)
 
 
 func _bot_buys() -> void:
@@ -944,6 +995,21 @@ func buy_offline(item_id: String) -> void:
 		player.gear_cooldown = 0.7
 
 
+func _demo_score_rows() -> Array:
+	return [
+		{"id": 1, "team": 0, "nick": "Вы", "kills": 8, "deaths": 3, "assists": 2, "money": 4200, "ping": 40, "mvp": 2, "alive": true, "round_wins": 4},
+		{"id": 3, "team": 0, "nick": "Маша", "kills": 6, "deaths": 4, "assists": 3, "money": 3100, "ping": 48, "mvp": 1, "alive": true, "round_wins": 4},
+		{"id": 4, "team": 0, "nick": "Олег", "kills": 4, "deaths": 5, "assists": 1, "money": 1800, "ping": 62, "mvp": 0, "alive": false, "round_wins": 4},
+		{"id": 5, "team": 0, "nick": "Бот 5", "kills": 3, "deaths": 4, "assists": 0, "money": 1500, "ping": 0, "mvp": 0, "alive": true, "bot": true, "round_wins": 4},
+		{"id": 6, "team": 0, "nick": "Бот 6", "kills": 2, "deaths": 6, "assists": 1, "money": 900, "ping": 0, "mvp": 0, "alive": false, "bot": true, "round_wins": 4},
+		{"id": 2, "team": 1, "nick": "Ира", "kills": 7, "deaths": 4, "assists": 2, "money": 2800, "ping": 55, "mvp": 1, "alive": true, "round_wins": 3},
+		{"id": 7, "team": 1, "nick": "Кира", "kills": 5, "deaths": 5, "assists": 1, "money": 2100, "ping": 70, "mvp": 0, "alive": false, "round_wins": 3},
+		{"id": 8, "team": 1, "nick": "Бот 8", "kills": 4, "deaths": 4, "assists": 0, "money": 1600, "ping": 0, "mvp": 0, "alive": true, "bot": true, "round_wins": 3},
+		{"id": 9, "team": 1, "nick": "Бот 9", "kills": 2, "deaths": 5, "assists": 1, "money": 1100, "ping": 0, "mvp": 0, "alive": true, "bot": true, "round_wins": 3},
+		{"id": 10, "team": 1, "nick": "Бот 10", "kills": 1, "deaths": 6, "assists": 0, "money": 800, "ping": 0, "mvp": 0, "alive": false, "bot": true, "round_wins": 3},
+	]
+
+
 func _stage_phase3_shot(shot: String) -> void:
 	if hud == null or hud.phase3_ui == null:
 		return
@@ -955,41 +1021,84 @@ func _stage_phase3_shot(shot: String) -> void:
 	match shot:
 		"buy_menu", "round_start":
 			round_phase = "buy"
-			ui.open_buy()
-			ui.set_phase("Покупка  0:0", offline_money, "")
-			ui.refresh_buy(offline_money, "buy", offline_owned)
+			blue_rounds = 4
+			red_rounds = 3
+			round_time = 8.0
+			offline_money = 900
+			offline_owned = {"vest": 1, "ice": 3}
+			if shot == "buy_menu":
+				ui.open_buy()
+			ui.set_phase("", offline_money, "")
+			_refresh_round_hud("")
+			ui.refresh_buy(offline_money, "buy", offline_owned, round_time)
 		"round_end":
 			round_phase = "end"
-			blue_rounds = 1
-			ui.set_phase("Конец раунда  1:0", offline_money, "Синие выиграли раунд")
+			blue_rounds = 4
+			red_rounds = 3
+			round_time = 5.0
+			last_round_banner = "Синие выиграли раунд: все противники выбиты. +3250"
+			_refresh_round_hud(last_round_banner)
 		"scoreboard":
 			ui.score_panel.visible = true
 			ui.chat_log.visible = false
-			ui.refresh_score([
-				{"id": 1, "team": 0, "nick": "Вы", "kills": 3, "deaths": 1, "assists": 1, "money": 2400, "ping": 40, "mvp": 1},
-				{"id": 2, "team": 1, "nick": "Ира", "kills": 2, "deaths": 2, "assists": 0, "money": 800, "ping": 55, "mvp": 0},
-			], 1, 0, true)
+			blue_rounds = 4
+			red_rounds = 3
+			round_phase = "live"
+			round_time = 72.0
+			_refresh_round_hud("")
+			ui.refresh_score(_demo_score_rows(), 1, 0, true)
 		"chat":
 			ui.chat_panel.visible = true
 			ui.chat_log.visible = false
-			ui.push_chat("Маша", "Привет!", "all")
+			blue_rounds = 4
+			red_rounds = 3
+			round_phase = "live"
+			round_time = 72.0
+			_refresh_round_hud("")
 			ui.push_chat("Маша", "Привет!", "all")
 			ui.push_chat("Вы", "Вперёд!", "team")
 		"spectate":
 			if is_instance_valid(player):
 				player.knocked_out = true
+			blue_rounds = 4
+			red_rounds = 3
+			round_phase = "live"
+			round_time = 72.0
+			_refresh_round_hud("")
 			ui.show_spectate(true, "Маша")
 		"map_vote":
-			ui.show_vote([{"id": "yard", "label": "Промышленный двор"}, {"id": "yard", "label": "Повторить"}], 15)
+			blue_rounds = 4
+			red_rounds = 3
+			round_phase = "live"
+			round_time = 72.0
+			_refresh_round_hud("")
+			ui.vote_counts = {"yard": 2, "repeat": 1}
+			ui.own_vote = "yard"
+			ui.show_vote(MapCatalog.vote_cards("yard"), 11)
+			if hud.has_method("set_match_hud_visible"):
+				hud.set_match_hud_visible(false)
 		"match_end":
-			ui.show_end("ПОБЕДА СИНИХ", "Счёт 7:4\nMVP: Вы\nВаши убийства: 12")
+			blue_rounds = 7
+			red_rounds = 4
+			ui.show_end("ПОБЕДА СИНИХ", "Счёт 7:4    MVP: Маша")
+			ui.score_panel.visible = true
+			var end_rows := _demo_score_rows()
+			for row in end_rows:
+				row.round_wins = 7 if int(row.team) == 0 else 4
+			ui.refresh_score(end_rows, 1, 0, false)
+			ui.move_child(ui.score_panel, -1)
+			ui.score_panel.z_index = 4
+			if hud.has_method("set_match_hud_visible"):
+				hud.set_match_hud_visible(false)
 		"kick_confirm":
 			ui.score_panel.visible = true
 			ui.chat_log.visible = false
-			ui.refresh_score([
-				{"id": 1, "team": 0, "nick": "Вы", "kills": 3, "deaths": 1, "assists": 1, "money": 2400, "ping": 40, "mvp": 1},
-				{"id": 2, "team": 1, "nick": "Ира", "kills": 2, "deaths": 2, "assists": 0, "money": 800, "ping": 55, "mvp": 0},
-			], 1, 0, true)
+			blue_rounds = 4
+			red_rounds = 3
+			round_phase = "live"
+			round_time = 72.0
+			_refresh_round_hud("")
+			ui.refresh_score(_demo_score_rows(), 1, 0, true)
 			ui.ask_kick(2, "Ира")
 
 
@@ -1311,6 +1420,8 @@ func _run_shot(shot: String) -> void:
 				hud.call("show_hit_marker")
 				hud.set("hit_marker_timer", 4.0)
 		"buy_menu", "round_start", "round_end", "scoreboard", "chat", "spectate", "map_vote", "match_end", "kick_confirm":
+			if match_state != null:
+				match_state.team_size = 5
 			start_rounds()
 			await get_tree().process_frame
 			_stage_phase3_shot(shot)

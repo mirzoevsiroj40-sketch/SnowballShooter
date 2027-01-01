@@ -10,6 +10,7 @@ const UiKit = preload("res://scripts/ui_kit.gd")
 const Phase3UiScript = preload("res://scripts/phase3_ui.gd")
 const Phase3Rules = preload("res://scripts/phase3_rules.gd")
 const MapCatalog = preload("res://scripts/map_catalog.gd")
+const MatchRules = preload("res://scripts/match_rules.gd")
 const GameSettingsScript = preload("res://scripts/game_settings.gd")
 const BotDifficulty = preload("res://scripts/bot_difficulty.gd")
 const FONT_PATH := "res://assets/fonts/Nunito-ExtraBold.ttf"
@@ -17,6 +18,9 @@ const SKULL_PATH := "res://assets/ui/skull.svg"
 const SNOWBALL_ICON := "res://assets/ui/icon_snowball.svg"
 const RUN_ICON := "res://assets/ui/icon_run.svg"
 const MENU_ICON := "res://assets/ui/icon_menu.svg"
+const BUY_ICON := "res://assets/ui/icon_buy.svg"
+const SCORE_ICON := "res://assets/ui/icon_score.svg"
+const CHAT_ICON := "res://assets/ui/icon_chat.svg"
 const HIT_SHADER := preload("res://assets/ui/hit_text.gdshader")
 const COOLDOWN_SHADER := preload("res://assets/ui/cooldown_fill.gdshader")
 const SETTINGS_PATH := "user://snowball_shooter_settings.cfg"
@@ -169,6 +173,22 @@ func _ready() -> void:
 	phase3_ui.name = "Phase3Ui"
 	root_control.add_child(phase3_ui)
 	phase3_ui.build()
+	phase3_buy_button = _make_icon_button("", BUY_ICON, Vector2.ZERO, Vector2(44, 40), Color(0.16, 0.46, 0.78), Control.PRESET_TOP_LEFT)
+	phase3_buy_button.name = "BuyHudButton"
+	phase3_buy_button.tooltip_text = "Купить"
+	phase3_buy_button.pressed.connect(func(): phase3_ui.toggle_buy())
+	root_control.add_child(phase3_buy_button)
+	phase3_score_button = _make_icon_button("", SCORE_ICON, Vector2.ZERO, Vector2(44, 40), Color(0.18, 0.38, 0.62), Control.PRESET_TOP_LEFT)
+	phase3_score_button.name = "ScoreHudButton"
+	phase3_score_button.tooltip_text = "Счёт"
+	phase3_score_button.pressed.connect(func(): phase3_ui.toggle_score())
+	root_control.add_child(phase3_score_button)
+	phase3_chat_button = _make_icon_button("", CHAT_ICON, Vector2.ZERO, Vector2(44, 40), Color(0.18, 0.38, 0.62), Control.PRESET_TOP_LEFT)
+	phase3_chat_button.name = "ChatHudButton"
+	phase3_chat_button.tooltip_text = "Чат"
+	phase3_chat_button.pressed.connect(func(): phase3_ui.toggle_chat())
+	root_control.add_child(phase3_chat_button)
+	_refresh_round_buttons(false)
 	phase3_ui.buy_requested.connect(_on_phase3_buy)
 	phase3_ui.chat_requested.connect(_on_phase3_chat)
 	phase3_ui.map_vote_requested.connect(_on_phase3_vote)
@@ -206,6 +226,7 @@ func _process(delta: float) -> void:
 	_process_online()
 	if phase3_ui != null and phase3_ui.visible:
 		phase3_ui.tick_chat(delta)
+		_refresh_round_buttons(match_hud_visible)
 	if kill_feed_timer > 0.0:
 		kill_feed_timer = maxf(0.0, kill_feed_timer - delta)
 		if kill_feed != null and kill_feed_timer <= 0.0:
@@ -277,6 +298,7 @@ func _create_tdm_scoreboard(root: Control) -> void:
 	blue.add_child(tdm_blue_label)
 
 	var timer_pill := Panel.new()
+	timer_pill.name = "TimerChip"
 	timer_pill.position = Vector2(68, 4)
 	timer_pill.size = Vector2(80, 36)
 	timer_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -307,6 +329,33 @@ func _create_tdm_scoreboard(root: Control) -> void:
 	tdm_score_label = _make_label("", 18)
 	tdm_score_label.visible = false
 	tdm_panel.add_child(tdm_score_label)
+	round_phase_label = _make_label("", 12)
+	round_phase_label.position = Vector2(68, 42)
+	round_phase_label.size = Vector2(144, 16)
+	round_phase_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	round_phase_label.visible = false
+	tdm_panel.add_child(round_phase_label)
+	round_alive_label = _make_label("", 12)
+	round_alive_label.visible = false
+	tdm_panel.add_child(round_alive_label)
+	round_alive_blue = HBoxContainer.new()
+	round_alive_blue.name = "AliveBlue"
+	round_alive_blue.position = Vector2(4, 60)
+	round_alive_blue.size = Vector2(110, 14)
+	round_alive_blue.alignment = BoxContainer.ALIGNMENT_CENTER
+	round_alive_blue.add_theme_constant_override("separation", 3)
+	round_alive_blue.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	round_alive_blue.visible = false
+	tdm_panel.add_child(round_alive_blue)
+	round_alive_red = HBoxContainer.new()
+	round_alive_red.name = "AliveRed"
+	round_alive_red.position = Vector2(166, 60)
+	round_alive_red.size = Vector2(110, 14)
+	round_alive_red.alignment = BoxContainer.ALIGNMENT_CENTER
+	round_alive_red.add_theme_constant_override("separation", 3)
+	round_alive_red.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	round_alive_red.visible = false
+	tdm_panel.add_child(round_alive_red)
 
 
 func _create_kill_row(root: Control) -> void:
@@ -927,8 +976,18 @@ func _apply_safe_area() -> void:
 		god_badge_panel.position = Vector2(left + 6, badge_y)
 		god_badge_panel.size = Vector2(118, 24)
 	if tdm_panel:
-		_place_hud_item(tdm_panel, "scoreboard", Vector2(216, 44))
+		_place_hud_item(tdm_panel, "scoreboard", Vector2(280, 86) if mode_name == "rounds" else Vector2(216, 44))
+		_layout_scoreboard_chips()
 		_fit_scoreboard_fonts()
+	if phase3_buy_button:
+		_place_hud_item(phase3_buy_button, "buy", Vector2(44, 40))
+		_center_button_icon(phase3_buy_button)
+	if phase3_score_button:
+		_place_hud_item(phase3_score_button, "scorebtn", Vector2(44, 40))
+		_center_button_icon(phase3_score_button)
+	if phase3_chat_button:
+		_place_hud_item(phase3_chat_button, "chatbtn", Vector2(44, 40))
+		_center_button_icon(phase3_chat_button)
 	if menu_button:
 		_place_hud_item(menu_button, "menu", Vector2(70, 64))
 	if settings_panel:
@@ -980,15 +1039,16 @@ func show_end_screen(title: String, detail: String) -> void:
 func set_match_hud_visible(visible_now: bool) -> void:
 	match_hud_visible = visible_now
 	if status_label:
-		status_label.visible = visible_now and mode_name != "tdm"
+		status_label.visible = visible_now and mode_name != "tdm" and mode_name != "rounds"
 	if objective_label:
-		objective_label.visible = visible_now and mode_name != "tdm"
+		objective_label.visible = visible_now and mode_name != "tdm" and mode_name != "rounds"
 	if score_label:
-		score_label.visible = visible_now and mode_name != "tdm"
+		score_label.visible = visible_now and mode_name != "tdm" and mode_name != "rounds"
 	if tdm_panel:
-		tdm_panel.visible = visible_now and mode_name == "tdm"
+		tdm_panel.visible = visible_now and (mode_name == "tdm" or mode_name == "rounds")
 	if kill_row:
 		kill_row.visible = visible_now and mode_name == "tdm"
+	_refresh_round_buttons(visible_now)
 	if throw_button:
 		throw_button.visible = visible_now
 	if quick_run_button:
@@ -1011,7 +1071,38 @@ func set_match_hud_visible(visible_now: bool) -> void:
 
 func set_mode(value: String) -> void:
 	mode_name = value
+	if round_phase_label:
+		round_phase_label.visible = value == "rounds"
+	if round_alive_blue:
+		round_alive_blue.visible = value == "rounds"
+	if round_alive_red:
+		round_alive_red.visible = value == "rounds"
 	set_match_hud_visible(value != "menu")
+	_apply_safe_area()
+
+
+func _layout_scoreboard_chips() -> void:
+	if tdm_panel == null:
+		return
+	var shift := 32.0 if mode_name == "rounds" else 0.0
+	var blue := tdm_panel.get_node_or_null("BlueChip") as Control
+	var timer := tdm_panel.get_node_or_null("TimerChip") as Control
+	var red := tdm_panel.get_node_or_null("RedChip") as Control
+	if blue:
+		blue.position.x = shift
+	if timer:
+		timer.position.x = 68.0 + shift
+	if red:
+		red.position.x = 152.0 + shift
+	if round_phase_label:
+		round_phase_label.position = Vector2(0, 42)
+		round_phase_label.size = Vector2(280 if mode_name == "rounds" else 216, 16)
+	if round_alive_blue:
+		round_alive_blue.position = Vector2(shift, 62)
+		round_alive_blue.size = Vector2(88, 18)
+	if round_alive_red:
+		round_alive_red.position = Vector2(140.0 + shift, 62)
+		round_alive_red.size = Vector2(88, 18)
 
 
 func set_status(value: String) -> void:
@@ -1044,6 +1135,106 @@ func set_ammo(_value: int) -> void:
 
 func set_health(_value: int, _maximum: int = 1) -> void:
 	pass
+
+
+func set_round_hud(blue_wins: int, red_wins: int, timer_text: String, phase_text: String, blue_alive: int, red_alive: int, buy_open: bool) -> void:
+	buy_phase_open = buy_open
+	set_tdm_scoreboard("%d | %s | %d" % [blue_wins, timer_text, red_wins])
+	if round_phase_label:
+		round_phase_label.visible = true
+		round_phase_label.text = phase_text
+	if round_alive_label:
+		round_alive_label.visible = false
+	_fill_alive_icons(round_alive_blue, blue_alive, Color(0.28, 0.62, 1.0))
+	_fill_alive_icons(round_alive_red, red_alive, Color(1.0, 0.38, 0.34))
+	_refresh_round_buttons(match_hud_visible)
+
+
+func _fill_alive_icons(row: HBoxContainer, alive: int, color: Color) -> void:
+	if row == null:
+		return
+	row.visible = mode_name == "rounds"
+	if row.get_child_count() != 5:
+		for child in row.get_children():
+			child.queue_free()
+		for _index in 5:
+			var pip := _alive_icon()
+			row.add_child(pip)
+	for index in 5:
+		var pip := row.get_child(index) as Control
+		if pip != null:
+			var live := index < alive
+			pip.set_meta("pip_color", color if live else Color(0.18, 0.22, 0.28, 0.85))
+			pip.modulate = Color.WHITE
+			pip.queue_redraw()
+
+
+func _alive_icon() -> Control:
+	var pip := Control.new()
+	pip.custom_minimum_size = Vector2(12, 16)
+	pip.size = Vector2(12, 16)
+	pip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	pip.draw.connect(func():
+		var fill: Color = pip.get_meta("pip_color", Color.WHITE)
+		var ink := Color(0.03, 0.06, 0.12, 0.95)
+		pip.draw_circle(Vector2(6.0, 3.4), 3.6, ink)
+		pip.draw_rect(Rect2(1.8, 6.4, 8.4, 9.0), ink)
+		pip.draw_circle(Vector2(6.0, 3.4), 2.6, fill)
+		pip.draw_rect(Rect2(2.8, 7.2, 6.4, 7.4), fill)
+	)
+	pip.ready.connect(func(): pip.queue_redraw())
+	return pip
+
+
+func _center_button_icon(button: Button) -> void:
+	if button == null:
+		return
+	for child in button.get_children():
+		if child is TextureRect:
+			var icon := child as TextureRect
+			icon.position = Vector2((button.size.x - 22.0) * 0.5, (button.size.y - 22.0) * 0.5)
+			icon.size = Vector2(22, 22)
+
+
+func _alive_marks(count: int) -> String:
+	var marks := ""
+	for _i in maxi(count, 0):
+		marks += "●"
+	return marks if not marks.is_empty() else "-"
+
+
+func _refresh_round_buttons(visible_now: bool) -> void:
+	var rounds := visible_now and mode_name == "rounds"
+	var modal := false
+	var spectate_open := false
+	if phase3_ui != null:
+		var buy_open: bool = phase3_ui.buy_panel != null and phase3_ui.buy_panel.visible
+		var score_open: bool = phase3_ui.score_panel != null and phase3_ui.score_panel.visible
+		var end_open: bool = phase3_ui.end_panel != null and phase3_ui.end_panel.visible
+		var vote_open: bool = phase3_ui.vote_panel != null and phase3_ui.vote_panel.visible
+		var kick_open: bool = phase3_ui.kick_panel != null and phase3_ui.kick_panel.visible
+		var chat_open: bool = phase3_ui.chat_panel != null and phase3_ui.chat_panel.visible
+		spectate_open = phase3_ui.spectate_bar != null and phase3_ui.spectate_bar.visible
+		modal = buy_open or score_open or end_open or vote_open or kick_open or chat_open
+		var hide_strip := buy_open or score_open or end_open or vote_open or kick_open
+		if tdm_panel != null and match_hud_visible:
+			tdm_panel.visible = (mode_name == "tdm" or mode_name == "rounds") and not hide_strip
+	if phase3_buy_button:
+		phase3_buy_button.visible = rounds and buy_phase_open and not modal
+	if phase3_score_button:
+		phase3_score_button.visible = rounds and not modal
+	if phase3_chat_button:
+		phase3_chat_button.visible = rounds and not modal
+	if visible_now:
+		var show_controls := not modal and not spectate_open
+		if throw_button:
+			throw_button.visible = show_controls
+		if quick_run_button:
+			quick_run_button.visible = show_controls
+		if joystick_base:
+			joystick_base.visible = show_controls
+		if crosshair_root:
+			crosshair_root.visible = show_controls
 
 
 func set_tdm_scoreboard(text_value: String) -> void:
@@ -1112,6 +1303,14 @@ var kill_feed: Label
 var kill_feed_timer := 0.0
 var phase3_ui: Control
 var profanity_filter := true
+var phase3_buy_button: Button
+var phase3_score_button: Button
+var phase3_chat_button: Button
+var round_phase_label: Label
+var round_alive_label: Label
+var round_alive_blue: HBoxContainer
+var round_alive_red: HBoxContainer
+var buy_phase_open := false
 
 
 func show_kill_feed(line: String) -> void:
@@ -1240,7 +1439,7 @@ func _place_hud_item(control: Control, id: String, base_size: Vector2) -> void:
 
 func _apply_hud_opacity() -> void:
 	var opacity := 1.0 if game_settings == null else float(game_settings.hud_opacity)
-	for control in [joystick_base, throw_button, quick_run_button, menu_button, tdm_panel]:
+	for control in [joystick_base, throw_button, quick_run_button, menu_button, tdm_panel, phase3_buy_button, phase3_score_button, phase3_chat_button]:
 		if control != null:
 			control.modulate.a = opacity
 
@@ -1303,6 +1502,15 @@ func show_hud_editor() -> void:
 		editor_screen.visible = true
 	if tdm_panel:
 		tdm_panel.visible = true
+	if phase3_buy_button:
+		phase3_buy_button.visible = true
+		phase3_buy_button.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	if phase3_score_button:
+		phase3_score_button.visible = true
+		phase3_score_button.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	if phase3_chat_button:
+		phase3_chat_button.visible = true
+		phase3_chat_button.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	if menu_button:
 		menu_button.visible = true
 		menu_button.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -1789,6 +1997,7 @@ func _on_lobby(state: Dictionary) -> void:
 		if cards.is_empty():
 			cards = MapCatalog.vote_cards(String(state.get("map", "yard")))
 		phase3_ui.show_vote(cards, int(state.get("vote_left", 15)))
+		set_match_hud_visible(false)
 	if online_ui != null:
 		var session := _active_session()
 		online_ui.show_lobby(state, 0 if session == null else int(session.peer_id))
@@ -1824,12 +2033,38 @@ func _on_online_snapshot(snapshot: Dictionary) -> void:
 	if phase3_ui != null and String(snapshot.get("mode", "tdm")) == "rounds":
 		phase3_ui.show_match(true)
 		var phase := String(snapshot.get("phase", "live"))
-		phase3_ui.set_phase(phase, _own_money(snapshot), String(snapshot.get("banner", "")))
-		phase3_ui.refresh_score(snapshot.get("board", []), int(session_peer()), 0, false)
-		if phase == "buy":
+		phase3_ui.set_phase(phase, _own_money(snapshot), "")
+		var board: Array = snapshot.get("board", [])
+		var blue_alive := 0
+		var red_alive := 0
+		for row in board:
+			if bool(row.get("alive", true)):
+				if int(row.get("team", 0)) == 0:
+					blue_alive += 1
+				else:
+					red_alive += 1
+		var phase_text := "ЗАКУПКА"
+		if phase == "live":
+			phase_text = "РАУНД %d" % (int(snapshot.get("b", 0)) + int(snapshot.get("r", 0)) + 1)
+		elif phase == "end":
+			phase_text = "КОНЕЦ РАУНДА"
+		set_round_hud(int(snapshot.get("b", 0)), int(snapshot.get("r", 0)), MatchRules.format_timer(float(snapshot.get("tm", 0))), phase_text, blue_alive, red_alive, phase == "buy")
+		var banner := String(snapshot.get("banner", ""))
+		if phase == "end" and not banner.contains("+"):
+			var earned := _own_earn(snapshot)
+			if earned > 0 and not banner.is_empty():
+				banner = "%s. +%d" % [banner, earned]
+		phase3_ui.set_phase(phase, _own_money(snapshot), banner)
+		phase3_ui.refresh_score(board, int(session_peer()), _own_team(board), _local_is_host())
+		if phase == "buy" and not phase3_ui.buy_panel.visible and not bool(phase3_ui.get_meta("buy_seen", false)):
 			phase3_ui.open_buy()
+			phase3_ui.set_meta("buy_seen", true)
+		elif phase != "buy":
+			phase3_ui.set_meta("buy_seen", false)
+			phase3_ui.buy_panel.visible = false
 		if bool(snapshot.get("over", false)):
 			phase3_ui.show_end(String(snapshot.get("win", "")), "MVP: %s" % String(snapshot.get("mvp", "")))
+			set_match_hud_visible(false)
 
 
 func _on_phase3_chat_received(message: Dictionary) -> void:
@@ -1887,11 +2122,36 @@ func session_peer() -> int:
 	return int(session.peer_id)
 
 
+func _own_team(board: Array) -> int:
+	var peer := session_peer()
+	for row in board:
+		if int(row.get("id", 0)) == peer:
+			return int(row.get("team", 0))
+	return 0
+
+
+func _local_is_host() -> bool:
+	var session := _active_session()
+	if session == null:
+		return false
+	if session.get("relay_host") != null:
+		return bool(session.get("relay_host"))
+	return false
+
+
 func _own_money(snapshot: Dictionary) -> int:
 	var peer := session_peer()
 	for row in snapshot.get("board", []):
 		if int(row.get("id", 0)) == peer:
 			return int(row.get("money", 0))
+	return 0
+
+
+func _own_earn(snapshot: Dictionary) -> int:
+	var peer := session_peer()
+	for row in snapshot.get("board", []):
+		if int(row.get("id", 0)) == peer:
+			return int(row.get("earn", 0))
 	return 0
 
 
@@ -2597,6 +2857,9 @@ func _editor_hit(point: Vector2) -> String:
 		"run": quick_run_button,
 		"menu": menu_button,
 		"scoreboard": tdm_panel,
+		"buy": phase3_buy_button,
+		"scorebtn": phase3_score_button,
+		"chatbtn": phase3_chat_button,
 	}
 	for id in pairs:
 		var control: Control = pairs[id]
@@ -2617,6 +2880,12 @@ func _editor_control(id: String) -> Control:
 			return menu_button
 		"scoreboard":
 			return tdm_panel
+		"buy":
+			return phase3_buy_button
+		"scorebtn":
+			return phase3_score_button
+		"chatbtn":
+			return phase3_chat_button
 		_:
 			return null
 

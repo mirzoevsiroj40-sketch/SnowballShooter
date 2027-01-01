@@ -103,6 +103,7 @@ func add_fighter(fighter_id: int, team: int, nick: String, bot: bool) -> void:
 		"aim": spawn + Vector3(0, 1.2, -8 if team == MatchRules.TEAM_BLUE else 8),
 		"last_seq": 0,
 		"money": Phase3Balance.MONEY_START,
+		"round_earn": 0,
 		"owned": {},
 		"kills": 0,
 		"deaths": 0,
@@ -223,6 +224,10 @@ func snapshot(since: Dictionary = {}) -> Dictionary:
 			"alive": bool(fighter.alive),
 			"armor": bool(fighter.get("armor", false)),
 			"owned": fighter.get("owned", {}),
+			"bot": bool(fighter.get("bot", false)),
+			"ping": int(fighter.get("ping", 0)),
+			"round_wins": blue_rounds if int(fighter.team) == 0 else red_rounds,
+			"earn": int(fighter.get("round_earn", 0)),
 		})
 	return {
 		"t": "snap",
@@ -545,6 +550,7 @@ func _begin_round() -> void:
 		fighter.round_deaths = 0
 		fighter.cooldown = 0.0
 		fighter.bought_round = false
+		fighter.round_earn = 0
 		fighters[fighter_id] = fighter
 
 
@@ -566,14 +572,14 @@ func _finish_round(result: String) -> void:
 		blue_score = blue_rounds
 		loss_blue = 0
 		loss_red += 1
-		round_banner = "Синие выиграли раунд"
+		round_banner = "Синие выиграли раунд: %s" % ("время вышло" if time_left <= 0.0 else "все противники выбиты")
 		_pay_round(MatchRules.TEAM_BLUE, MatchRules.TEAM_RED)
 	elif result == "red":
 		red_rounds += 1
 		red_score = red_rounds
 		loss_red = 0
 		loss_blue += 1
-		round_banner = "Красные выиграли раунд"
+		round_banner = "Красные выиграли раунд: %s" % ("время вышло" if time_left <= 0.0 else "все противники выбиты")
 		_pay_round(MatchRules.TEAM_RED, MatchRules.TEAM_BLUE)
 	else:
 		round_banner = "Ничья"
@@ -588,10 +594,12 @@ func _pay_round(winner_team: int, loser_team: int) -> void:
 		var fighter: Dictionary = fighters[fighter_id]
 		var team := int(fighter.team)
 		if team == winner_team:
+			fighter.round_earn = Phase3Balance.MONEY_WIN
 			fighter.money = Phase3Rules.credit(int(fighter.money), Phase3Balance.MONEY_WIN)
 		elif team == loser_team or winner_team < 0:
 			var streak := loss_blue if team == MatchRules.TEAM_BLUE else loss_red
-			fighter.money = Phase3Rules.credit(int(fighter.money), Phase3Balance.loss_reward(streak))
+			fighter.round_earn = Phase3Balance.loss_reward(streak)
+			fighter.money = Phase3Rules.credit(int(fighter.money), int(fighter.round_earn))
 		fighters[fighter_id] = fighter
 
 

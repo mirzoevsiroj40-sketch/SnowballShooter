@@ -26,7 +26,8 @@ func _initialize() -> void:
 	sim.step(1.0 / 30.0)
 	_expect(sim.round_phase == "end", "elimination ends round")
 	_expect(sim.blue_rounds == 1, "blue wins round")
-	_expect(String(sim.round_banner) == "Синие выиграли раунд", "round banner")
+	_expect(String(sim.round_banner).contains("все противники выбиты"), "round banner reason")
+	_expect(int(sim.fighters[1].get("round_earn", 0)) == 3250, "winner round payout")
 	if failed > 0:
 		print("PHASE3_SIM_FAIL %d" % failed)
 		quit(1)

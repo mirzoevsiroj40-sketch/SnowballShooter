@@ -35,12 +35,12 @@ const SPAWN_FREEZE_Z := 5.0
 const QUICK_MESSAGES := ["Привет!", "Вперёд!", "Прикройте!", "Спасибо!", "Отлично!"]
 
 const ITEMS := [
-	{"id": "vest", "name": "Жилет", "price": 650, "charges": 1, "icon": "vest"},
-	{"id": "quick", "name": "Быстрая рука", "price": 1000, "charges": 1, "icon": "quick"},
-	{"id": "ice", "name": "Ледяной снежок", "price": 400, "charges": 3, "icon": "ice"},
-	{"id": "big", "name": "Большой снежок", "price": 800, "charges": 2, "icon": "big"},
-	{"id": "wall", "name": "Снежная стена", "price": 500, "charges": 1, "icon": "wall"},
-	{"id": "boots", "name": "Ботинки", "price": 700, "charges": 1, "icon": "boots"},
+	{"id": "vest", "name": "Жилет", "price": 650, "charges": 1, "icon": "Ж", "desc": "Держит одно попадание"},
+	{"id": "quick", "name": "Быстрая рука", "price": 1000, "charges": 1, "icon": "Б", "desc": "Бросок быстрее на 30%"},
+	{"id": "ice", "name": "Ледяной снежок", "price": 400, "charges": 3, "icon": "Л", "desc": "Замедляет цель на 2 с"},
+	{"id": "big", "name": "Большой снежок", "price": 800, "charges": 2, "icon": "С", "desc": "Небольшой радиус удара"},
+	{"id": "wall", "name": "Снежная стена", "price": 500, "charges": 1, "icon": "С", "desc": "Временное укрытие"},
+	{"id": "boots", "name": "Ботинки", "price": 700, "charges": 1, "icon": "Б", "desc": "Скорость выше на 10%"},
 ]
 
 
