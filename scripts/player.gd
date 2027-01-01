@@ -809,9 +809,8 @@ func _release_snowball() -> void:
 		return
 	if visual != null and visual.has_method("set_held_snowball_visible"):
 		visual.call("set_held_snowball_visible", false)
-	var ball = SnowballScript.new()
+	var ball = _acquire_snowball()
 	ball.owner_player = self
-	get_tree().current_scene.add_child(ball)
 	var aim_point := _get_throw_aim_point()
 	if visual != null and visual.has_method("_apply_throw_aim_modifier"):
 		visual.call("_apply_throw_aim_modifier")
@@ -829,6 +828,18 @@ func _release_snowball() -> void:
 	if visual != null and visual.has_method("set_held_snowball_visible"):
 		visual.call("set_held_snowball_visible", false)
 	get_tree().create_timer(0.16).timeout.connect(_restore_held_snowball)
+
+
+func _acquire_snowball() -> Area3D:
+	var scene := get_tree().current_scene
+	var runtime := scene.get_node_or_null("GraphicsRuntime") if scene != null else null
+	if runtime != null:
+		var pool := runtime.get("pool") as Node
+		if pool != null and pool.has_method("acquire"):
+			return pool.call("acquire", scene) as Area3D
+	var ball = SnowballScript.new()
+	scene.add_child(ball)
+	return ball
 
 
 func _play_throw_animation() -> void:

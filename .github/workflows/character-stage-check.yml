@@ -12,7 +12,7 @@ permissions:
 jobs:
   godot-check:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 40
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -249,6 +249,22 @@ jobs:
           grep -q 'PHASE5_DEBUG_LABELS_OK' phase5-debug.log
           if grep -E 'SCRIPT ERROR:|Parse Error:|ERROR:' phase5-debug.log; then
             echo "Phase 5 debug label validation reported an error."
+            exit 1
+          fi
+          godot --headless --path . --script res://tests/phase6_presets_test.gd 2>&1 | tee phase6-presets.log
+          grep -q 'PHASE6_PRESETS_OK' phase6-presets.log
+          godot --headless --path . --script res://tests/phase6_autodetect_test.gd 2>&1 | tee phase6-autodetect.log
+          grep -q 'PHASE6_AUTODETECT_OK' phase6-autodetect.log
+          godot --headless --path . --script res://tests/phase6_dynres_test.gd 2>&1 | tee phase6-dynres.log
+          grep -q 'PHASE6_DYNRES_OK' phase6-dynres.log
+          godot --headless --path . --script res://tests/phase6_compat_maps_test.gd 2>&1 | tee phase6-compat.log
+          grep -q 'PHASE6_COMPAT_MAPS_OK' phase6-compat.log
+          godot --headless --path . --script res://tests/phase6_fps_counter_test.gd 2>&1 | tee phase6-fps.log
+          grep -q 'PHASE6_FPS_COUNTER_OK' phase6-fps.log
+          godot --headless --path . --script res://tests/phase6_character_color_test.gd 2>&1 | tee phase6-color.log
+          grep -q 'PHASE6_CHARACTER_COLOR_OK' phase6-color.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|ERROR:' phase6-presets.log phase6-autodetect.log phase6-dynres.log phase6-compat.log phase6-fps.log phase6-color.log; then
+            echo "Phase 6 validation reported an error."
             exit 1
           fi
 

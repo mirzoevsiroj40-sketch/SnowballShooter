@@ -10,6 +10,8 @@ const GameAudioScript = preload("res://scripts/game_audio.gd")
 const RenderPrewarmScript = preload("res://scripts/render_prewarm.gd")
 const MatchStateScript = preload("res://scripts/match_state.gd")
 const GameSettingsScript = preload("res://scripts/game_settings.gd")
+const GraphicsRuntimeScript = preload("res://scripts/graphics_runtime.gd")
+const MapBatcher = preload("res://scripts/map_batcher.gd")
 const BotDifficulty = preload("res://scripts/bot_difficulty.gd")
 const MapCatalog = preload("res://scripts/map_catalog.gd")
 const Phase3Rules = preload("res://scripts/phase3_rules.gd")
@@ -71,6 +73,9 @@ var menu_orbit_angle := 0.55
 var game_audio: Node
 var match_state: Node
 var game_settings: RefCounted
+var graphics_runtime: Node
+var _pending_snapshot: Dictionary = {}
+var _snapshot_dirty := false
 var sun_light: DirectionalLight3D
 var current_map_id := "yard"
 var arena_root: Node3D
@@ -81,22 +86,28 @@ func _ready() -> void:
 	_create_arena()
 	_bake_navigation()
 	game_settings = GameSettingsScript.new()
+	graphics_runtime = GraphicsRuntimeScript.new()
+	graphics_runtime.name = "GraphicsRuntime"
+	add_child(graphics_runtime)
 	match_state = MatchStateScript.new()
 	match_state.name = "MatchState"
 	add_child(match_state)
 	game_audio = GameAudioScript.new()
 	game_audio.name = "GameAudio"
 	add_child(game_audio)
-	apply_runtime_settings()
 	hud = HudScript.new()
 	hud.name = "HUD"
 	add_child(hud)
+	if graphics_runtime != null and graphics_runtime.has_method("setup"):
+		graphics_runtime.call("setup", game_settings)
+	apply_runtime_settings()
 	hud.mode_selected.connect(_on_mode_selected)
 	hud.restart_requested.connect(_on_restart_requested)
 	hud.menu_requested.connect(return_to_menu)
 	_apply_god_query()
 	await _prewarm_runtime()
 	_apply_shot_director()
+	_apply_bench_query()
 
 
 func _prewarm_runtime() -> void:
@@ -119,6 +130,7 @@ func _process(delta: float) -> void:
 			locked_review.make_current()
 	_follow_atmosphere()
 	_orbit_menu_camera(delta)
+	_flush_online_snapshot()
 	if online_active:
 		_drive_online_match()
 		return
@@ -389,7 +401,10 @@ func load_map(map_id: String) -> void:
 	arena_root.name = "ArenaRoot"
 	add_child(arena_root)
 	ArenaBuilder.build(arena_root, current_map_id)
+	MapBatcher.optimize(arena_root)
 	_apply_map_grade(current_map_id)
+	if graphics_runtime != null and graphics_runtime.has_method("apply_now"):
+		graphics_runtime.call("apply_now")
 	if plain_look:
 		_apply_world_look()
 	_bake_navigation()
@@ -675,22 +690,16 @@ func return_to_menu() -> void:
 
 
 func apply_runtime_settings() -> void:
+	if hud != null and hud.get("game_settings") != null:
+		game_settings = hud.get("game_settings")
 	if game_settings == null:
 		return
-	Engine.max_fps = int(game_settings.fps_limit)
-	if sun_light != null:
-		var quality := String(game_settings.quality)
-		sun_light.shadow_enabled = bool(game_settings.shadows) and quality != "low"
-		var world := get_node_or_null("WorldEnvironment") as WorldEnvironment
-		if world != null and world.environment != null and not plain_look:
-			world.environment.ssao_enabled = quality != "low" and DisplayServer.get_name() != "headless"
-			world.environment.glow_enabled = quality != "low"
-		if quality == "high":
-			sun_light.directional_shadow_max_distance = 28.0
-		elif quality == "medium":
-			sun_light.directional_shadow_max_distance = 20.0
-		else:
-			sun_light.directional_shadow_max_distance = 12.0
+	if graphics_runtime != null:
+		graphics_runtime.set("settings", game_settings)
+		if graphics_runtime.has_method("apply_now"):
+			graphics_runtime.call("apply_now")
+	else:
+		Engine.max_fps = int(game_settings.fps_limit)
 	if game_audio != null and game_audio.has_method("apply_volumes"):
 		game_audio.call(
 			"apply_volumes",
@@ -755,6 +764,18 @@ func start_online_match() -> void:
 func apply_online_snapshot(snapshot: Dictionary) -> void:
 	if not online_active:
 		return
+	_pending_snapshot = snapshot
+	if _snapshot_dirty:
+		return
+	_snapshot_dirty = true
+	call_deferred("_flush_online_snapshot")
+
+
+func _flush_online_snapshot() -> void:
+	if not _snapshot_dirty:
+		return
+	_snapshot_dirty = false
+	var snapshot := _pending_snapshot
 	var snap_map := MapCatalog.sanitize(String(snapshot.get("map", current_map_id)))
 	if snap_map != current_map_id:
 		load_map(snap_map)
@@ -1726,6 +1747,46 @@ func _apply_god_query() -> void:
 				god_value = String(arg).substr(4)
 	if god_value == "1":
 		hud.call("set_god_mode", true, false)
+
+
+func _read_query_param(key: String) -> String:
+	if OS.has_feature("web"):
+		var script := "new URLSearchParams(location.search).get('%s') || ''" % key
+		return str(JavaScriptBridge.eval(script, true))
+	var prefix := "%s=" % key
+	for arg in OS.get_cmdline_user_args():
+		if String(arg).begins_with(prefix):
+			return String(arg).substr(prefix.length())
+	return ""
+
+
+func _apply_bench_query() -> void:
+	if _read_query_param("bench") != "1":
+		return
+	var quality := _read_query_param("quality")
+	var map_id := MapCatalog.sanitize(_read_query_param("map"))
+	if hud != null and hud.get("game_settings") != null:
+		game_settings = hud.get("game_settings")
+	if game_settings != null:
+		if not quality.is_empty():
+			game_settings.quality = quality
+			game_settings.resolved_quality = quality if quality != "auto" else game_settings.resolved_quality
+			game_settings.auto_done = true
+		game_settings.dynamic_resolution = false
+		game_settings.show_fps = _read_query_param("fps") == "1"
+		game_settings.show_fps_details = game_settings.show_fps
+		if int(game_settings.fps_limit) != 30 and int(game_settings.fps_limit) != 60:
+			game_settings.fps_limit = 60
+	apply_runtime_settings()
+	Engine.max_fps = 0
+	if DisplayServer.get_name() != "headless":
+		DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
+	start_configured_match({
+		"mode": "tdm",
+		"map": map_id if not map_id.is_empty() else "yard",
+		"team_size": 5,
+		"difficulty": BotDifficulty.NORMAL,
+	})
 
 
 func _read_look_param() -> String:

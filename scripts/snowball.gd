@@ -86,7 +86,7 @@ func _physics_process(delta: float) -> void:
 		trail_timer = 0.05
 		_spawn_trail()
 	if life <= 0.0:
-		queue_free()
+		_retire()
 
 
 func _spawn_trail() -> void:
@@ -233,4 +233,35 @@ func _shatter() -> void:
 		tween.parallel().tween_property(shard, "scale", Vector3.ZERO, 0.16)
 	var cleanup := get_tree().create_timer(0.2)
 	cleanup.timeout.connect(shard_root.queue_free)
-	queue_free()
+	_retire()
+
+
+func reactivate() -> void:
+	spent = false
+	life = 2.4
+	release_elapsed = 0.0
+	trail_timer = 0.0
+	velocity = Vector3.ZERO
+	visible = true
+	monitoring = true
+	set_physics_process(true)
+
+
+func deactivate() -> void:
+	spent = true
+	visible = false
+	set_deferred("monitoring", false)
+	velocity = Vector3.ZERO
+	set_physics_process(false)
+
+
+func _retire() -> void:
+	var scene := get_tree().current_scene if get_tree() != null else null
+	if scene != null:
+		var runtime := scene.get_node_or_null("GraphicsRuntime")
+		if runtime != null:
+			var pool := runtime.get("pool") as Node
+			if pool != null and pool.has_method("release"):
+				pool.call_deferred("release", self)
+				return
+	call_deferred("queue_free")

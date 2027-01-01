@@ -7,6 +7,7 @@ const SnowballScript = preload("res://scripts/snowball.gd")
 const CharacterVisualScript = preload("res://scripts/character_visual.gd")
 const MatchRules = preload("res://scripts/match_rules.gd")
 const BotDifficulty = preload("res://scripts/bot_difficulty.gd")
+const GraphicsProfile = preload("res://scripts/graphics_profile.gd")
 const FighterCommand = preload("res://scripts/fighter_command.gd")
 
 var max_health := 1
@@ -202,7 +203,11 @@ func set_spawn_position(value: Vector3) -> void:
 	spawn_position = value
 
 
+var _ai_frame := 0
+
+
 func _physics_process(delta: float) -> void:
+	_ai_frame += 1
 	_tick_throw_release(delta)
 	_tick_ko(delta)
 	if slow_timer > 0.0:
@@ -221,7 +226,9 @@ func _physics_process(delta: float) -> void:
 		_apply_gravity(delta)
 		move_and_slide()
 		return
-	_refresh_target()
+	var stride := int(GraphicsProfile.ai_stride)
+	if stride <= 1 or _ai_frame % stride == 0 or not is_instance_valid(target):
+		_refresh_target()
 	if not is_instance_valid(target):
 		_stop_horizontal(delta)
 		var separation := _separation_force()
@@ -498,9 +505,20 @@ func _tick_throw_release(delta: float) -> void:
 		throw_release_pending = false
 		_release_snowball()
 
-func _release_snowball() -> void:
+func _acquire_snowball() -> Area3D:
+	var scene := get_tree().current_scene
+	var runtime := scene.get_node_or_null("GraphicsRuntime") if scene != null else null
+	if runtime != null:
+		var pool := runtime.get("pool") as Node
+		if pool != null and pool.has_method("acquire"):
+			return pool.call("acquire", scene) as Area3D
 	var ball = SnowballScript.new()
-	get_tree().current_scene.add_child(ball)
+	scene.add_child(ball)
+	return ball
+
+
+func _release_snowball() -> void:
+	var ball = _acquire_snowball()
 	var start := global_position + Vector3.UP * 1.35
 	if visual != null and visual.has_method("_apply_throw_aim_modifier"):
 		visual.call("_apply_throw_aim_modifier")

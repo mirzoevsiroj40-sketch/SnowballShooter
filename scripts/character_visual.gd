@@ -943,13 +943,8 @@ func _tick_hit_flash(delta: float) -> void:
 	if hit_flash_left <= 0.0:
 		return
 	hit_flash_left = maxf(0.0, hit_flash_left - delta)
-	if hit_flash_left <= 0.0 and not ko_locked:
-		_apply_hit_flash_look(false)
-		for mesh_instance in outline_meshes:
-			if is_instance_valid(mesh_instance):
-				mesh_instance.material_overlay = null
-		if team_look_id >= 0:
-			apply_team_look(team_look_id)
+	if hit_flash_left <= 0.0:
+		_restore_team_look()
 
 
 func _apply_end_pose() -> void:
@@ -1608,8 +1603,10 @@ func _bind_jacket_material() -> void:
 	var active := jacket_mesh.get_active_material(0)
 	if active is StandardMaterial3D:
 		jacket_material = active as StandardMaterial3D
-		if hit_flash_left <= 0.0:
-			jacket_base_color = jacket_material.albedo_color
+		if hit_flash_left <= 0.0 and jacket_material.albedo_color.a >= 0.99:
+			var current := jacket_material.albedo_color
+			if current.r + current.g + current.b < 2.4:
+				jacket_base_color = current
 
 
 func _hit_flash_materials() -> Array[StandardMaterial3D]:
@@ -1698,11 +1695,8 @@ func clear_ko() -> void:
 	ko_lean = 0.0
 	ko_fall_sign = -1.0
 	_set_rigged_alpha(1.0)
-	_refresh_rigged_material_tint(Color.WHITE)
-	if is_instance_valid(jacket_material):
-		jacket_material.albedo_color = jacket_base_color
-	if team_look_id >= 0:
-		apply_team_look(team_look_id)
+	hit_flash_left = 0.0
+	_restore_team_look()
 
 
 func play_defeat() -> void:
@@ -1885,6 +1879,10 @@ func _enable_character_shadows() -> void:
 			continue
 		mesh_instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 		mesh_instance.extra_cull_margin = maxf(mesh_instance.extra_cull_margin, 0.4)
+		mesh_instance.lod_bias = 1.0
+		mesh_instance.visibility_range_end = 96.0
+		mesh_instance.visibility_range_end_margin = 6.0
+		mesh_instance.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_DISABLED
 
 func _wants_blob_shadow() -> bool:
 	# Real directional shadows stay on for phone web. Godot caps
@@ -2141,11 +2139,13 @@ func set_held_snowball_visible(visible_now: bool) -> void:
 
 
 func set_invulnerable_blink(enabled: bool) -> void:
-	invuln_blink = enabled
+	# Spawn protection stays hittable-immune, but the body keeps its team colors.
+	invuln_blink = false
 	blink_time = 0.0
-	if not enabled:
-		visible = true
-		_set_rigged_alpha(1.0)
+	visible = true
+	_set_rigged_alpha(1.0)
+	if not enabled and hit_flash_left <= 0.0:
+		_restore_team_look()
 
 
 func hold_ko_review(progress: float) -> void:
@@ -2247,12 +2247,21 @@ func _update_held_snowball() -> void:
 	held_snowball.global_position = hand + toward_camera.normalized() * 0.09 + Vector3.UP * 0.02
 
 
-func _update_invuln_blink(delta: float) -> void:
-	if not invuln_blink:
-		return
-	blink_time += delta
-	var flash_on := fmod(blink_time, 0.16) < 0.08
-	_set_rigged_alpha(0.28 if flash_on else 1.0)
+func _restore_team_look() -> void:
+	_apply_hit_flash_look(false)
+	for mesh_instance in outline_meshes:
+		if is_instance_valid(mesh_instance):
+			mesh_instance.material_overlay = null
+	if team_look_id >= 0:
+		apply_team_look(team_look_id)
+	_set_rigged_alpha(1.0)
+	_apply_hit_flash_look(false)
+
+
+func _update_invuln_blink(_delta: float) -> void:
+	if invuln_blink:
+		invuln_blink = false
+		_set_rigged_alpha(1.0)
 
 
 func _set_rigged_alpha(alpha: float) -> void:

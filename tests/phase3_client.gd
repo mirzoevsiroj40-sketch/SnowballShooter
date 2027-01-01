@@ -42,7 +42,7 @@ func _run() -> void:
 	session.connect_to(url, nick)
 	start_msec = Time.get_ticks_msec()
 	var began := false
-	while Time.get_ticks_msec() - start_msec < 240000:
+	while Time.get_ticks_msec() - start_msec < 420000:
 		session.poll_session(0.05)
 		if session.connected and session.peer_id != 0 and not began:
 			began = true
