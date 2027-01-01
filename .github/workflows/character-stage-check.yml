@@ -261,7 +261,9 @@ jobs:
           grep -q 'PHASE6_COMPAT_MAPS_OK' phase6-compat.log
           godot --headless --path . --script res://tests/phase6_fps_counter_test.gd 2>&1 | tee phase6-fps.log
           grep -q 'PHASE6_FPS_COUNTER_OK' phase6-fps.log
-          if grep -E 'SCRIPT ERROR:|Parse Error:|ERROR:' phase6-presets.log phase6-autodetect.log phase6-dynres.log phase6-compat.log phase6-fps.log; then
+          godot --headless --path . --script res://tests/phase6_character_color_test.gd 2>&1 | tee phase6-color.log
+          grep -q 'PHASE6_CHARACTER_COLOR_OK' phase6-color.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|ERROR:' phase6-presets.log phase6-autodetect.log phase6-dynres.log phase6-compat.log phase6-fps.log phase6-color.log; then
             echo "Phase 6 validation reported an error."
             exit 1
           fi

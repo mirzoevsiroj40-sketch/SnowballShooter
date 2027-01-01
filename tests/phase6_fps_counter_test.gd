@@ -34,7 +34,7 @@ func _run() -> void:
 	for _frame in range(8):
 		await process_frame
 	hud.call("_refresh_fps_counter_visibility")
-	hud.call("_update_fps_counter", 0.3)
+	hud.call("_update_fps_counter", 1.0)
 	var counter := hud.find_child("FpsCounter", true, false) as Label
 	var kill_row := hud.get("kill_row") as Control
 	var scoreboard := hud.get("tdm_panel") as Control
@@ -49,6 +49,14 @@ func _run() -> void:
 		return
 	if counter.position.y <= kill_row.position.y:
 		_fail("FPS counter is not under the kill counter.")
+		return
+	var engine_fps := int(round(Engine.get_frames_per_second()))
+	if not counter.text.begins_with("FPS %d" % engine_fps):
+		_fail("FPS counter did not read Engine.get_frames_per_second.")
+		return
+	var refresh := float(hud.get("_fps_refresh"))
+	if refresh < 0.45 or refresh > 0.55:
+		_fail("FPS counter does not refresh about twice per second.")
 		return
 	print("PHASE6_FPS_COUNTER_OK")
 	quit(0)

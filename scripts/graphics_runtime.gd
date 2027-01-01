@@ -125,7 +125,7 @@ func _apply_viewport(data: Dictionary) -> void:
 	viewport.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA if bool(data.fxaa) and fxaa_ok else Viewport.SCREEN_SPACE_AA_DISABLED
 	viewport.mesh_lod_threshold = float(data.lod_threshold)
 	viewport.texture_mipmap_bias = float(data.mipmap_bias)
-	viewport.use_occlusion_culling = true
+	viewport.use_occlusion_culling = method == "mobile" or method == "forward_plus"
 
 
 func _apply_world(data: Dictionary) -> void:

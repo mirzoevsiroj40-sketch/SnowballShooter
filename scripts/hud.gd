@@ -2408,7 +2408,7 @@ func _build_settings_screen() -> void:
 	graphics_tab.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	graphics_tab.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	settings_screen.add_child(graphics_tab)
-	_add_tab_label(graphics_tab, "Качество", Vector2(24, 108))
+	_add_tab_label(graphics_tab, "Качество", Vector2(24, 104))
 	var qualities := [
 		["Очень низко", "very_low", "QualityVeryLow"],
 		["Низко", "low", "QualityLow"],
@@ -2420,37 +2420,42 @@ func _build_settings_screen() -> void:
 	for i in qualities.size():
 		var col := i % 3
 		var row := int(i / 3)
-		var button := _make_button(String(qualities[i][0]), Vector2(24 + col * 168, 128 + row * 46), Vector2(158, 42), Color(0.18, 0.42, 0.70), Control.PRESET_TOP_LEFT)
+		var button := _make_button(String(qualities[i][0]), Vector2(24 + col * 168, 140 + row * 46), Vector2(158, 42), Color(0.18, 0.42, 0.70), Control.PRESET_TOP_LEFT)
 		button.name = String(qualities[i][2])
 		button.pressed.connect(_set_quality.bind(String(qualities[i][1])))
 		graphics_tab.add_child(button)
 	var auto_label := _make_label("", 16)
 	auto_label.name = "AutoPresetLabel"
-	auto_label.position = Vector2(530, 132)
+	auto_label.position = Vector2(530, 144)
 	auto_label.size = Vector2(280, 72)
 	auto_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	graphics_tab.add_child(auto_label)
-	var shadows_button := _make_button("Тени", Vector2(24, 226), Vector2(120, 40), Color(0.20, 0.38, 0.58), Control.PRESET_TOP_LEFT)
+	var shadows_button := _make_button("Тени", Vector2(24, 242), Vector2(120, 40), Color(0.20, 0.38, 0.58), Control.PRESET_TOP_LEFT)
 	shadows_button.name = "ShadowsButton"
 	shadows_button.pressed.connect(_toggle_shadows)
 	graphics_tab.add_child(shadows_button)
-	_add_tab_label(graphics_tab, "Кадры", Vector2(156, 232))
+	var fps_caption := _make_label("Кадры", 18)
+	fps_caption.name = "FpsCaption"
+	fps_caption.position = Vector2(156, 248)
+	fps_caption.size = Vector2(72, 28)
+	fps_caption.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	graphics_tab.add_child(fps_caption)
 	var fps_x := 230
 	for fps_value in [30, 60, 90, 120]:
-		var fps_button := _make_button(str(fps_value), Vector2(fps_x, 226), Vector2(64, 40), Color(0.16, 0.40, 0.66), Control.PRESET_TOP_LEFT)
+		var fps_button := _make_button(str(fps_value), Vector2(fps_x, 242), Vector2(64, 40), Color(0.16, 0.40, 0.66), Control.PRESET_TOP_LEFT)
 		fps_button.name = "Fps%d" % fps_value
 		fps_button.pressed.connect(_set_fps.bind(fps_value))
 		graphics_tab.add_child(fps_button)
 		fps_x += 70
-	var dyn_button := _make_button("Динамика", Vector2(24, 274), Vector2(150, 40), Color(0.16, 0.38, 0.58), Control.PRESET_TOP_LEFT)
+	var dyn_button := _make_button("Динамика: вкл", Vector2(24, 294), Vector2(168, 40), Color(0.16, 0.38, 0.58), Control.PRESET_TOP_LEFT)
 	dyn_button.name = "DynResButton"
 	dyn_button.pressed.connect(_toggle_dynamic_resolution)
 	graphics_tab.add_child(dyn_button)
-	var fps_toggle := _make_button("Счётчик FPS", Vector2(184, 274), Vector2(160, 40), Color(0.16, 0.38, 0.58), Control.PRESET_TOP_LEFT)
+	var fps_toggle := _make_button("Счётчик FPS: выкл", Vector2(202, 294), Vector2(196, 40), Color(0.16, 0.38, 0.58), Control.PRESET_TOP_LEFT)
 	fps_toggle.name = "FpsCounterButton"
 	fps_toggle.pressed.connect(_toggle_fps_counter)
 	graphics_tab.add_child(fps_toggle)
-	var fps_details := _make_button("мс и масштаб", Vector2(354, 274), Vector2(160, 40), Color(0.16, 0.38, 0.58), Control.PRESET_TOP_LEFT)
+	var fps_details := _make_button("мс и масштаб", Vector2(408, 294), Vector2(160, 40), Color(0.16, 0.38, 0.58), Control.PRESET_TOP_LEFT)
 	fps_details.name = "FpsDetailsButton"
 	fps_details.pressed.connect(_toggle_fps_details)
 	graphics_tab.add_child(fps_details)
@@ -2697,7 +2702,7 @@ func _update_fps_counter(delta: float) -> void:
 	_fps_refresh -= delta
 	if _fps_refresh > 0.0:
 		return
-	_fps_refresh = 0.25
+	_fps_refresh = 0.5
 	var fps := Engine.get_frames_per_second()
 	var text := "FPS %d" % int(round(fps))
 	if game_settings != null and bool(game_settings.show_fps_details):
@@ -2783,8 +2788,14 @@ func _refresh_settings_labels() -> void:
 	_mark_choice(settings_screen.find_child("Fps90", true, false) as Button, int(game_settings.fps_limit) == 90, Color(0.16, 0.40, 0.66))
 	_mark_choice(settings_screen.find_child("Fps120", true, false) as Button, int(game_settings.fps_limit) == 120, Color(0.16, 0.40, 0.66))
 	_mark_choice(shadows_button, bool(game_settings.shadows), Color(0.20, 0.38, 0.58))
-	_mark_choice(settings_screen.find_child("DynResButton", true, false) as Button, bool(game_settings.dynamic_resolution), Color(0.16, 0.38, 0.58))
-	_mark_choice(settings_screen.find_child("FpsCounterButton", true, false) as Button, bool(game_settings.show_fps), Color(0.16, 0.38, 0.58))
+	var dyn_button := settings_screen.find_child("DynResButton", true, false) as Button
+	if dyn_button != null:
+		dyn_button.text = "Динамика: вкл" if bool(game_settings.dynamic_resolution) else "Динамика: выкл"
+	var fps_toggle := settings_screen.find_child("FpsCounterButton", true, false) as Button
+	if fps_toggle != null:
+		fps_toggle.text = "Счётчик FPS: вкл" if bool(game_settings.show_fps) else "Счётчик FPS: выкл"
+	_mark_choice(dyn_button, bool(game_settings.dynamic_resolution), Color(0.16, 0.38, 0.58))
+	_mark_choice(fps_toggle, bool(game_settings.show_fps), Color(0.16, 0.38, 0.58))
 	_mark_choice(settings_screen.find_child("FpsDetailsButton", true, false) as Button, bool(game_settings.show_fps_details), Color(0.16, 0.38, 0.58))
 	var auto_label := settings_screen.find_child("AutoPresetLabel", true, false) as Label
 	if auto_label != null:
