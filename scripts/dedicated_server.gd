@@ -105,16 +105,72 @@ func _handle(peer_id: int, message: Dictionary) -> void:
 			if ok:
 				_send_lobby(rooms.room_of(peer_id))
 		"kick":
-			var kicked: Dictionary = rooms.kick_player(peer_id, int(message.get("id", 0)))
-			if not kicked.is_empty():
+			var kick_room: Dictionary = rooms.room_of(peer_id)
+			if bool(kick_room.get("relay", false)) and int(kick_room.get("host", 0)) != peer_id:
+				_send(int(kick_room.host), message)
+			else:
+				var kicked: Dictionary = rooms.kick_player(peer_id, int(message.get("id", 0)))
+				if not kicked.is_empty():
+					_send(int(message.get("id", 0)), {"t": "error", "error": "Вас исключили из комнаты"})
+					_send_lobby(kicked)
+		"buy":
+			_relay_or_host(peer_id, message)
+			if not _is_relay_guest(peer_id):
+				var buy_err := rooms.buy(peer_id, String(message.get("item", "")))
+				if not buy_err.is_empty():
+					_send(peer_id, {"t": "error", "error": buy_err})
+		"use":
+			_relay_or_host(peer_id, message)
+			if not _is_relay_guest(peer_id):
+				rooms.use_item(peer_id, String(message.get("item", "")))
+		"chat":
+			var chat_room: Dictionary = rooms.room_of(peer_id)
+			if bool(chat_room.get("relay", false)):
+				message["from"] = peer_id
+				if int(chat_room.get("host", 0)) != peer_id:
+					_send(int(chat_room.host), message)
+				else:
+					_broadcast_chat(chat_room, rooms.chat(peer_id, String(message.get("channel", "all")), String(message.get("text", "")), bool(message.get("filter", true))))
+			else:
+				_broadcast_chat(chat_room, rooms.chat(peer_id, String(message.get("channel", "all")), String(message.get("text", "")), true))
+		"map_vote":
+			_relay_or_host(peer_id, message)
+			if not _is_relay_guest(peer_id):
+				rooms.map_vote(peer_id, String(message.get("map", "yard")))
+		"vote_kick":
+			var voted: Dictionary = rooms.vote_kick(peer_id, int(message.get("id", 0)))
+			if not voted.is_empty():
 				_send(int(message.get("id", 0)), {"t": "error", "error": "Вас исключили из комнаты"})
-				_send_lobby(kicked)
+				_send_lobby(voted)
 		"leave":
 			var left: Dictionary = rooms.leave_room(peer_id)
 			if not left.is_empty():
 				_send_lobby(left)
 		_:
 			pass
+
+
+func _is_relay_guest(peer_id: int) -> bool:
+	var room: Dictionary = rooms.room_of(peer_id)
+	return bool(room.get("relay", false)) and int(room.get("host", 0)) != peer_id
+
+
+func _relay_or_host(peer_id: int, message: Dictionary) -> void:
+	if _is_relay_guest(peer_id):
+		var room: Dictionary = rooms.room_of(peer_id)
+		message["from"] = peer_id
+		_send(int(room.host), message)
+
+
+func _broadcast_chat(room: Dictionary, payload: Dictionary) -> void:
+	if room.is_empty() or payload.is_empty():
+		return
+	for peer_id in room.players.keys():
+		if not bool(room.players[peer_id].connected):
+			continue
+		if String(payload.get("channel", "all")) == "team" and int(room.players[peer_id].team) != int(payload.get("team", 0)):
+			continue
+		_send(int(peer_id), payload)
 
 
 func _send(peer_id: int, message: Dictionary) -> void:

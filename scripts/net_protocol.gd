@@ -1,6 +1,7 @@
 extends RefCounted
 
 const NetConfig = preload("res://scripts/net_config.gd")
+const MapCatalog = preload("res://scripts/map_catalog.gd")
 
 const ANIM_IDLE := 0
 const ANIM_RUN := 1
@@ -31,6 +32,11 @@ const TYPES := {
 	"kick": 20,
 	"leave": 21,
 	"hello_lan": 22,
+	"buy": 23,
+	"chat": 24,
+	"map_vote": 25,
+	"vote_kick": 26,
+	"use": 27,
 }
 
 const TYPE_NAMES := [
@@ -57,6 +63,11 @@ const TYPE_NAMES := [
 	"kick",
 	"leave",
 	"hello_lan",
+	"buy",
+	"chat",
+	"map_vote",
+	"vote_kick",
+	"use",
 ]
 
 
@@ -77,7 +88,7 @@ static func encode(message: Dictionary) -> PackedByteArray:
 		"create":
 			_put_str(buf, String(message.get("name", "Комната")))
 			_put_str(buf, String(message.get("nick", "Игрок")))
-			buf.put_u8(1 if String(message.get("mode", "tdm")) == "tdm" else 0)
+			buf.put_u8(_mode_id(String(message.get("mode", "tdm"))))
 			buf.put_u8(1)
 			buf.put_u8(clampi(int(message.get("team_size", 4)), 1, 5))
 			var flags := 0
@@ -90,6 +101,9 @@ static func encode(message: Dictionary) -> PackedByteArray:
 			buf.put_u8(flags)
 			buf.put_u8(_difficulty_id(String(message.get("difficulty", "normal"))))
 			_put_str(buf, String(message.get("password", "")))
+			buf.put_u8(clampi(int(message.get("wins", 7)), 1, 10))
+			buf.put_u16(clampi(int(round(float(message.get("round_time", 105.0)))), 1, 600))
+			buf.put_u8(clampi(int(round(float(message.get("buy_time", 10.0)))), 1, 30))
 		"join":
 			buf.put_u16(int(message.get("room", 0)))
 			_put_str(buf, String(message.get("password", "")))
@@ -139,8 +153,17 @@ static func encode(message: Dictionary) -> PackedByteArray:
 		"reconnected":
 			buf.put_u8(1 if bool(message.get("ok", false)) else 0)
 			buf.put_u16(int(message.get("id", 0)))
-		"kick":
+		"kick", "vote_kick":
 			buf.put_u16(int(message.get("id", 0)))
+		"buy", "use":
+			_put_str(buf, String(message.get("item", "")))
+		"chat":
+			buf.put_u8(1 if String(message.get("channel", "all")) == "team" else 0)
+			_put_str(buf, String(message.get("nick", "")))
+			_put_str(buf, String(message.get("text", "")))
+			buf.put_u8(int(message.get("team", 0)))
+		"map_vote":
+			_put_str(buf, String(message.get("map", "yard")))
 		_:
 			pass
 	return buf.data_array
@@ -169,7 +192,7 @@ static func decode(payload: PackedByteArray) -> Dictionary:
 		"create":
 			message["name"] = _get_str(buf)
 			message["nick"] = _get_str(buf)
-			message["mode"] = "tdm" if buf.get_u8() == 1 else "tdm"
+			message["mode"] = _mode_name(buf.get_u8())
 			message["map"] = "yard" if buf.get_u8() == 1 else "yard"
 			message["team_size"] = buf.get_u8()
 			var flags := buf.get_u8()
@@ -178,6 +201,10 @@ static func decode(payload: PackedByteArray) -> Dictionary:
 			message["bots"] = (flags & 4) != 0
 			message["difficulty"] = _difficulty_name(buf.get_u8())
 			message["password"] = _get_str(buf)
+			if buf.get_position() < buf.get_size():
+				message["wins"] = buf.get_u8()
+				message["round_time"] = float(buf.get_u16())
+				message["buy_time"] = float(buf.get_u8())
 		"join":
 			message["room"] = buf.get_u16()
 			message["password"] = _get_str(buf)
@@ -213,7 +240,7 @@ static func decode(payload: PackedByteArray) -> Dictionary:
 					"id": buf.get_u16(),
 					"name": _get_str(buf),
 					"map": "yard" if buf.get_u8() == 1 else "yard",
-					"mode": "tdm" if buf.get_u8() == 1 else "tdm",
+					"mode": _mode_name(buf.get_u8()),
 					"players": buf.get_u8(),
 					"max": buf.get_u8(),
 					"locked": buf.get_u8() == 1,
@@ -227,8 +254,17 @@ static func decode(payload: PackedByteArray) -> Dictionary:
 		"reconnected":
 			message["ok"] = buf.get_u8() == 1
 			message["id"] = buf.get_u16()
-		"kick":
+		"kick", "vote_kick":
 			message["id"] = buf.get_u16()
+		"buy", "use":
+			message["item"] = _get_str(buf)
+		"chat":
+			message["channel"] = "team" if buf.get_u8() == 1 else "all"
+			message["nick"] = _get_str(buf)
+			message["text"] = _get_str(buf)
+			message["team"] = buf.get_u8()
+		"map_vote":
+			message["map"] = _get_str(buf)
 	return message
 
 
@@ -289,16 +325,16 @@ static func make_code() -> String:
 	return code
 
 
-static func map_label(map_id: String) -> String:
-	if map_id == "yard":
-		return "Промышленный двор"
-	return "Промышленный двор"
-
-
 static func mode_label(mode_id: String) -> String:
-	if mode_id == "tdm":
-		return "Команда на команду"
+	if mode_id == "rounds":
+		return "Раунды"
+	if mode_id == "waves":
+		return "Волны"
 	return "Команда на команду"
+
+
+static func map_label(map_id: String) -> String:
+	return MapCatalog.label_for(map_id)
 
 
 static func _put_snapshot(buf: StreamPeerBuffer, message: Dictionary) -> void:
@@ -342,9 +378,17 @@ static func _put_snapshot(buf: StreamPeerBuffer, message: Dictionary) -> void:
 	buf.put_u8(mini(events.size(), 255))
 	for event in events:
 		var kind := String(event.get("e", ""))
-		buf.put_u8(1 if kind == "hit" else 2)
+		var event_id := 2
+		if kind == "hit":
+			event_id = 1
+		elif kind == "armor":
+			event_id = 3
+		elif kind == "round":
+			event_id = 4
+		buf.put_u8(event_id)
 		buf.put_u16(int(event.get("killer", event.get("id", 0))))
 		buf.put_u16(int(event.get("victim", event.get("ball", 0))))
+	_put_phase3(buf, message)
 
 
 static func _get_snapshot(buf: StreamPeerBuffer, message: Dictionary) -> void:
@@ -384,16 +428,21 @@ static func _get_snapshot(buf: StreamPeerBuffer, message: Dictionary) -> void:
 		var b := buf.get_u16()
 		if event_kind == 1:
 			events.append({"e": "hit", "killer": a, "victim": b})
+		elif event_kind == 3:
+			events.append({"e": "armor", "killer": a, "victim": b})
+		elif event_kind == 4:
+			events.append({"e": "round", "killer": a, "victim": b})
 		else:
 			events.append({"e": "throw", "id": a, "ball": b})
 	message["ev"] = events
+	_get_phase3(buf, message)
 
 
 static func _put_lobby(buf: StreamPeerBuffer, message: Dictionary) -> void:
 	buf.put_u16(int(message.get("room", 0)))
 	_put_str(buf, String(message.get("name", "")))
 	_put_str(buf, String(message.get("code", "")))
-	buf.put_u8(1 if String(message.get("phase", "lobby")) == "lobby" else 2)
+	buf.put_u8(_phase_id(String(message.get("phase", "lobby"))))
 	buf.put_u8(int(message.get("team_size", 4)))
 	var flags := 0
 	if bool(message.get("relay", false)):
@@ -402,6 +451,7 @@ static func _put_lobby(buf: StreamPeerBuffer, message: Dictionary) -> void:
 		flags |= 2
 	buf.put_u8(flags)
 	buf.put_u16(int(message.get("host", 0)))
+	# mode/wins/map are appended after players so older fields stay in place
 	var players: Array = message.get("players", [])
 	buf.put_u8(mini(players.size(), 255))
 	for player in players:
@@ -419,13 +469,16 @@ static func _put_lobby(buf: StreamPeerBuffer, message: Dictionary) -> void:
 			player_flags |= 8
 		buf.put_u8(player_flags)
 		buf.put_u16(clampi(int(player.get("ping", 0)), 0, 65535))
+	buf.put_u8(_mode_id(String(message.get("mode", "tdm"))))
+	buf.put_u8(clampi(int(message.get("wins", 7)), 1, 10))
+	_put_str(buf, String(message.get("map", "yard")))
 
 
 static func _get_lobby(buf: StreamPeerBuffer, message: Dictionary) -> void:
 	message["room"] = buf.get_u16()
 	message["name"] = _get_str(buf)
 	message["code"] = _get_str(buf)
-	message["phase"] = "lobby" if buf.get_u8() == 1 else "match"
+	message["phase"] = _phase_name(buf.get_u8())
 	message["team_size"] = buf.get_u8()
 	var flags := buf.get_u8()
 	message["relay"] = (flags & 1) != 0
@@ -448,6 +501,14 @@ static func _get_lobby(buf: StreamPeerBuffer, message: Dictionary) -> void:
 		player["ping"] = buf.get_u16()
 		players.append(player)
 	message["players"] = players
+	if buf.get_position() < buf.get_size():
+		message["mode"] = _mode_name(buf.get_u8())
+		message["wins"] = buf.get_u8()
+		message["map"] = _get_str(buf)
+	else:
+		message["mode"] = "tdm"
+		message["wins"] = 7
+		message["map"] = "yard"
 
 
 static func _put_str(buf: StreamPeerBuffer, value: String) -> void:
@@ -466,6 +527,115 @@ static func _get_str(buf: StreamPeerBuffer) -> String:
 	if int(chunk[0]) != OK:
 		return ""
 	return (chunk[1] as PackedByteArray).get_string_from_utf8()
+
+
+static func _mode_id(mode_id: String) -> int:
+	if mode_id == "rounds":
+		return 2
+	if mode_id == "waves":
+		return 0
+	return 1
+
+
+static func _mode_name(value: int) -> String:
+	if value == 2:
+		return "rounds"
+	if value == 0:
+		return "waves"
+	return "tdm"
+
+
+static func _phase_id(phase: String) -> int:
+	if phase == "lobby":
+		return 1
+	if phase == "vote":
+		return 3
+	return 2
+
+
+static func _phase_name(value: int) -> String:
+	if value == 1:
+		return "lobby"
+	if value == 3:
+		return "vote"
+	return "match"
+
+
+static func _put_phase3(buf: StreamPeerBuffer, message: Dictionary) -> void:
+	buf.put_u8(_mode_id(String(message.get("mode", "tdm"))))
+	var phase := String(message.get("phase", "live"))
+	var phase_id := 0
+	if phase == "buy":
+		phase_id = 1
+	elif phase == "end":
+		phase_id = 2
+	elif phase == "vote":
+		phase_id = 3
+	elif phase == "over":
+		phase_id = 4
+	buf.put_u8(phase_id)
+	buf.put_u16(clampi(int(message.get("rt", 0)), 0, 65535))
+	buf.put_u8(clampi(int(message.get("wins", 7)), 1, 10))
+	_put_str(buf, String(message.get("banner", "")))
+	_put_str(buf, String(message.get("mvp", "")))
+	_put_str(buf, String(message.get("map", "yard")))
+	var board: Array = message.get("board", [])
+	buf.put_u8(mini(board.size(), 255))
+	for row in board:
+		buf.put_u16(int(row.get("id", 0)))
+		buf.put_u8(clampi(int(row.get("kills", 0)), 0, 255))
+		buf.put_u8(clampi(int(row.get("deaths", 0)), 0, 255))
+		buf.put_u8(clampi(int(row.get("assists", 0)), 0, 255))
+		buf.put_u16(clampi(int(row.get("money", 0)), 0, 65535))
+		buf.put_u8(clampi(int(row.get("mvp", 0)), 0, 255))
+		var gear := 0
+		if bool(row.get("armor", false)):
+			gear |= 1
+		if bool(row.get("alive", true)):
+			gear |= 2
+		buf.put_u8(gear)
+
+
+static func _get_phase3(buf: StreamPeerBuffer, message: Dictionary) -> void:
+	if buf.get_position() >= buf.get_size():
+		message["mode"] = "tdm"
+		message["phase"] = "live"
+		message["board"] = []
+		return
+	message["mode"] = _mode_name(buf.get_u8())
+	var phase_id := buf.get_u8()
+	var phase := "live"
+	if phase_id == 1:
+		phase = "buy"
+	elif phase_id == 2:
+		phase = "end"
+	elif phase_id == 3:
+		phase = "vote"
+	elif phase_id == 4:
+		phase = "over"
+	message["phase"] = phase
+	message["rt"] = buf.get_u16()
+	message["wins"] = buf.get_u8()
+	message["banner"] = _get_str(buf)
+	message["mvp"] = _get_str(buf)
+	message["map"] = _get_str(buf)
+	var count := buf.get_u8()
+	var board: Array = []
+	for _i in count:
+		var gear := 0
+		var row := {
+			"id": buf.get_u16(),
+			"kills": buf.get_u8(),
+			"deaths": buf.get_u8(),
+			"assists": buf.get_u8(),
+			"money": buf.get_u16(),
+			"mvp": buf.get_u8(),
+		}
+		gear = buf.get_u8()
+		row["armor"] = (gear & 1) != 0
+		row["alive"] = (gear & 2) != 0
+		board.append(row)
+	message["board"] = board
 
 
 static func _difficulty_id(value: String) -> int:

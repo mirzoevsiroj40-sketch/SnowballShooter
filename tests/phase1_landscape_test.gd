@@ -42,6 +42,10 @@ func _run_test() -> void:
 		_fail("HUD layout did not persist.")
 		return
 	print("HUD_LAYOUT_OK")
+	# Persistence check writes a 1.4 throw scale. Restore the phase 1 defaults
+	# so a later match does not load the editor sample layout.
+	loaded.reset_hud_layout()
+	loaded.save_to_disk()
 
 	var state := MatchState.new()
 	state.reset_for("tdm")

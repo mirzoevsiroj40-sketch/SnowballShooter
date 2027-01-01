@@ -3,7 +3,7 @@ extends RefCounted
 const PATH := "user://snowball_shooter_settings.cfg"
 const BotDifficulty = preload("res://scripts/bot_difficulty.gd")
 
-const HUD_IDS := ["joystick", "throw", "run", "menu", "scoreboard"]
+const HUD_IDS := ["joystick", "throw", "run", "menu", "scoreboard", "buy", "scorebtn", "chatbtn"]
 
 var camera_sensitivity := 1.5
 var aim_assist := true
@@ -36,6 +36,9 @@ func reset_hud_layout() -> void:
 		"run": {"x": 0.74, "y": 0.78, "scale": 1.0},
 		"menu": {"x": 0.94, "y": 0.10, "scale": 1.0},
 		"scoreboard": {"x": 0.50, "y": 0.14, "scale": 1.0},
+		"buy": {"x": 0.70, "y": 0.10, "scale": 1.0},
+		"scorebtn": {"x": 0.77, "y": 0.10, "scale": 1.0},
+		"chatbtn": {"x": 0.84, "y": 0.10, "scale": 1.0},
 	}
 	hud_opacity = 1.0
 

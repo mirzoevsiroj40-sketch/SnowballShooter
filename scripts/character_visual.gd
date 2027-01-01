@@ -1363,6 +1363,7 @@ func clear_ko() -> void:
 	held_snowball_visible = true
 	rigged_action_lock = 0.0
 	position.y = 0.0
+	_set_rigged_alpha(1.0)
 	_refresh_rigged_material_tint(Color.WHITE)
 	if is_instance_valid(jacket_material):
 		jacket_material.albedo_color = jacket_base_color

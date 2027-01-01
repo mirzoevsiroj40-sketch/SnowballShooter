@@ -51,6 +51,7 @@ var size_buttons: Array[Button] = []
 var diff_buttons: Array[Button] = []
 var privacy_buttons: Array[Button] = []
 var mode_button: Button
+var rounds_mode_button: Button
 var map_button: Button
 var bots_button: Button
 var local_peer := 0
@@ -300,6 +301,15 @@ func _build_create() -> void:
 		_refresh_create_choices()
 	)
 	mode_row.add_child(mode_button)
+	var rounds_button := _choice("Раунды", Vector2.ZERO, Vector2(140, 34), Color(0.46, 0.28, 0.62))
+	rounds_button.custom_minimum_size = Vector2(110, 34)
+	rounds_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	rounds_button.pressed.connect(func():
+		mode_id = "rounds"
+		_refresh_create_choices()
+	)
+	mode_row.add_child(rounds_button)
+	rounds_mode_button = rounds_button
 	map_button = _choice("Промышленный двор", Vector2.ZERO, Vector2(220, 34), Color(0.18, 0.40, 0.62))
 	map_button.custom_minimum_size = Vector2(160, 34)
 	map_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -576,7 +586,8 @@ func _emit_create() -> void:
 		"password": password_edit.text.strip_edges(),
 		"bots": bots_fill,
 		"difficulty": difficulty,
-		"mode": "tdm",
+		"mode": mode_id,
+		"wins": 7,
 		"map": "yard",
 		"relay": false,
 	})
@@ -702,6 +713,8 @@ func _choice(text: String, pos: Vector2, size: Vector2, fill: Color) -> Button:
 func _refresh_create_choices() -> void:
 	if mode_button:
 		UiKit.style_choice(mode_button, Color(0.72, 0.22, 0.28), mode_id == "tdm", 16)
+		if rounds_mode_button != null:
+			UiKit.style_choice(rounds_mode_button, Color(0.46, 0.28, 0.62), mode_id == "rounds", 16)
 	if map_button:
 		UiKit.style_choice(map_button, Color(0.18, 0.40, 0.62), true, 16)
 	for i in size_buttons.size():
