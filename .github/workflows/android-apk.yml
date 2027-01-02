@@ -9,6 +9,9 @@ on:
       - project.godot
       - android/**
       - assets/android/**
+      - assets/characters/**
+      - scripts/**
+      - scenes/**
       - .github/workflows/android-apk.yml
   workflow_dispatch:
 
@@ -124,6 +127,8 @@ jobs:
           cat android-badging.log
           "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --verbose build/android/SnowballShooter-debug.apk
           grep -q "package: name='com.mirzoevsiroj.snowballshooter'" android-badging.log
+          # main.gd preloads this clip. Excluding the whole animations folder leaves a blank splash.
+          unzip -l build/android/SnowballShooter-debug.apk | grep -F "Breathing Idle.fbx"
           ls -l build/android/SnowballShooter-debug.apk
 
       - name: Upload debug APK
