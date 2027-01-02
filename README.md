@@ -1,6 +1,6 @@
 # Snowball Shooter
 
-A third-person snowball arena game prototype built with **Godot 4.7.2**. The project targets desktop, Android, and Web builds, with a separate Linux dedicated-server export.
+A third-person snowball arena game prototype built with **Godot 4.7.2**. The project runs in the Godot editor on desktop; CI exports Web and Android debug builds, plus a separate Linux dedicated-server build.
 
 > **Project status:** active prototype. The latest published Android build is a pre-release/debug APK, not a stable store release.
 
@@ -36,7 +36,7 @@ The character controller and traversal features are still being refined. Check t
 
 ## Multiplayer
 
-The project contains working multiplayer code and automated multiplayer tests. The current implementation supports:
+The project contains multiplayer code and automated multiplayer tests. The current implementation supports:
 
 - Public and private rooms, password-protected rooms, and room codes.
 - Quick match, team selection, ready state, and host-controlled match start.
@@ -63,7 +63,8 @@ The repository's CI uses Godot 4.7.2. Use that version when validating changes.
 
 - [GitHub Releases](https://github.com/mirzoevsiroj40-sketch/SnowballShooter/releases)
 - [Latest pre-release: v0.6.1-test2](https://github.com/mirzoevsiroj40-sketch/SnowballShooter/releases/tag/v0.6.1-test2)
-- [GitHub Actions](https://github.com/mirzoevs40-sketch/SnowballShooter/actions)
+- [GitHub Actions](https://github.com/mirzoevsiroj40-sketch/SnowballShooter/actions)
+- [Web build workflow and GitHub Pages deployment](https://github.com/mirzoevsiroj40-sketch/SnowballShooter/actions/workflows/web-preview.yml)
 
 The latest pre-release contains a debug Android APK. The Web workflow exports the project and deploys the main-branch build to GitHub Pages. The Android workflow builds and validates a debug APK. These outputs should not be described as a production-ready store release without separate device and release-signing checks.
 
@@ -111,4 +112,3 @@ The project is maintained by its repository owner, who directs the roadmap, arch
 - Relay multiplayer relies on the host device to simulate the match.
 - Room state is held in server memory and is not a persistent account or match-history service.
 - Character source-asset redistribution is still under licensing review.
-
