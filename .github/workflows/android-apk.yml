@@ -1,0 +1,120 @@
+name: Android APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Export debug APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Install Godot 4.7.2 and Android export templates
+        shell: bash
+        run: |
+          set -euo pipefail
+          GODOT_DIR="$RUNNER_TEMP/godot"
+          TEMPLATE_DIR="$HOME/.local/share/godot/export_templates/4.7.2.stable"
+          mkdir -p "$GODOT_DIR" "$TEMPLATE_DIR"
+          curl -fL "https://github.com/godotengine/godot/releases/download/4.7.2-stable/Godot_v4.7.2-stable_linux.x86_64.zip" -o "$GODOT_DIR/godot.zip"
+          unzip -q "$GODOT_DIR/godot.zip" -d "$GODOT_DIR"
+          chmod +x "$GODOT_DIR/Godot_v4.7.2-stable_linux.x86_64"
+          mv "$GODOT_DIR/Godot_v4.7.2-stable_linux.x86_64" "$GODOT_DIR/godot"
+          echo "$GODOT_DIR" >> "$GITHUB_PATH"
+
+          curl -fL "https://github.com/godotengine/godot/releases/download/4.7.2-stable/Godot_v4.7.2-stable_export_templates.tpz" -o "$GODOT_DIR/templates.tpz"
+          mkdir -p "$GODOT_DIR/templates"
+          unzip -q "$GODOT_DIR/templates.tpz" -d "$GODOT_DIR/templates"
+          for template in android_debug.apk android_release.apk android_source.zip; do
+            TEMPLATE_SOURCE="$(find "$GODOT_DIR/templates" -type f -name "$template" -print -quit)"
+            if [ -z "$TEMPLATE_SOURCE" ]; then
+              echo "Required export template $template was not found in the downloaded archive."
+              find "$GODOT_DIR/templates" -maxdepth 5 -type f -print
+              exit 1
+            fi
+            cp "$TEMPLATE_SOURCE" "$TEMPLATE_DIR/$template"
+          done
+          "$GODOT_DIR/godot" --version
+          test -s "$TEMPLATE_DIR/android_debug.apk"
+
+      - name: Install Android SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK_ROOT="$RUNNER_TEMP/android-sdk"
+          mkdir -p "$SDK_ROOT/cmdline-tools"
+          curl -fsSL -o "$RUNNER_TEMP/cmdline-tools.zip" https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip
+          unzip -q "$RUNNER_TEMP/cmdline-tools.zip" -d "$SDK_ROOT/cmdline-tools"
+          mv "$SDK_ROOT/cmdline-tools/cmdline-tools" "$SDK_ROOT/cmdline-tools/latest"
+          yes | "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK_ROOT" --licenses >/dev/null
+          "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK_ROOT" \
+            "platform-tools" "platforms;android-34" "build-tools;34.0.0"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+
+      - name: Configure Godot Android export paths
+        shell: bash
+        run: |
+          set -euo pipefail
+          SETTINGS_DIR="$HOME/.config/godot"
+          mkdir -p "$SETTINGS_DIR" "$RUNNER_TEMP/keystores"
+          KEYSTORE="$RUNNER_TEMP/keystores/debug.keystore"
+          keytool -genkeypair -keystore "$KEYSTORE" -alias androiddebugkey -keyalg RSA -keysize 2048 \
+            -validity 10000 -storepass android -keypass android \
+            -dname "CN=Android Debug,O=Android,C=US"
+          cat > "$SETTINGS_DIR/editor_settings-4.7.tres" <<EOF
+          [gd_resource type="EditorSettings" format=3]
+
+          [resource]
+          export/android/android_sdk_path = "$ANDROID_HOME"
+          export/android/java_sdk_path = "$JAVA_HOME"
+          export/android/debug_keystore = "$KEYSTORE"
+          export/android/debug_keystore_user = "androiddebugkey"
+          export/android/debug_keystore_pass = "android"
+          EOF
+          echo "GODOT_ANDROID_KEYSTORE_DEBUG_PATH=$KEYSTORE" >> "$GITHUB_ENV"
+          echo "GODOT_ANDROID_KEYSTORE_DEBUG_USER=androiddebugkey" >> "$GITHUB_ENV"
+          echo "GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD=android" >> "$GITHUB_ENV"
+
+      - name: Import project resources
+        shell: bash
+        run: |
+          set -euo pipefail
+          godot --headless --editor --path . --quit 2>&1 | tee android-import.log
+          if grep -E 'SCRIPT ERROR:|Parse Error:|ERROR:' android-import.log; then
+            echo "Godot import reported an error."
+            exit 1
+          fi
+
+      - name: Export debug APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p build/android
+          godot --headless --path . --export-debug "Android" build/android/SnowballShooter-debug.apk 2>&1 | tee android-export.log
+          test -s build/android/SnowballShooter-debug.apk
+          "$ANDROID_HOME/build-tools/34.0.0/aapt" dump badging build/android/SnowballShooter-debug.apk | tee android-badging.log
+          "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --verbose build/android/SnowballShooter-debug.apk
+          grep -q "package: name='com.mirzoevsiroj.snowballshooter'" android-badging.log
+
+      - name: Upload debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: SnowballShooter-debug-apk
+          path: build/android/SnowballShooter-debug.apk
+          if-no-files-found: error
+          retention-days: 14
