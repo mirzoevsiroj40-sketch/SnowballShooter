@@ -3,6 +3,13 @@ name: Android APK
 on:
   push:
     branches: [main]
+  pull_request:
+    paths:
+      - export_presets.cfg
+      - project.godot
+      - android/**
+      - assets/android/**
+      - .github/workflows/android-apk.yml
   workflow_dispatch:
 
 permissions:
@@ -60,9 +67,11 @@ jobs:
           curl -fsSL -o "$RUNNER_TEMP/cmdline-tools.zip" https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip
           unzip -q "$RUNNER_TEMP/cmdline-tools.zip" -d "$SDK_ROOT/cmdline-tools"
           mv "$SDK_ROOT/cmdline-tools/cmdline-tools" "$SDK_ROOT/cmdline-tools/latest"
-          yes | "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK_ROOT" --licenses >/dev/null
+          # sdkmanager closes the license pipe after the last prompt. With pipefail,
+          # yes then exits 141 on SIGPIPE and fails the step.
+          (yes || true) | "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK_ROOT" --licenses >/dev/null
           "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK_ROOT" \
-            "platform-tools" "platforms;android-34" "build-tools;34.0.0"
+            "platform-tools" "platforms;android-34" "build-tools;34.0.0" "build-tools;36.0.0"
           echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
 
@@ -107,9 +116,15 @@ jobs:
           mkdir -p build/android
           godot --headless --path . --export-debug "Android" build/android/SnowballShooter-debug.apk 2>&1 | tee android-export.log
           test -s build/android/SnowballShooter-debug.apk
-          "$ANDROID_HOME/build-tools/34.0.0/aapt" dump badging build/android/SnowballShooter-debug.apk | tee android-badging.log
+          # aapt still prints the package line, then exits 1 on a newer manifest
+          # attribute. Keep the dump and require the package name.
+          set +e
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging build/android/SnowballShooter-debug.apk > android-badging.log
+          set -e
+          cat android-badging.log
           "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --verbose build/android/SnowballShooter-debug.apk
           grep -q "package: name='com.mirzoevsiroj.snowballshooter'" android-badging.log
+          ls -l build/android/SnowballShooter-debug.apk
 
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
