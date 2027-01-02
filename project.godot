@@ -24,6 +24,7 @@ config/features=PackedStringArray("4.7", "GL Compatibility")
 window/size/viewport_width=844
 window/size/viewport_height=390
 window/handheld/orientation=4
+window/energy_saving/keep_screen_on=true
 window/stretch/mode="canvas_items"
 window/stretch/aspect="expand"
 
